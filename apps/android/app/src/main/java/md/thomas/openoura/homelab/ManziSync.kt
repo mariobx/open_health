@@ -308,7 +308,7 @@ object ManziSync {
                 error = null,
             )
             val eventsNote = eventCount?.let { " · $it events" } ?: ""
-            val status = "pulled ${fmtBytes(totalBytes)}$eventsNote from Manzi"
+            val status = "pulled ${fmtBytes(totalBytes)}$eventsNote from hub"
             Diagnostics.log(TAG, "$status ($baseUrl)")
             recordStatus(context, status, succeeded = true)
             return Result.success(summary)
@@ -380,7 +380,7 @@ object ManziSync {
             val finalBytes = if (parsed.bytes > 0L) parsed.bytes else snapshotBytes
             val summary = parsed.copy(ok = true, bytes = finalBytes, error = null)
             val eventsNote = summary.events?.let { " · $it events" } ?: ""
-            val status = "pushed ${fmtBytes(finalBytes)}$eventsNote to Manzi"
+            val status = "pushed ${fmtBytes(finalBytes)}$eventsNote to hub"
             Diagnostics.log(TAG, "$status ($baseUrl)")
             recordStatus(context, status, succeeded = true)
             return Result.success(summary)

@@ -142,4 +142,19 @@ class ManziSyncTest {
         assertFalse(malformed.ok)
         assertNotNull(malformed.error)
     }
+
+    @Test
+    fun `AppUpdater parses remote version metadata and detects newer versionCode`() {
+        val sha = "a".repeat(64)
+        val parsed = AppUpdater.parseRemoteVersion(
+            """{"versionName":"0.1.1-lite","versionCode":2,"sha256":"$sha","sizeBytes":29161824,"builtAtUtc":"2026-12-17T23:00:00Z"}"""
+        )
+        assertEquals("0.1.1-lite", parsed.versionName)
+        assertEquals(2L, parsed.versionCode)
+        assertEquals(sha, parsed.sha256)
+
+        assertTrue(AppUpdateCheck("0.1.0-lite", 1L, parsed).updateAvailable)
+        assertFalse(AppUpdateCheck("0.1.1-lite", 2L, parsed).updateAvailable)
+        assertFalse(AppUpdateCheck("0.2.0-lite", 3L, parsed).updateAvailable)
+    }
 }

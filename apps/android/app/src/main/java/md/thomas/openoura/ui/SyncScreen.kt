@@ -47,6 +47,8 @@ import kotlinx.coroutines.withContext
 import md.thomas.openoura.ble.BlePermissions
 import md.thomas.openoura.ble.RingSync
 import md.thomas.openoura.diag.Diagnostics
+import md.thomas.openoura.homelab.AppUpdateCheck
+import md.thomas.openoura.homelab.AppUpdater
 import md.thomas.openoura.homelab.ManziSync
 import md.thomas.openoura.homelab.normalizeAndValidateHubUrl
 import md.thomas.openoura.store.RingKeyStore
@@ -73,6 +75,10 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
     var hubAction by remember { mutableStateOf<String?>(null) }
     var hubStatus by remember { mutableStateOf(ManziSync.lastStatus(context)) }
     var hubLastSyncAtMs by remember { mutableStateOf(ManziSync.lastSyncAtMs(context)) }
+    val currentAppVersion = remember { AppUpdater.currentVersion(context) }
+    var updateBusy by remember { mutableStateOf(false) }
+    var updateStatus by remember { mutableStateOf("") }
+    var updateCheck by remember { mutableStateOf<AppUpdateCheck?>(null) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -290,6 +296,69 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
                     SimpleDateFormat("MMM d, HH:mm", Locale.US).format(Date(ts))
                 }
                 ObsStat("last hub sync", formatted)
+            }
+
+            Rule("app update")
+            ObsStat("installed", "${currentAppVersion.first} (#${currentAppVersion.second})")
+            val updateDisabled = updateBusy || hubBusy
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.alpha(if (updateDisabled) 0.45f else 1f)) {
+                    ActionRow(if (updateBusy) "Working…" else "Check for update") {
+                        if (updateDisabled) return@ActionRow
+                        if (ManziSync.setServerUrl(context, hubUrl) == null) {
+                            updateStatus = "enter a valid hub URL first"
+                            return@ActionRow
+                        }
+                        scope.launch {
+                            updateBusy = true
+                            updateStatus = "checking hub /app/version.json…"
+                            val res = withContext(Dispatchers.IO) { AppUpdater.checkForUpdate(context) }
+                            res.onSuccess { check ->
+                                updateCheck = check
+                                updateStatus = if (check.updateAvailable) {
+                                    "update available: ${check.remote.versionName} (#${check.remote.versionCode}) — tap Download & install"
+                                } else {
+                                    "up to date (${check.remote.versionName}, #${check.remote.versionCode})"
+                                }
+                            }.onFailure { err ->
+                                updateStatus = err.message ?: "update check failed"
+                            }
+                            updateBusy = false
+                        }
+                    }
+                }
+                updateCheck?.let { check ->
+                    val label = if (check.updateAvailable) {
+                        "Download & install ${check.remote.versionName}"
+                    } else {
+                        "Reinstall ${check.remote.versionName} from Hub"
+                    }
+                    Box(Modifier.alpha(if (updateDisabled) 0.45f else 1f)) {
+                        ActionRow(label) {
+                            if (updateDisabled) return@ActionRow
+                            scope.launch {
+                                updateBusy = true
+                                updateStatus = "downloading verified APK…"
+                                val res = withContext(Dispatchers.IO) {
+                                    AppUpdater.downloadAndVerifyApk(context, check.remote) { done, total ->
+                                        val pct = if (total > 0) " (${(done * 100 / total).coerceIn(0, 100)}%)" else ""
+                                        scope.launch { updateStatus = "downloading APK$pct…" }
+                                    }
+                                }
+                                res.onSuccess { apkFile ->
+                                    updateStatus = "SHA-256 verified — launching Android installer…"
+                                    AppUpdater.launchInstaller(context, apkFile)
+                                }.onFailure { err ->
+                                    updateStatus = err.message ?: "APK download failed"
+                                }
+                                updateBusy = false
+                            }
+                        }
+                    }
+                }
+            }
+            if (updateStatus.isNotEmpty()) {
+                Text(updateStatus, fontFamily = Obs.mono, fontSize = 12.sp, color = colors.ink2)
             }
 
             Rule("danger zone")
