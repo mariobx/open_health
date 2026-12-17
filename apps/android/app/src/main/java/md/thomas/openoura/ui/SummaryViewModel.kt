@@ -11,7 +11,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import md.thomas.openoura.aggregations.RawRingTelemetry
-import md.thomas.openoura.aggregations.loadRawSamplesFromDb
+import md.thomas.openoura.aggregations.extractRawTelemetry
+import md.thomas.openoura.data.EventStore
 import md.thomas.openoura.core.Core
 import md.thomas.openoura.data.Summary
 import md.thomas.openoura.diag.Diagnostics.log
@@ -46,6 +47,10 @@ class SummaryViewModel(app: Application) : AndroidViewModel(app) {
     var livePulse by mutableStateOf(Core.LivePulse())
         private set
     var rawTelemetry by mutableStateOf(RawRingTelemetry())
+        private set
+
+    /** Every decoded ring event, loaded once per reload and shared by all Data tab cards. */
+    var rawEvents by mutableStateOf<List<EventStore.Ev>>(emptyList())
         private set
 
     private var generation = 0
@@ -87,10 +92,12 @@ class SummaryViewModel(app: Application) : AndroidViewModel(app) {
                 quickRaw = q
                 livePulse = pulse
 
-                val raw = withContext(Dispatchers.IO) {
-                    runCatching { loadRawSamplesFromDb(DB.readPath(app)) }.getOrDefault(RawRingTelemetry())
+                val (events, raw) = withContext(Dispatchers.IO) {
+                    val evs = runCatching { EventStore.decodedEvents(DB.readPath(app)) }.getOrDefault(emptyList())
+                    evs to runCatching { extractRawTelemetry(evs) }.getOrDefault(RawRingTelemetry())
                 }
                 if (mine != generation) return@launch
+                rawEvents = events
                 rawTelemetry = raw
 
                 // The slow part: the on-device torch models. Absent in the `lite`

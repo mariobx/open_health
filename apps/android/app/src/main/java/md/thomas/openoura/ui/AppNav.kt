@@ -30,6 +30,9 @@ import md.thomas.openoura.aggregations.ResearchLabScreen
 import md.thomas.openoura.ble.RingSync
 import md.thomas.openoura.ble.RingSyncWorker
 import md.thomas.openoura.ble.SyncScheduler
+import md.thomas.openoura.cards.DomainRouter
+import md.thomas.openoura.cards.core.CardContext
+import md.thomas.openoura.cards.core.DataDomain
 import md.thomas.openoura.data.VitalKind
 import md.thomas.openoura.dna.DnaRepository
 import md.thomas.openoura.dna.DnaScreen
@@ -53,6 +56,7 @@ sealed interface DetailRoute {
     data object Aggregations : DetailRoute
     data object ResearchLab : DetailRoute
     data object Dna : DetailRoute
+    data class Domain(val domain: DataDomain) : DetailRoute
 }
 
 @Composable
@@ -208,6 +212,22 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
                         onBack = ::pop,
                         modifier = base,
                     )
+
+                    is DetailRoute.Domain -> if (s == null) {
+                        pop()
+                    } else {
+                        val ctx = remember(s, vm.hourlyHrRaw, vm.quickRaw, vm.livePulse, vm.rawTelemetry, vm.rawEvents) {
+                            CardContext(
+                                summary = s,
+                                hourlyHrRaw = vm.hourlyHrRaw,
+                                quickRaw = vm.quickRaw,
+                                livePulse = vm.livePulse,
+                                telemetry = vm.rawTelemetry,
+                                events = vm.rawEvents,
+                            )
+                        }
+                        DomainRouter(activeDetail.domain, ctx, onBack = ::pop, modifier = base)
+                    }
                 }
             } else {
                 when (activeTab) {
@@ -215,12 +235,10 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
                         s = s,
                         livePulse = vm.livePulse,
                         dnaMatchedCount = dnaMatchedCount,
+                        onOpenDomain = { push(DetailRoute.Domain(it)) },
                         onOpenTrends = { push(DetailRoute.Trends()) },
-                        onOpenAggregations = { push(DetailRoute.Aggregations) },
-                        onOpenResearchLab = { push(DetailRoute.ResearchLab) },
                         onOpenDna = { push(DetailRoute.Dna) },
                         onOpenAllDays = { push(DetailRoute.AllDays) },
-                        onOpenSleepDebt = { push(DetailRoute.SleepDebt) },
                         modifier = base,
                     )
 

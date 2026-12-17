@@ -40,70 +40,74 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import md.thomas.openoura.cards.core.DataDomain
 import md.thomas.openoura.core.Core
 import md.thomas.openoura.data.Summary
 import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * The left "Data" tab: a 2-column square-tile hub organizing Trends, Aggregations,
- * Research Lab, DNA Lab, All Days, and Sleep Debt with live badges and plain-English
- * descriptions in the Quiet Ink idiom.
+ * The left "Data" tab: a 2-column square-tile hub with one tile per [DataDomain] (each card
+ * lives in exactly one domain) plus Trends, DNA Lab and All Days, in the Quiet Ink idiom.
  */
 @Composable
 fun DataHubScreen(
     s: Summary?,
     livePulse: Core.LivePulse,
     dnaMatchedCount: Int?,
+    onOpenDomain: (DataDomain) -> Unit,
     onOpenTrends: () -> Unit,
-    onOpenAggregations: () -> Unit,
-    onOpenResearchLab: () -> Unit,
     onOpenDna: () -> Unit,
     onOpenAllDays: () -> Unit,
-    onOpenSleepDebt: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = Obs.colors
     val validBpm = (livePulse.latestBpm ?: s?.vitals?.hr?.latest)?.takeIf { it.isFinite() }
     val hasLiveBpm = validBpm != null
-    val aggregationsBadge = when {
+    val heartBadge = when {
         validBpm != null -> "${validBpm.roundToInt()} BPM"
         livePulse.beatsToday > 0 -> formatBeatsBadge(livePulse.beatsToday)
-        else -> "6 VIEWS"
+        else -> "HR · HRV"
     }
-    val dnaBadge = dnaMatchedCount?.let { "$it TRAITS" } ?: "595K SNPS"
+    val nightsCount = s?.nights?.size ?: 0
     val validDebt = s?.sleepDebt?.takeIf { it.valid }
-    val sleepDebtBadge = validDebt?.let { fmtMinutes(it.debtMin) } ?: "14D NEED"
-    val sleepDebtTone = validDebt?.let { colors.debt(it.state) }
+    val sleepBadge = validDebt?.let { "${fmtMinutes(it.debtMin)} DEBT" }
+        ?: if (nightsCount > 0) "$nightsCount NIGHTS" else "NO NIGHTS YET"
+    val todaySteps = s?.activityDaily?.entries?.maxByOrNull { it.key }?.value?.steps
+    val activityBadge = todaySteps?.takeIf { it.isFinite() }?.let { "${it.roundToInt()} STEPS" } ?: "STEPS · MI"
+    val hrvLatest = s?.vitals?.hrv?.latest?.takeIf { it.isFinite() && it > 0 }
+    val recoveryBadge = hrvLatest?.let { "HRV ${it.roundToInt()} MS" } ?: "BASELINES"
+    val battery = s?.device?.batteryPct
+    val ringBadge = battery?.let { "$it% BATTERY" } ?: "DEVICE"
+    val dnaBadge = dnaMatchedCount?.let { "$it TRAITS" } ?: "595K SNPS"
+
+    fun domainTile(domain: DataDomain, badge: String, glyph: DataTileGlyph, live: Boolean = false) = DataHubTileSpec(
+        title = domain.title,
+        badge = badge,
+        description = domain.description,
+        glyph = glyph,
+        accentColor = colors.ink,
+        badgeColor = if (live) colors.good else colors.muted,
+        showLiveDot = live,
+        onClick = { onOpenDomain(domain) },
+    )
 
     val tiles = listOf(
+        domainTile(DataDomain.HEART, heartBadge, DataTileGlyph.HEART, live = hasLiveBpm),
+        domainTile(DataDomain.SLEEP, sleepBadge, DataTileGlyph.SLEEP_DEBT),
+        domainTile(DataDomain.ACTIVITY, activityBadge, DataTileGlyph.ACTIVITY),
+        domainTile(DataDomain.RECOVERY, recoveryBadge, DataTileGlyph.RECOVERY),
+        domainTile(DataDomain.BODY, "TEMP · SPO2", DataTileGlyph.BODY),
+        domainTile(DataDomain.RHYTHM, "24H · WEEK", DataTileGlyph.AGGREGATIONS),
+        domainTile(DataDomain.LINKS, "CORRELATIONS", DataTileGlyph.LINKS),
         DataHubTileSpec(
             title = "Trends",
             badge = "9 METRICS",
-            description = "Personal baselines, P25–P75 bands & 7D to all-time curves.",
+            description = "Any metric over 7 days to all time, with personal baselines.",
             glyph = DataTileGlyph.TRENDS,
             accentColor = colors.ink,
             badgeColor = colors.muted,
             onClick = onOpenTrends,
-        ),
-        DataHubTileSpec(
-            title = "Aggregations",
-            badge = aggregationsBadge,
-            description = "Hourly heart rate, 24h clock, weekly rhythm & correlations.",
-            glyph = DataTileGlyph.AGGREGATIONS,
-            accentColor = colors.ink,
-            badgeColor = if (hasLiveBpm) colors.good else colors.muted,
-            showLiveDot = hasLiveBpm,
-            onClick = onOpenAggregations,
-        ),
-        DataHubTileSpec(
-            title = "Research Lab",
-            badge = "7 LABS",
-            description = "Poincaré HRV, Baevsky stress, ACWR, Cosinor & sleep regularity.",
-            glyph = DataTileGlyph.RESEARCH_LAB,
-            accentColor = colors.ink,
-            badgeColor = colors.muted,
-            onClick = onOpenResearchLab,
         ),
         DataHubTileSpec(
             title = "DNA Lab",
@@ -123,15 +127,7 @@ fun DataHubScreen(
             badgeColor = colors.muted,
             onClick = onOpenAllDays,
         ),
-        DataHubTileSpec(
-            title = "Sleep Debt",
-            badge = sleepDebtBadge,
-            description = "Rolling 14-day sleep balance against your personal need.",
-            glyph = DataTileGlyph.SLEEP_DEBT,
-            accentColor = sleepDebtTone ?: colors.ink,
-            badgeColor = sleepDebtTone ?: colors.muted,
-            onClick = onOpenSleepDebt,
-        ),
+        domainTile(DataDomain.RING, ringBadge, DataTileGlyph.RING),
     )
 
     LazyColumn(
@@ -197,6 +193,12 @@ private enum class DataTileGlyph {
     DNA_LAB,
     ALL_DAYS,
     SLEEP_DEBT,
+    HEART,
+    ACTIVITY,
+    RECOVERY,
+    BODY,
+    LINKS,
+    RING,
 }
 
 private data class DataHubTileSpec(
@@ -405,6 +407,78 @@ private fun DataTileIcon(
                 drawCircle(color, dot, Offset(w * 0.64f, h * 0.57f))
                 drawCircle(color, dot, Offset(w * 0.36f, h * 0.73f))
                 drawCircle(color.copy(alpha = 0.45f), dot, Offset(w * 0.64f, h * 0.73f))
+            }
+
+            DataTileGlyph.HEART -> {
+                val pulse = Path().apply {
+                    moveTo(w * 0.06f, h * 0.56f)
+                    lineTo(w * 0.28f, h * 0.56f)
+                    lineTo(w * 0.40f, h * 0.22f)
+                    lineTo(w * 0.55f, h * 0.84f)
+                    lineTo(w * 0.67f, h * 0.44f)
+                    lineTo(w * 0.76f, h * 0.56f)
+                    lineTo(w * 0.94f, h * 0.56f)
+                }
+                drawPath(pulse, color = color, style = stroke)
+            }
+
+            DataTileGlyph.ACTIVITY -> {
+                val cr = CornerRadius(1.2.dp.toPx(), 1.2.dp.toPx())
+                val barW = w * 0.16f
+                val heights = listOf(0.34f, 0.58f, 0.46f, 0.78f)
+                heights.forEachIndexed { i, frac ->
+                    val left = w * 0.10f + i * (barW + w * 0.07f)
+                    drawRoundRect(
+                        color = if (i == heights.lastIndex) color else color.copy(alpha = 0.55f),
+                        topLeft = Offset(left, h * (0.88f - frac)),
+                        size = Size(barW, h * frac),
+                        cornerRadius = cr,
+                    )
+                }
+            }
+
+            DataTileGlyph.RECOVERY -> {
+                val r = w * 0.38f
+                val c = Offset(w * 0.5f, h * 0.5f)
+                drawArc(
+                    color = color,
+                    startAngle = 150f,
+                    sweepAngle = 270f,
+                    useCenter = false,
+                    topLeft = Offset(c.x - r, c.y - r),
+                    size = Size(r * 2, r * 2),
+                    style = stroke,
+                )
+                drawLine(color, Offset(w * 0.30f, h * 0.54f), Offset(w * 0.45f, h * 0.68f), strokePx, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.45f, h * 0.68f), Offset(w * 0.70f, h * 0.38f), strokePx, StrokeCap.Round)
+            }
+
+            DataTileGlyph.BODY -> {
+                val cx = w * 0.5f
+                drawLine(color, Offset(cx, h * 0.10f), Offset(cx, h * 0.62f), strokePx * 2.2f, StrokeCap.Round)
+                drawCircle(color, radius = w * 0.17f, center = Offset(cx, h * 0.76f))
+                for (i in 0..2) {
+                    val y = h * (0.20f + i * 0.14f)
+                    drawLine(color.copy(alpha = 0.5f), Offset(cx + w * 0.14f, y), Offset(cx + w * 0.30f, y), 1.0.dp.toPx(), StrokeCap.Round)
+                }
+            }
+
+            DataTileGlyph.LINKS -> {
+                val a = Offset(w * 0.24f, h * 0.70f)
+                val b = Offset(w * 0.76f, h * 0.30f)
+                val m = Offset(w * 0.50f, h * 0.58f)
+                drawLine(color.copy(alpha = 0.6f), a, m, strokePx, StrokeCap.Round)
+                drawLine(color.copy(alpha = 0.6f), m, b, strokePx, StrokeCap.Round)
+                drawCircle(color, radius = w * 0.11f, center = a, style = stroke)
+                drawCircle(color, radius = w * 0.11f, center = b, style = stroke)
+                drawCircle(color, radius = 1.6.dp.toPx(), center = m)
+            }
+
+            DataTileGlyph.RING -> {
+                val c = Offset(w * 0.5f, h * 0.5f)
+                drawCircle(color, radius = w * 0.38f, center = c, style = stroke)
+                drawCircle(color.copy(alpha = 0.45f), radius = w * 0.24f, center = c, style = Stroke(width = 1.0.dp.toPx()))
+                drawCircle(color, radius = 1.9.dp.toPx(), center = Offset(c.x, c.y - w * 0.38f))
             }
 
             DataTileGlyph.SLEEP_DEBT -> {
