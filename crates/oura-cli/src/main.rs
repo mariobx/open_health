@@ -268,6 +268,12 @@ enum Command {
         /// Local HTTP port.
         #[arg(long, default_value_t = 8090)]
         port: u16,
+        /// Comma-separated IP addresses to bind (e.g. "127.0.0.1,100.84.127.45").
+        #[arg(long, default_value = "127.0.0.1")]
+        bind: String,
+        /// Extra comma-separated Host headers allowed past the DNS-rebind guard.
+        #[arg(long, default_value = "")]
+        allowed_host: String,
         /// Open in native embedded desktop window (no browser required).
         #[arg(long)]
         gui: bool,
@@ -541,6 +547,8 @@ async fn main() -> Result<()> {
         Command::FeatureStatus => cmd_feature_status(&cli, &key).await,
         Command::Dashboard {
             port,
+            bind,
+            allowed_host,
             gui,
             tz_offset,
             sex,
@@ -568,8 +576,15 @@ async fn main() -> Result<()> {
                 *port
             };
 
+            let extra_hosts: Vec<String> = allowed_host
+                .split(',')
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty())
+                .collect();
             let server = dashboard::serve(
+                bind.clone(),
                 bind_port,
+                extra_hosts,
                 cli.db.clone(),
                 *tz_offset,
                 cli.name.clone(),
@@ -620,7 +635,9 @@ async fn main() -> Result<()> {
 
             let bind_port = find_available_port(*port);
             let server = dashboard::serve(
+                "127.0.0.1".to_string(),
                 bind_port,
+                Vec::new(),
                 cli.db.clone(),
                 *tz_offset,
                 cli.name.clone(),

@@ -271,7 +271,7 @@ function dayCard(d, ymd) {
   const ap = el("button", "day-part");
   ap.type = "button";
   const ds = (d.activity_daily || {})[ymd];
-  const stat = ds ? `${kfmt(ds.steps)} steps · ${Math.round(ds.active_kcal)} kcal` : "no activity totals";
+  const stat = ds ? `${kfmt(ds.steps)} steps · ${Math.round(ds.active_kcal)} cal` : "no activity totals";
   ap.append(el("div", "dp-head",
     `<span class="dp-tag">Activity</span><span class="dp-meta">${stat}</span><span class="dp-chev"></span>`));
   const prof = (d.activity_profile || {})[ymd];
@@ -445,7 +445,7 @@ const BIOMARKER_LABEL = {
   AverageHrv: "HRV", TemperatureDeviation: "Body temperature",
 };
 const BIOMARKER_UNIT = {
-  AverageBreath: " br/min", LowestHeartRate: " bpm", AverageHrv: " ms", TemperatureDeviation: "°C",
+  AverageBreath: " br/min", LowestHeartRate: " bpm", AverageHrv: " ms", TemperatureDeviation: "°F",
 };
 
 const cvaMissing = (d) => {
@@ -493,9 +493,14 @@ function renderIllness(d) {
     for (const b of flagged) {
       const dir = b.reason === "ELEVATED" ? "↑ elevated" : "↓ decreased";
       const unit = BIOMARKER_UNIT[b.type] || "";
+      let dispVal = b.value;
+      if (b.type === "TemperatureDeviation" && b.value != null && !Number.isNaN(Number(b.value))) {
+        const df = Number(b.value) * 1.8;
+        dispVal = `${df >= 0 ? "+" : ""}${df.toFixed(1)}`;
+      }
       list.append(el("div", `il-bm il-${b.reason === "ELEVATED" ? "up" : "down"}`,
         `<span class="il-bm-name">${BIOMARKER_LABEL[b.type] || b.type}</span>` +
-        `<span class="il-bm-val">${b.value}${unit} <em>${dir}</em></span>`));
+        `<span class="il-bm-val">${dispVal}${unit} <em>${dir}</em></span>`));
     }
     box.append(list);
   }
@@ -595,7 +600,7 @@ function openActDetail(s) {
       <div class="ad-grid">
         ${kv("Time", `${hhmm(s.start)}–${s.end}`)}
         ${kv("Duration", `${s.duration_min} min`)}
-        ${s.active_kcal != null ? kv("Active calories", `${Math.round(s.active_kcal).toLocaleString()} kcal`) : ""}
+        ${s.active_kcal != null ? kv("Active calories", `${Math.round(s.active_kcal).toLocaleString()} cal`) : ""}
         ${kv("Confidence", conf)}
         ${kv("Workout", work ? "yes" : "no")}
       </div>
@@ -1134,7 +1139,8 @@ function sleepSection(d, ymd, axis, cursor) {
       }
       return;
     }
-    const v = (s[key] || []).filter((x) => x != null);
+    const rawV = (s[key] || []).filter((x) => x != null);
+    const v = key === "temp" ? rawV.map((c) => (c * 9) / 5 + 32) : rawV;
     const sa = a + span[0] * (b - a), sb = a + span[1] * (b - a);
     const L = laneSvg(v, W, 50, color, [sa, sb]);
     if (!L) return;
@@ -1150,7 +1156,7 @@ function sleepSection(d, ymd, axis, cursor) {
   addLane("hr", "Heart rate", "bpm", "var(--warn)");
   addLane("hrv", "HRV", "ms", "var(--accent)");
   addLane("spo2", "Blood O₂", "%", "var(--rem)");
-  addLane("temp", "Skin temp", "°C", "var(--light)", 1, s.temp_span || [0, 1]);
+  addLane("temp", "Skin temp", "°F", "var(--light)", 1, s.temp_span || [0, 1]);
   addLane("motion", "Motion", "s", "var(--faint)");
   if (rows.length) sec.append(el("p", "subhead", "Overnight"), tlBox(axis, cursor, rows));
   if (!staged) return sec;
@@ -1212,9 +1218,9 @@ function activitySection(d, ymd, axis, cursor) {
   const strip = el("div", "stat-strip");
   strip.innerHTML =
     statTile("Steps", ds ? Math.round(ds.steps || 0).toLocaleString() : "—") +
-    statTile("Active energy", ds ? Math.round(ds.active_kcal || 0) + " kcal" : "—") +
-    statTile("Total energy", ds ? Math.round(ds.total_kcal || 0) + " kcal" : "—") +
-    (ds && ds.distance_m != null ? statTile("Distance", (ds.distance_m / 1000).toFixed(1) + " km") : "");
+    statTile("Active energy", ds ? Math.round(ds.active_kcal || 0) + " cal" : "—") +
+    statTile("Total energy", ds ? Math.round(ds.total_kcal || 0) + " cal" : "—") +
+    (ds && ds.distance_m != null ? statTile("Distance", (ds.distance_m / 1609.344).toFixed(2) + " mi") : "");
   sec.append(strip);
 
   const svg = movementSvg(prof, axis, 1000, 90);
@@ -1452,7 +1458,7 @@ function openDaysBrowser(d, days) {
     row.type = "button";
     const left = el("div", "dl-left");
     left.append(el("div", "dl-date", dayTitle(ymd)));
-    left.append(el("div", "dl-sub", ds ? `${kfmt(ds.steps)} steps · ${Math.round(ds.active_kcal)} kcal` : (n ? "sleep only" : "—")));
+    left.append(el("div", "dl-sub", ds ? `${kfmt(ds.steps)} steps · ${Math.round(ds.active_kcal)} cal` : (n ? "sleep only" : "—")));
     row.append(left);
     if (n && n.stages && n.stages.length) {
       const hyp = hypnogram(n.stages);
@@ -2026,17 +2032,22 @@ function openProfile() {
   const p = CURRENT_PROFILE || {};
   $("f-sex").value = p.sex || "M";
   $("f-age").value = p.age ?? 30;
-  $("f-height").value = p.height_m ?? 1.78;
-  $("f-weight").value = p.weight_kg ?? 75;
+  const totalIn = Math.round((p.height_m ?? 1.78) / 0.0254);
+  $("f-height-ft").value = Math.floor(totalIn / 12);
+  $("f-height-in").value = totalIn % 12;
+  $("f-weight-lb").value = Math.round((p.weight_kg ?? 75) * 2.2046226218);
   $("profile-dialog").showModal();
 }
 async function saveProfile(e) {
   e.preventDefault();
+  const ft = Math.max(0, +$("f-height-ft").value || 0);
+  const ins = Math.max(0, +$("f-height-in").value || 0);
+  const lbs = Math.max(1, +$("f-weight-lb").value || 165);
   const body = {
     sex: $("f-sex").value,
     age: +$("f-age").value,
-    height_m: +$("f-height").value,
-    weight_kg: +$("f-weight").value,
+    height_m: Number((((ft * 12) + ins) * 0.0254).toFixed(4)),
+    weight_kg: Number((lbs / 2.2046226218).toFixed(2)),
     ring_size: (CURRENT_PROFILE && CURRENT_PROFILE.ring_size) || 10, // not on the ring; kept default
   };
   $("profile-save").disabled = true;
@@ -2217,7 +2228,7 @@ async function load() {
   LAST_DEVICE_SERIAL = d.device && d.device.serial;
   $("digest").classList.remove("skeleton", "skeleton-text");
   $("digest").classList.add("reveal");
-  $("digest").innerHTML = (d.digest || "").replace(/([+-]?\d[\d.]*\s?(?:%|bpm|ms|m\/s))/g, '<span class="metric">$1</span>');
+  $("digest").innerHTML = (d.digest || "").replace(/([+-]?\d[\d.]*\s?(?:%|bpm|ms|m\/s|°F|mi))/g, '<span class="metric">$1</span>');
   renderActions(d);
   renderTiles(d);
   HR_QUARTER_LOAD = null;

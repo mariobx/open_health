@@ -365,7 +365,9 @@ fn cached_summary(db: &Path, tz: f64) -> Result<Arc<Value>> {
 }
 
 pub async fn serve(
+    bind: String,
     port: u16,
+    allowed_hosts: Vec<String>,
     db: PathBuf,
     tz: f64,
     name: String,
@@ -377,15 +379,59 @@ pub async fn serve(
     if !profile_path(&db).exists() {
         let _ = write_profile(&db, &seed.to_json());
     }
-    let listener = TcpListener::bind(("127.0.0.1", port))
+    let allowed = Arc::new(allowed_hosts);
+    let mut addrs: Vec<String> = bind
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if addrs.is_empty() {
+        addrs.push("127.0.0.1".to_string());
+    }
+    let primary = addrs.remove(0);
+
+    // Spawn resilient listeners for secondary interfaces (e.g. Tailscale IP after boot)
+    for extra_ip in addrs {
+        let (db, name, key_file, allowed) = (db.clone(), name.clone(), key_file.clone(), allowed.clone());
+        tokio::spawn(async move {
+            loop {
+                match TcpListener::bind((extra_ip.as_str(), port)).await {
+                    Ok(listener) => {
+                        println!("open_oura dashboard listening on http://{extra_ip}:{port}");
+                        loop {
+                            match listener.accept().await {
+                                Ok((sock, _)) => {
+                                    let (db, name, key_file, allowed) =
+                                        (db.clone(), name.clone(), key_file.clone(), allowed.clone());
+                                    tokio::spawn(async move {
+                                        let _ = handle(sock, port, allowed, db, tz, name, key_file).await;
+                                    });
+                                }
+                                Err(e) => {
+                                    eprintln!("accept error on {extra_ip}:{port}: {e}");
+                                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                                }
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("waiting to bind {extra_ip}:{port}: {e}");
+                        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                    }
+                }
+            }
+        });
+    }
+
+    let listener = TcpListener::bind((primary.as_str(), port))
         .await
         .context("binding port")?;
-    println!("open_oura dashboard running — open http://127.0.0.1:{port} in your browser");
+    println!("open_oura dashboard running — open http://{primary}:{port} in your browser");
     loop {
         let (sock, _) = listener.accept().await?;
-        let (db, name, key_file) = (db.clone(), name.clone(), key_file.clone());
+        let (db, name, key_file, allowed) = (db.clone(), name.clone(), key_file.clone(), allowed.clone());
         tokio::spawn(async move {
-            let _ = handle(sock, port, db, tz, name, key_file).await;
+            let _ = handle(sock, port, allowed, db, tz, name, key_file).await;
         });
     }
 }
@@ -472,7 +518,9 @@ async fn json_resp(sock: &mut TcpStream, v: &Value) -> Result<()> {
 
 /// Largest request (headers + body) the dashboard accepts.
 const MAX_REQUEST: usize = 1 << 20;
+const MAX_DB_UPLOAD: usize = 128 << 20;
 const READ_TIMEOUT: Duration = Duration::from_secs(15);
+const DB_UPLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Read one HTTP request: keep reading until the header block ends, then until
 /// `Content-Length` body bytes have arrived. A browser `fetch` POST often sends the
@@ -480,8 +528,10 @@ const READ_TIMEOUT: Duration = Duration::from_secs(15);
 /// the body entirely (→ "EOF while parsing a value").
 async fn read_request(sock: &mut TcpStream) -> Result<Vec<u8>> {
     let mut buf = Vec::with_capacity(8192);
-    let mut chunk = [0u8; 8192];
+    let mut chunk = [0u8; 32768];
     let mut want: Option<usize> = None; // total bytes = header end + Content-Length
+    let mut limit: usize = MAX_REQUEST;
+    let mut timeout = READ_TIMEOUT;
     loop {
         if let Some(total) = want {
             if buf.len() >= total {
@@ -489,7 +539,7 @@ async fn read_request(sock: &mut TcpStream) -> Result<Vec<u8>> {
                 return Ok(buf);
             }
         }
-        let n = tokio::time::timeout(READ_TIMEOUT, sock.read(&mut chunk))
+        let n = tokio::time::timeout(timeout, sock.read(&mut chunk))
             .await
             .map_err(|_| anyhow!("request read timed out"))??;
         if n == 0 {
@@ -502,13 +552,19 @@ async fn read_request(sock: &mut TcpStream) -> Result<Vec<u8>> {
         }
         let scan_from = buf.len().saturating_sub(3);
         buf.extend_from_slice(&chunk[..n]);
-        if buf.len() > MAX_REQUEST {
-            return Err(anyhow!("request too large"));
-        }
         if want.is_none() {
             if let Some(rel) = buf[scan_from..].windows(4).position(|w| w == b"\r\n\r\n") {
                 let pos = scan_from + rel;
                 let head = String::from_utf8_lossy(&buf[..pos]);
+                let first_line = head.lines().next().unwrap_or("");
+                let mut parts = first_line.split_whitespace();
+                let m = parts.next().unwrap_or("");
+                let t = parts.next().unwrap_or("");
+                let p_only = t.split('?').next().unwrap_or(t);
+                if m == "POST" && p_only == "/api/db/import" {
+                    limit = MAX_DB_UPLOAD;
+                    timeout = DB_UPLOAD_TIMEOUT;
+                }
                 let len = header(&head, "content-length")
                     .and_then(|v| v.parse::<usize>().ok())
                     .unwrap_or(0);
@@ -516,11 +572,15 @@ async fn read_request(sock: &mut TcpStream) -> Result<Vec<u8>> {
                     .checked_add(4)
                     .and_then(|h| h.checked_add(len))
                     .ok_or_else(|| anyhow!("request too large"))?;
-                if total > MAX_REQUEST {
+                if total > limit {
                     return Err(anyhow!("request too large"));
                 }
                 want = Some(total);
+            } else if buf.len() > MAX_REQUEST {
+                return Err(anyhow!("request headers too large"));
             }
+        } else if buf.len() > limit {
+            return Err(anyhow!("request too large"));
         }
     }
 }
@@ -528,23 +588,36 @@ async fn read_request(sock: &mut TcpStream) -> Result<Vec<u8>> {
 async fn handle(
     mut sock: TcpStream,
     port: u16,
+    allowed_hosts: Arc<Vec<String>>,
     db: PathBuf,
     tz: f64,
     name: String,
     key_file: Option<PathBuf>,
 ) -> Result<()> {
     let raw = read_request(&mut sock).await?;
-    let req = String::from_utf8_lossy(&raw);
+    let head_end = raw.windows(4).position(|w| w == b"\r\n\r\n");
+    let head_bytes = head_end.map(|p| &raw[..p]).unwrap_or(&raw[..]);
+    let raw_body: &[u8] = head_end.map(|p| &raw[p + 4..]).unwrap_or(&[]);
+    let req = String::from_utf8_lossy(head_bytes);
     let method = req.split_whitespace().next().unwrap_or("GET");
     let target = req.split_whitespace().nth(1).unwrap_or("/");
     // route on the path only — a query string (e.g. cache-buster) must not 404 the API
     let path = target.split('?').next().unwrap_or(target);
     let query = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-    let body = req.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
+    let body_owned = if method == "POST" && path == "/api/db/import" {
+        String::new()
+    } else {
+        String::from_utf8_lossy(raw_body).into_owned()
+    };
+    let body = body_owned.as_str();
 
-    // Loopback-only (DNS-rebind guard).
-    let host_ok = header(&req, "host")
-        .is_some_and(|h| h == format!("127.0.0.1:{port}") || h == format!("localhost:{port}"));
+    // DNS-rebind guard: loopback + explicitly allowlisted reverse-proxy hosts only.
+    let host_ok = header(&req, "host").is_some_and(|h| {
+        let h_low = h.to_ascii_lowercase();
+        h_low == format!("127.0.0.1:{port}")
+            || h_low == format!("localhost:{port}")
+            || allowed_hosts.iter().any(|a| a == &h_low)
+    });
     if !host_ok {
         return write_resp(&mut sock, "403 Forbidden", "text/plain", b"forbidden").await;
     }
@@ -579,6 +652,8 @@ async fn handle(
             | ("POST", "/api/dna/fetch")
             | ("POST", "/api/blood/import-dir")
             | ("POST", "/api/blood/import")
+            | ("GET", "/api/db/export")
+            | ("POST", "/api/db/import")
     ) && !csrf_ok;
     if forbid {
         return write_resp(&mut sock, "403 Forbidden", "text/plain", b"forbidden").await;
@@ -586,8 +661,9 @@ async fn handle(
 
     // A dashboard can own only one BLE operation at a time.
     static BLE_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let _ble_guard = if method == "POST"
-        && matches!(path, "/api/sync" | "/api/live-hr" | "/api/feature")
+    let _ble_guard = if (method == "POST"
+        && matches!(path, "/api/sync" | "/api/live-hr" | "/api/feature" | "/api/db/import"))
+        || (method == "GET" && path == "/api/db/export")
     {
         match BLE_GATE.try_lock() {
             Ok(guard) => Some(guard),
@@ -913,8 +989,196 @@ async fn handle(
             };
             json_resp(&mut sock, &v).await
         }
+        ("GET", "/api/db/export") => {
+            let db_clone = db.clone();
+            let res = tokio::task::spawn_blocking(move || export_db_snapshot(&db_clone))
+                .await
+                .map_err(|e| anyhow!(e))?;
+            match res {
+                Ok(bytes) => {
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/x-sqlite3\r\nContent-Disposition: attachment; filename=\"oura.db\"\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+                        bytes.len()
+                    );
+                    sock.write_all(head.as_bytes()).await?;
+                    sock.write_all(&bytes).await?;
+                    Ok(())
+                }
+                Err(e) => {
+                    write_resp(
+                        &mut sock,
+                        "500 Internal Server Error",
+                        "application/json",
+                        serde_json::to_vec(&json!({"ok": false, "error": e.to_string()}))?.as_slice(),
+                    )
+                    .await
+                }
+            }
+        }
+        ("POST", "/api/db/import") => {
+            let payload = raw_body.to_vec();
+            let force = query_param(query, "force").as_deref() == Some("1");
+            let db_clone = db.clone();
+            let res = tokio::task::spawn_blocking(move || import_db_bytes(&db_clone, &payload, force))
+                .await
+                .map_err(|e| anyhow!(e))?;
+            match res {
+                Ok((bytes, events)) => {
+                    json_resp(
+                        &mut sock,
+                        &json!({"ok": true, "bytes": bytes, "events": events}),
+                    )
+                    .await
+                }
+                Err(e) => {
+                    write_resp(
+                        &mut sock,
+                        "400 Bad Request",
+                        "application/json",
+                        serde_json::to_vec(&json!({"ok": false, "error": e.to_string()}))?.as_slice(),
+                    )
+                    .await
+                }
+            }
+        }
+        ("GET", "/app/OpenHealth.apk") => {
+            let apk_path = db.parent().unwrap_or(Path::new(".")).join("OpenHealth.apk");
+            match tokio::fs::read(&apk_path).await {
+                Ok(bytes) => {
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.android.package-archive\r\nContent-Disposition: attachment; filename=\"OpenHealth.apk\"\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+                        bytes.len()
+                    );
+                    sock.write_all(head.as_bytes()).await?;
+                    sock.write_all(&bytes).await?;
+                    Ok(())
+                }
+                Err(_) => write_resp(&mut sock, "404 Not Found", "text/plain", b"APK not published yet").await,
+            }
+        }
+        ("GET", "/app/version.json") => {
+            let ver_path = db.parent().unwrap_or(Path::new(".")).join("version.json");
+            match tokio::fs::read(&ver_path).await {
+                Ok(bytes) => write_resp(&mut sock, "200 OK", "application/json", &bytes).await,
+                Err(_) => write_resp(&mut sock, "404 Not Found", "text/plain", b"not found").await,
+            }
+        }
         _ => write_resp(&mut sock, "404 Not Found", "text/plain", b"not found").await,
     }
+}
+
+/// Produce a clean self-contained SQLite snapshot of `db` (folding any WAL frames via VACUUM INTO).
+fn export_db_snapshot(db: &Path) -> Result<Vec<u8>> {
+    if !db.exists() {
+        return Err(anyhow!("database does not exist yet"));
+    }
+    let parent = db.parent().unwrap_or(Path::new("."));
+    let nanos = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = parent.join(format!("oura-export-{nanos}.db.tmp"));
+    let _ = std::fs::remove_file(&tmp);
+    let conn = rusqlite::Connection::open_with_flags(
+        db,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .with_context(|| format!("opening {}", db.display()))?;
+    let tmp_str = tmp
+        .to_str()
+        .ok_or_else(|| anyhow!("non-utf8 export path"))?;
+    let res = conn.execute("VACUUM INTO ?1", rusqlite::params![tmp_str]);
+    drop(conn);
+    if let Err(e) = res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(anyhow!("sqlite vacuum export failed: {e}"));
+    }
+    let bytes = std::fs::read(&tmp).with_context(|| format!("reading {}", tmp.display()))?;
+    let _ = std::fs::remove_file(&tmp);
+    Ok(bytes)
+}
+
+/// Validate and atomically install an uploaded SQLite database snapshot from the Android companion app.
+fn import_db_bytes(db: &Path, payload: &[u8], force: bool) -> Result<(usize, i64)> {
+    const MAGIC: &[u8; 16] = b"SQLite format 3\0";
+    if payload.len() < 100 || &payload[..16] != MAGIC {
+        return Err(anyhow!("invalid SQLite database header"));
+    }
+    let parent = db.parent().unwrap_or(Path::new("."));
+    let nanos = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = parent.join(format!("oura-import-{nanos}.db.tmp"));
+    std::fs::write(&tmp, payload).with_context(|| format!("writing {}", tmp.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    }
+
+    let validate = (|| -> Result<i64> {
+        let conn = rusqlite::Connection::open_with_flags(
+            &tmp,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .context("opening uploaded SQLite database")?;
+        let check: String = conn
+            .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+            .context("running PRAGMA integrity_check")?;
+        if check != "ok" {
+            return Err(anyhow!("SQLite integrity check failed: {check}"));
+        }
+        let events: i64 = conn
+            .query_row("SELECT COUNT(*) FROM events", [], |r| r.get(0))
+            .context("counting events table in uploaded database")?;
+        Ok(events)
+    })();
+
+    let incoming_events = match validate {
+        Ok(n) => n,
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+    };
+
+    if !force && incoming_events == 0 && db.exists() {
+        if let Ok(existing) = rusqlite::Connection::open_with_flags(
+            db,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        ) {
+            let existing_events: i64 = existing
+                .query_row("SELECT COUNT(*) FROM events", [], |r| r.get(0))
+                .unwrap_or(0);
+            if existing_events > 0 {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(anyhow!(
+                    "refusing to overwrite {existing_events} events with an empty database (pass ?force=1 to override)"
+                ));
+            }
+        }
+    }
+
+    // Keep one previous-generation rollback copy beside the DB before atomic replace.
+    if db.exists() {
+        let backup = parent.join("oura.db.pre-import");
+        let _ = std::fs::copy(db, &backup);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&backup, std::fs::Permissions::from_mode(0o600));
+        }
+    }
+
+    // Remove WAL/SHM/journal sidecars from the old DB before replacing the main file.
+    if let Some(name) = db.file_name().and_then(|s| s.to_str()) {
+        for suffix in ["-wal", "-shm", "-journal"] {
+            let _ = std::fs::remove_file(parent.join(format!("{name}{suffix}")));
+        }
+    }
+    std::fs::rename(&tmp, db).with_context(|| format!("installing {}", db.display()))?;
+    Ok((payload.len(), incoming_events))
 }
 
 /// Drain the ring by invoking our own binary's `sync` subcommand (reuses all the
