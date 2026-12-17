@@ -1,11 +1,21 @@
 package md.thomas.openoura.core
 
 import android.content.Context
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.longOrNull
 import md.thomas.openoura.data.Summary
 import md.thomas.openoura.data.SummaryJson
 import md.thomas.openoura.store.DB
+import uniffi.oura_core.hourlyHrJson
 import uniffi.oura_core.quickSummaryJson
 import uniffi.oura_core.summaryJson
+import java.time.LocalDate
 import java.util.TimeZone
 import kotlin.math.roundToLong
 
@@ -15,6 +25,15 @@ import kotlin.math.roundToLong
  * docs/clients.md. Port of apps/ios/OuraApp/Core.swift.
  */
 object Core {
+
+    /** Live telemetry snapshot parsed from `quickSummaryJson` + `hourlyHrJson`. */
+    data class LivePulse(
+        val totalEvents: Long = 0L,
+        val lastSyncUnix: Long? = null,
+        val latestBpm: Double? = null,
+        val latestHrUnix: Long? = null,
+        val beatsToday: Int = 0,
+    )
 
     /**
      * Fast, model-free summary (vitals, activity ridges, device) straight from the
@@ -37,6 +56,89 @@ object Core {
         """{"error":"${e.message ?: e.toString()}"}"""
     }
 
+    /** Hourly heart-rate candles + newest quality-gated reading (`{hours, latest}`). */
+    fun hourlyHr(context: Context, days: UInt = 14u): String = try {
+        hourlyHrJson(DB.readPath(context), tzOffsetHours(), days)
+    } catch (_: Throwable) {
+        """{"bins":[]}"""
+    }
+
+    /** Pure parser extracting live telemetry counters from `quickSummaryJson` and `hourlyHrJson`. */
+    fun parseLivePulse(quickJson: String?, hourlyHrJson: String?): LivePulse =
+        parseLivePulse(quickJson, hourlyHrJson, LocalDate.now().toString())
+
+    internal fun parseLivePulse(
+        quickJson: String?,
+        hourlyHrJson: String?,
+        todayYmd: String,
+    ): LivePulse {
+        var totalEvents = 0L
+        var lastSyncUnix: Long? = null
+        var latestBpm: Double? = null
+        var latestHrUnix: Long? = null
+        var beatsToday = 0
+
+        if (!quickJson.isNullOrBlank()) {
+            try {
+                val qObj = SummaryJson.parseToJsonElement(quickJson) as? JsonObject
+                if (qObj != null) {
+                    val countsArr = qObj["event_counts"] as? JsonArray
+                    val summed = countsArr?.sumOf { el ->
+                        (el as? JsonObject)?.get("count").asLongOrNull() ?: 0L
+                    }
+                    totalEvents = if (summed != null && summed > 0L) {
+                        summed
+                    } else {
+                        qObj["total_events"].asLongOrNull() ?: summed ?: 0L
+                    }
+                    lastSyncUnix = (qObj["device"] as? JsonObject)
+                        ?.get("last_sync_unix")
+                        .asLongOrNull()
+                        ?.takeIf { it > 0L }
+                }
+            } catch (_: Throwable) {
+                // Malformed quick JSON leaves event counters at defaults.
+            }
+        }
+
+        if (!hourlyHrJson.isNullOrBlank()) {
+            try {
+                val hObj = SummaryJson.parseToJsonElement(hourlyHrJson) as? JsonObject
+                if (hObj != null) {
+                    val latest = hObj["latest"] as? JsonObject
+                    latestBpm = latest?.get("bpm").asDoubleOrNull()
+                    latestHrUnix = latest?.get("unix").asLongOrNull()?.takeIf { it > 0L }
+
+                    // `hourly_hr_json` emits rows under `"hours"`; `hr_bins` and fallbacks use `"bins"`.
+                    val rows = (hObj["hours"] as? JsonArray) ?: (hObj["bins"] as? JsonArray)
+                    if (rows != null) {
+                        var sumBeats = 0L
+                        for (el in rows) {
+                            val row = el as? JsonObject ?: continue
+                            if (row["ymd"].asStringOrNull() == todayYmd) {
+                                val beats = row["beats"].asLongOrNull()
+                                    ?: row["count"].asLongOrNull()
+                                    ?: 0L
+                                if (beats > 0L) sumBeats += beats
+                            }
+                        }
+                        beatsToday = sumBeats.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    }
+                }
+            } catch (_: Throwable) {
+                // Malformed hourly HR JSON leaves HR telemetry at defaults.
+            }
+        }
+
+        return LivePulse(
+            totalEvents = totalEvents,
+            lastSyncUnix = lastSyncUnix,
+            latestBpm = latestBpm,
+            latestHrUnix = latestHrUnix,
+            beatsToday = beatsToday,
+        )
+    }
+
     /**
      * The phone's actual UTC offset, so night labels / sleep windows / digest timing
      * match the wearer's local clock — not a hardcoded constant. The whole stack (web
@@ -52,5 +154,23 @@ object Core {
         SummaryJson.decodeFromString(Summary.serializer(), json)
     } catch (e: Exception) {
         Summary(error = "decode failed: ${e.message ?: e.toString()}")
+    }
+
+    private fun JsonElement?.asLongOrNull(): Long? {
+        val p = this as? JsonPrimitive ?: return null
+        if (p is JsonNull) return null
+        return p.longOrNull ?: p.doubleOrNull?.takeIf { it.isFinite() }?.roundToLong()
+    }
+
+    private fun JsonElement?.asDoubleOrNull(): Double? {
+        val p = this as? JsonPrimitive ?: return null
+        if (p is JsonNull) return null
+        return p.doubleOrNull?.takeIf { it.isFinite() }
+    }
+
+    private fun JsonElement?.asStringOrNull(): String? {
+        val p = this as? JsonPrimitive ?: return null
+        if (p is JsonNull) return null
+        return p.contentOrNull
     }
 }

@@ -44,30 +44,37 @@ import kotlin.math.roundToInt
 // sync screen and the profile editor. Ports of `AllDaysView`, `VitalTrendView`,
 // `SleepDebtDetail`, `SyncView` and `ProfileSettingsView` from the iOS app.
 
-/** A full-screen destination with the standard back affordance. */
+/** A full-screen destination with the standard back affordance (hideable when embedded in a tab). */
 @Composable
-fun Sheet(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+fun Sheet(
+    title: String,
+    onBack: () -> Unit,
+    showHeader: Boolean = true,
+    content: @Composable () -> Unit,
+) {
     val colors = Obs.colors
     Column(Modifier.fillMaxSize().background(colors.paper)) {
-        Row(
-            Modifier.fillMaxWidth().padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Text(
-                "‹ back",
-                modifier = Modifier.clickable(onClick = onBack),
-                fontFamily = Obs.mono,
-                fontSize = 13.sp,
-                color = colors.ink2,
-            )
-            Text(
-                title,
-                fontFamily = Obs.serif,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Medium,
-                color = colors.ink,
-            )
+        if (showHeader) {
+            Row(
+                Modifier.fillMaxWidth().padding(20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    "‹ back",
+                    modifier = Modifier.clickable(onClick = onBack),
+                    fontFamily = Obs.mono,
+                    fontSize = 13.sp,
+                    color = colors.ink2,
+                )
+                Text(
+                    title,
+                    fontFamily = Obs.serif,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.ink,
+                )
+            }
         }
         content()
     }
@@ -242,11 +249,8 @@ fun SleepDebtScreen(debt: SleepDebtSummary, onBack: () -> Unit) {
             }
             Rule("how it works")
             Text(
-                "Every sleep session is grouped by the morning you woke on — naps included — " +
-                    "and compared against a nightly need personalised from your own last 90 " +
-                    "days (outlier-filtered, clamped to 7–9 h, rounded to 15 minutes). A night " +
-                    "never sets its own need. The window is the last ${debt.windowDays} days " +
-                    "and needs at least five with data; right now ${debt.validDays} qualify.",
+                "Daily sleep (including naps) is compared against your personal 90-day baseline (7–9 h). " +
+                    "Debt tracks the last ${debt.windowDays} days and requires at least 5 nights (${debt.validDays} available).",
                 fontFamily = Obs.prose,
                 fontSize = 14.sp,
                 color = colors.ink2,
@@ -266,6 +270,7 @@ fun ProfileScreen(
     onRemoveHealthSamples: () -> Unit,
     healthNote: String?,
     onBack: () -> Unit,
+    showHeader: Boolean = true,
 ) {
     val colors = Obs.colors
     var sex by remember { mutableStateOf(initial?.sex ?: "M") }
@@ -299,15 +304,14 @@ fun ProfileScreen(
         )
     }
 
-    Sheet("Profile", onBack) {
+    Sheet("Profile", onBack, showHeader = showHeader) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(start = 20.dp, end = 20.dp, bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Text(
-                "These feed the cardiovascular-age and energy-expenditure models, and the " +
-                    "Schofield BMR behind total calories.",
+                "Used for BMR and calorie estimates.",
                 fontFamily = Obs.prose,
                 fontSize = 13.sp,
                 color = colors.muted,
@@ -335,10 +339,7 @@ fun ProfileScreen(
             Rule("health connect")
             ActionRow("Import height & weight from Health Connect", onImportHealth)
             Text(
-                // An honest divergence: Health Connect has no date-of-birth or biological-sex
-                // record, so unlike iOS we cannot prefill those. Documented in docs/clients.md.
-                "Health Connect stores no date of birth or biological sex, so age and sex stay " +
-                    "manual entry here.",
+                "Height & weight import only.",
                 fontFamily = Obs.prose,
                 fontSize = 12.sp,
                 color = colors.muted,

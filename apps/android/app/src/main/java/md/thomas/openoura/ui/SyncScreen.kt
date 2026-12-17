@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +40,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -62,7 +66,12 @@ import java.util.Locale
  * diagnostics transcript. Port of `SyncView` in apps/ios/OuraApp/OuraApp.swift.
  */
 @Composable
-fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
+fun SyncScreen(
+    ring: RingSync,
+    onBack: () -> Unit,
+    onSynced: () -> Unit,
+    showHeader: Boolean = true,
+) {
     val colors = Obs.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -70,6 +79,9 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
     var showDiagnostics by remember { mutableStateOf(false) }
     var permissionNote by remember { mutableStateOf<String?>(null) }
     var hubUrl by remember { mutableStateOf(ManziSync.serverUrl(context)) }
+    var hubUser by remember { mutableStateOf(ManziSync.hubUsername(context)) }
+    var hubPass by remember { mutableStateOf(ManziSync.hubPassword(context)) }
+    var showHubPass by remember { mutableStateOf(false) }
     var hubAutoPush by remember { mutableStateOf(ManziSync.autoPushEnabled(context)) }
     var hubBusy by remember { mutableStateOf(false) }
     var hubAction by remember { mutableStateOf<String?>(null) }
@@ -102,16 +114,14 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
         }
     }
 
-    Sheet("Sync", onBack) {
+    Sheet("Sync", onBack, showHeader = showHeader) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(start = 20.dp, end = 20.dp, bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Text(
-                "Put the ring on its charger. A worn ring advertises only intermittently, and " +
-                    "it holds a single Bluetooth link — if the official app is connected on " +
-                    "another phone, nothing here will find it.",
+                "Place ring on charger for first pairing; only one phone can connect at a time.",
                 fontFamily = Obs.prose,
                 fontSize = 14.sp,
                 color = colors.ink2,
@@ -195,6 +205,98 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
                 fontSize = 11.sp,
                 color = if (validHubUrl != null) colors.muted else colors.bad,
             )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        "hub user",
+                        fontFamily = Obs.mono,
+                        fontSize = 12.sp,
+                        color = colors.ink2,
+                        modifier = Modifier.width(68.dp),
+                    )
+                    BasicTextField(
+                        value = hubUser,
+                        onValueChange = {
+                            hubUser = it
+                            ManziSync.saveHubCredentials(context, hubUser, hubPass)
+                        },
+                        singleLine = true,
+                        textStyle = TextStyle(fontFamily = Obs.mono, fontSize = 14.sp, color = colors.ink),
+                        cursorBrush = SolidColor(colors.ink),
+                        keyboardOptions = KeyboardOptions(
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Text,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(colors.rule.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        "hub pass",
+                        fontFamily = Obs.mono,
+                        fontSize = 12.sp,
+                        color = colors.ink2,
+                        modifier = Modifier.width(68.dp),
+                    )
+                    BasicTextField(
+                        value = hubPass,
+                        onValueChange = {
+                            hubPass = it
+                            ManziSync.saveHubCredentials(context, hubUser, hubPass)
+                        },
+                        singleLine = true,
+                        textStyle = TextStyle(fontFamily = Obs.mono, fontSize = 14.sp, color = colors.ink),
+                        cursorBrush = SolidColor(colors.ink),
+                        visualTransformation = if (showHubPass) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Password,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(colors.rule.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                    )
+                    ActionRowInline(if (showHubPass) "hide" else "show") {
+                        showHubPass = !showHubPass
+                    }
+                }
+                val hasHubAuth = hubUser.isNotBlank() && hubPass.isNotEmpty()
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        if (hasHubAuth) "Hub login saved (Keystore-encrypted)."
+                        else "Optional: leave blank if hub auth is off.",
+                        fontFamily = Obs.mono,
+                        fontSize = 11.sp,
+                        color = colors.muted,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (hubUser.isNotEmpty() || hubPass.isNotEmpty()) {
+                        Spacer(Modifier.width(8.dp))
+                        ActionRowInline("clear auth") {
+                            hubUser = ""
+                            hubPass = ""
+                            showHubPass = false
+                            ManziSync.clearHubCredentials(context)
+                        }
+                    }
+                }
+            }
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -364,8 +466,7 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
             Rule("danger zone")
             ActionRow("Reset local sync database") { ring.resetLocalDatabase() }
             Text(
-                "Deletes the synced database only. Your ring keeps its history, and the next " +
-                    "sync drains it again from the start.",
+                "Deletes local DB only; ring history stays intact.",
                 fontFamily = Obs.prose,
                 fontSize = 12.sp,
                 color = colors.muted,

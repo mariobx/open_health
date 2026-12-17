@@ -3,297 +3,3776 @@
   "_about": "Editable, local-only trait + polygenic-score catalog for the /dna explorer. Educational, NOT medical advice. Matching is by rsID first (build-independent) then chrom:pos. Alleles are on the VCF reference-forward strand; a genotype the table doesn't list is shown without an interpretation rather than a wrong one. Polygenic scores are illustrative toy models, not validated clinical PRS. Add your own entries freely.",
   "traits": [
     {
-      "id": "lactase", "name": "Lactase persistence", "category": "nutrition",
-      "rsid": "rs4988235", "chrom": "2", "pos": 135851076, "ref": "C", "alt": "T",
-      "note": "MCM6/LCT. Whether you keep producing lactase (digest milk) into adulthood.",
-      "source_url": "https://www.snpedia.com/index.php/Rs4988235",
-      "genotypes": {
-        "TT": { "label": "Lactose tolerant", "magnitude": "good", "note": "Lactase-persistent — dairy is usually fine." },
-        "CT": { "label": "Likely tolerant", "magnitude": "neutral", "note": "Usually still persistent." },
-        "CC": { "label": "Likely intolerant", "magnitude": "watch", "note": "Lactase tends to switch off in adulthood." }
-      }
-    },
-    {
-      "id": "caffeine", "name": "Caffeine metabolism", "category": "nutrition",
-      "rsid": "rs762551", "chrom": "15", "pos": 74749576, "ref": "A", "alt": "C",
-      "note": "CYP1A2. How fast you clear caffeine from the blood.",
-      "source_url": "https://www.snpedia.com/index.php/Rs762551",
-      "genotypes": {
-        "AA": { "label": "Fast metabolizer", "magnitude": "good", "note": "Clears caffeine quickly (*1A/*1A)." },
-        "AC": { "label": "Slow metabolizer", "magnitude": "neutral", "note": "Caffeine lingers longer." },
-        "CC": { "label": "Slow metabolizer", "magnitude": "watch", "note": "Caffeine lingers markedly longer — mind late-day coffee." }
-      }
-    },
-    {
-      "id": "alcohol-flush", "name": "Alcohol flush (ALDH2)", "category": "nutrition",
-      "rsid": "rs671", "chrom": "12", "pos": 111803962, "ref": "G", "alt": "A",
-      "note": "ALDH2. The 'Asian flush' — acetaldehyde builds up when the A allele is present.",
-      "source_url": "https://www.snpedia.com/index.php/Rs671",
-      "genotypes": {
-        "GG": { "label": "Normal ALDH2", "magnitude": "neutral", "note": "Typical acetaldehyde clearance." },
-        "AG": { "label": "Reduced ALDH2", "magnitude": "watch", "note": "Facial flushing; higher alcohol sensitivity." },
-        "AA": { "label": "Inactive ALDH2", "magnitude": "watch", "note": "Strong flush reaction — alcohol poorly tolerated." }
-      }
-    },
-    {
-      "id": "adh1b", "name": "Alcohol metabolism (ADH1B)", "category": "nutrition",
-      "rsid": "rs1229984", "chrom": "4", "pos": 99318162, "ref": "A", "alt": "G",
-      "note": "ADH1B His48Arg. The A (His48) allele metabolizes alcohol faster.",
-      "source_url": "https://www.snpedia.com/index.php/Rs1229984",
-      "genotypes": {
-        "AA": { "label": "Very fast", "magnitude": "neutral", "note": "Rapid first-pass alcohol metabolism." },
-        "AG": { "label": "Fast", "magnitude": "neutral", "note": "Faster-than-typical metabolism." },
-        "GG": { "label": "Typical", "magnitude": "neutral", "note": "Common European metabolism rate." }
-      }
-    },
-    {
-      "id": "mthfr-677", "name": "Folate processing (MTHFR C677T)", "category": "nutrition",
-      "rsid": "rs1801133", "chrom": "1", "pos": 11796321, "ref": "G", "alt": "A",
-      "note": "MTHFR 677. The A (T677) allele lowers enzyme activity; forward-strand alleles are G/A.",
-      "source_url": "https://www.snpedia.com/index.php/Rs1801133",
-      "genotypes": {
-        "GG": { "label": "Normal (CC)", "magnitude": "good", "note": "Full MTHFR activity." },
-        "AG": { "label": "Intermediate (CT)", "magnitude": "neutral", "note": "~65% activity." },
-        "AA": { "label": "Reduced (TT)", "magnitude": "watch", "note": "~30% activity — folate-rich diet helps." }
-      }
-    },
-    {
-      "id": "fut2", "name": "B12 & secretor status (FUT2)", "category": "nutrition",
-      "rsid": "rs602662", "chrom": "19", "pos": 48703160, "ref": "G", "alt": "A",
-      "note": "FUT2. Influences serum B12 and whether you secrete blood-group antigens.",
-      "source_url": "https://www.snpedia.com/index.php/Rs602662",
-      "genotypes": {
-        "GG": { "label": "Secretor", "magnitude": "neutral", "note": "Secretor; often lower serum B12." },
-        "AG": { "label": "Secretor", "magnitude": "neutral" },
-        "AA": { "label": "Non-secretor", "magnitude": "neutral", "note": "Non-secretor; often higher serum B12, some infection resistance." }
-      }
-    },
-    {
-      "id": "actn3", "name": "Muscle type (ACTN3)", "category": "fitness",
-      "rsid": "rs1815739", "chrom": "11", "pos": 66560624, "ref": "C", "alt": "T",
-      "note": "ACTN3 R577X — the 'sprint gene'. C makes functional alpha-actinin-3 (power); T is a stop.",
-      "source_url": "https://www.snpedia.com/index.php/Rs1815739",
-      "genotypes": {
-        "CC": { "label": "Power / sprint", "magnitude": "good", "note": "Full ACTN3 — power-oriented muscle." },
-        "CT": { "label": "Mixed", "magnitude": "neutral", "note": "Both power and endurance potential." },
-        "TT": { "label": "Endurance", "magnitude": "neutral", "note": "No ACTN3 — endurance-leaning muscle." }
-      }
-    },
-    {
-      "id": "ppargc1a", "name": "Aerobic capacity (PPARGC1A)", "category": "fitness",
-      "rsid": "rs8192678", "chrom": "4", "pos": 23815662, "ref": "C", "alt": "T",
-      "note": "PPARGC1A Gly482Ser — mitochondrial biogenesis regulator linked to endurance.",
-      "source_url": "https://www.snpedia.com/index.php/Rs8192678",
-      "genotypes": {
-        "CC": { "label": "Gly/Gly", "magnitude": "good", "note": "Associated with higher aerobic capacity." },
-        "CT": { "label": "Gly/Ser", "magnitude": "neutral" },
-        "TT": { "label": "Ser/Ser", "magnitude": "neutral" }
-      }
-    },
-    {
-      "id": "eye-color", "name": "Eye colour", "category": "appearance",
-      "rsid": "rs12913832", "chrom": "15", "pos": 28120472, "ref": "A", "alt": "G",
-      "note": "HERC2/OCA2 — the strongest single predictor of blue vs brown eyes.",
-      "source_url": "https://www.snpedia.com/index.php/Rs12913832",
-      "genotypes": {
-        "GG": { "label": "Brown", "magnitude": "neutral", "note": "Brown eyes very likely." },
-        "AG": { "label": "Brown / hazel", "magnitude": "neutral", "note": "Usually brown or intermediate." },
-        "AA": { "label": "Blue", "magnitude": "neutral", "note": "Blue eyes very likely." }
-      }
-    },
-    {
-      "id": "red-hair", "name": "Red hair (MC1R)", "category": "appearance",
-      "rsid": "rs1805007", "chrom": "16", "pos": 89919709, "ref": "C", "alt": "T",
-      "note": "MC1R R151C. The T allele is one of the classic red-hair / fair-skin variants.",
-      "source_url": "https://www.snpedia.com/index.php/Rs1805007",
-      "genotypes": {
-        "CC": { "label": "Not this variant", "magnitude": "neutral" },
-        "CT": { "label": "Carrier", "magnitude": "neutral", "note": "One red-hair allele; often fair skin / freckles." },
-        "TT": { "label": "Red hair likely", "magnitude": "neutral", "note": "Two alleles — red hair and sun sensitivity likely." }
-      }
-    },
-    {
-      "id": "earwax", "name": "Earwax & body odour (ABCC11)", "category": "appearance",
-      "rsid": "rs17822931", "chrom": "16", "pos": 48258198, "ref": "C", "alt": "T",
-      "note": "ABCC11. The T allele gives dry earwax and much less underarm odour.",
-      "source_url": "https://www.snpedia.com/index.php/Rs17822931",
-      "genotypes": {
-        "TT": { "label": "Dry earwax", "magnitude": "good", "note": "Dry earwax, low body odour." },
-        "CT": { "label": "Wet earwax", "magnitude": "neutral", "note": "Wet earwax (dominant)." },
-        "CC": { "label": "Wet earwax", "magnitude": "neutral", "note": "Wet earwax, typical body odour." }
-      }
-    },
-    {
-      "id": "bitter-taste", "name": "Bitter taste (TAS2R38)", "category": "appearance",
-      "rsid": "rs713598", "chrom": "7", "pos": 141973545, "ref": "C", "alt": "G",
-      "note": "TAS2R38 A49P — whether you taste PTC/PROP bitterness (broccoli, coffee).",
-      "source_url": "https://www.snpedia.com/index.php/Rs713598",
-      "genotypes": {
-        "CC": { "label": "Taster", "magnitude": "neutral", "note": "Strong bitter perception (PAV)." },
-        "CG": { "label": "Intermediate", "magnitude": "neutral" },
-        "GG": { "label": "Non-taster", "magnitude": "neutral", "note": "Little bitter perception (AVI)." }
-      }
-    },
-    {
-      "id": "cilantro", "name": "Cilantro tastes soapy", "category": "appearance",
-      "rsid": "rs72921001", "chrom": "11", "pos": 6845035, "ref": "C", "alt": "A",
-      "note": "Near OR6A2 (olfactory receptor). The C allele is linked to the soapy-cilantro perception.",
-      "source_url": "https://www.snpedia.com/index.php/Rs72921001",
-      "genotypes": {
-        "CC": { "label": "Soapy likely", "magnitude": "neutral", "note": "More likely to find cilantro soapy." },
-        "AC": { "label": "Intermediate", "magnitude": "neutral" },
-        "AA": { "label": "Not soapy", "magnitude": "neutral" }
-      }
-    },
-    {
-      "id": "chronotype", "name": "Chronotype (CLOCK)", "category": "sleep",
-      "rsid": "rs1801260", "chrom": "4", "pos": 55435202, "ref": "A", "alt": "G",
+      "id": "chronotype",
+      "name": "Chronotype (CLOCK)",
+      "category": "sleep",
+      "rsid": "rs1801260",
+      "chrom": "4",
+      "pos": 55435202,
+      "ref": "A",
+      "alt": "G",
       "note": "CLOCK 3111T/C. The G allele leans toward eveningness and later sleep timing.",
       "source_url": "https://www.snpedia.com/index.php/Rs1801260",
       "genotypes": {
-        "AA": { "label": "Morning-leaning", "magnitude": "neutral", "note": "Tends earlier." },
-        "AG": { "label": "Intermediate", "magnitude": "neutral" },
-        "GG": { "label": "Evening-leaning", "magnitude": "neutral", "note": "Tends toward night-owl timing." }
+        "AA": {
+          "label": "Morning-leaning",
+          "magnitude": "neutral",
+          "note": "Tends earlier."
+        },
+        "AG": {
+          "label": "Intermediate",
+          "magnitude": "neutral"
+        },
+        "GG": {
+          "label": "Evening-leaning",
+          "magnitude": "neutral",
+          "note": "Tends toward night-owl timing."
+        }
       }
     },
     {
-      "id": "deep-sleep", "name": "Deep sleep depth (ADA)", "category": "sleep",
-      "rsid": "rs73598374", "chrom": "20", "pos": 44619522, "ref": "C", "alt": "T",
+      "id": "deep-sleep",
+      "name": "Deep sleep depth (ADA)",
+      "category": "sleep",
+      "rsid": "rs73598374",
+      "chrom": "20",
+      "pos": 44619522,
+      "ref": "C",
+      "alt": "T",
       "note": "ADA G22A. The T allele is associated with more slow-wave (deep) sleep.",
       "source_url": "https://www.snpedia.com/index.php/Rs73598374",
       "genotypes": {
-        "CC": { "label": "Typical deep sleep", "magnitude": "neutral" },
-        "CT": { "label": "More deep sleep", "magnitude": "good", "note": "Linked to greater slow-wave sleep and sleep pressure." },
-        "TT": { "label": "More deep sleep", "magnitude": "good", "note": "Linked to greater slow-wave sleep." }
+        "CC": {
+          "label": "Typical deep sleep",
+          "magnitude": "neutral"
+        },
+        "CT": {
+          "label": "More deep sleep",
+          "magnitude": "good",
+          "note": "Linked to greater slow-wave sleep and sleep pressure."
+        },
+        "TT": {
+          "label": "More deep sleep",
+          "magnitude": "good",
+          "note": "Linked to greater slow-wave sleep."
+        }
       }
     },
     {
-      "id": "comt", "name": "Stress style (COMT Val158Met)", "category": "behaviour",
-      "rsid": "rs4680", "chrom": "22", "pos": 19963748, "ref": "G", "alt": "A",
-      "note": "COMT. G (Val, 'warrior') clears dopamine fast; A (Met, 'worrier') keeps more in the prefrontal cortex.",
-      "source_url": "https://www.snpedia.com/index.php/Rs4680",
+      "id": "per2-chronotype",
+      "name": "Morning preference (PER2)",
+      "category": "sleep",
+      "rsid": "rs2304672",
+      "chrom": "2",
+      "pos": 238277948,
+      "ref": "G",
+      "alt": "C",
+      "note": "PER2 C111G (minus strand; forward G/C). Period circadian clock 2 variant linked to earlier diurnal preference.",
+      "source_url": "https://www.snpedia.com/index.php/Rs2304672",
       "genotypes": {
-        "GG": { "label": "Warrior (Val/Val)", "magnitude": "neutral", "note": "Steadier under stress, lower resting dopamine." },
-        "AG": { "label": "Balanced (Val/Met)", "magnitude": "neutral" },
-        "AA": { "label": "Worrier (Met/Met)", "magnitude": "neutral", "note": "Higher baseline focus, more stress-sensitive." }
+        "GG": {
+          "label": "Typical timing",
+          "magnitude": "neutral",
+          "note": "Common circadian phase alignment."
+        },
+        "CG": {
+          "label": "Morning-leaning",
+          "magnitude": "neutral",
+          "note": "One minor allele associated with earlier morning preference."
+        },
+        "CC": {
+          "label": "Earlier chronotype",
+          "magnitude": "neutral",
+          "note": "Two minor alleles linked to stronger morningness."
+        }
       }
     },
     {
-      "id": "oxtr", "name": "Empathy (OXTR)", "category": "behaviour",
-      "rsid": "rs53576", "chrom": "3", "pos": 8762685, "ref": "A", "alt": "G",
-      "note": "Oxytocin receptor. The G allele is associated with higher empathy and optimism in some studies.",
-      "source_url": "https://www.snpedia.com/index.php/Rs53576",
+      "id": "per3-chronotype",
+      "name": "Eveningness & clock (PER3)",
+      "category": "sleep",
+      "rsid": "rs228697",
+      "chrom": "1",
+      "pos": 7827519,
+      "ref": "C",
+      "alt": "G",
+      "note": "PER3 Pro864Ala. Period circadian clock 3 coding variant associated with eveningness and delayed sleep preference.",
+      "source_url": "https://www.snpedia.com/index.php/Rs228697",
       "genotypes": {
-        "GG": { "label": "Higher empathy", "magnitude": "neutral", "note": "Associated with prosociality (weak effect)." },
-        "AG": { "label": "Intermediate", "magnitude": "neutral" },
-        "AA": { "label": "Lower (per studies)", "magnitude": "neutral" }
+        "CC": {
+          "label": "Typical timing (Pro/Pro)",
+          "magnitude": "neutral",
+          "note": "Common circadian preference."
+        },
+        "CG": {
+          "label": "Evening-leaning (Pro/Ala)",
+          "magnitude": "neutral",
+          "note": "Mildly shifted toward later sleep timing."
+        },
+        "GG": {
+          "label": "Evening-leaning (Ala/Ala)",
+          "magnitude": "watch",
+          "note": "Associated with later sleep-wake preference and night-owl timing."
+        }
       }
     },
     {
-      "id": "bdnf", "name": "BDNF Val66Met", "category": "behaviour",
-      "rsid": "rs6265", "chrom": "11", "pos": 27658369, "ref": "C", "alt": "T",
-      "note": "BDNF. The T (Met) allele slightly alters activity-dependent BDNF secretion (memory, plasticity).",
-      "source_url": "https://www.snpedia.com/index.php/Rs6265",
+      "id": "adora2a-sleep",
+      "name": "Caffeine sleep sensitivity (ADORA2A)",
+      "category": "sleep",
+      "rsid": "rs5751876",
+      "chrom": "22",
+      "pos": 24441333,
+      "ref": "T",
+      "alt": "C",
+      "note": "ADORA2A 1976T>C. Adenosine A2A receptor variant affecting caffeine-induced alertness, anxiety, and deep-sleep disruption.",
+      "source_url": "https://www.snpedia.com/index.php/Rs5751876",
       "genotypes": {
-        "CC": { "label": "Val/Val", "magnitude": "good", "note": "Typical activity-dependent BDNF." },
-        "CT": { "label": "Val/Met", "magnitude": "neutral" },
-        "TT": { "label": "Met/Met", "magnitude": "neutral" }
+        "CC": {
+          "label": "Lower sensitivity",
+          "magnitude": "good",
+          "note": "Less prone to caffeine-related sleep disruption or jitters."
+        },
+        "CT": {
+          "label": "Moderate sensitivity",
+          "magnitude": "neutral",
+          "note": "Intermediate adenosine receptor response to caffeine."
+        },
+        "TT": {
+          "label": "Higher sensitivity",
+          "magnitude": "watch",
+          "note": "More sensitive to caffeine-induced anxiety and lighter sleep."
+        }
       }
     },
     {
-      "id": "oprm1", "name": "Opioid response (OPRM1)", "category": "pharma",
-      "rsid": "rs1799971", "chrom": "6", "pos": 154360797, "ref": "A", "alt": "G",
-      "note": "OPRM1 A118G. The G allele can raise opioid dose requirements. Pharmacogenetic — discuss with a clinician.",
-      "source_url": "https://www.snpedia.com/index.php/Rs1799971",
+      "id": "mtnr1b-melatonin",
+      "name": "Melatonin & late-night glucose (MTNR1B)",
+      "category": "sleep",
+      "rsid": "rs10830963",
+      "chrom": "11",
+      "pos": 92975544,
+      "ref": "C",
+      "alt": "G",
+      "note": "MTNR1B melatonin receptor 1B. The G allele increases beta-cell melatonin receptor expression, blunting insulin release when eating late at night.",
+      "source_url": "https://www.snpedia.com/index.php/Rs10830963",
       "genotypes": {
-        "AA": { "label": "Typical response", "magnitude": "neutral" },
-        "AG": { "label": "Altered response", "magnitude": "watch", "note": "May need higher opioid doses." },
-        "GG": { "label": "Altered response", "magnitude": "watch", "note": "Often higher opioid dose requirement." }
+        "CC": {
+          "label": "Typical response",
+          "magnitude": "good",
+          "note": "Standard glucose handling during elevated melatonin."
+        },
+        "CG": {
+          "label": "Late-meal sensitivity",
+          "magnitude": "neutral",
+          "note": "Modestly higher fasting glucose; earlier dinners may help."
+        },
+        "GG": {
+          "label": "Higher sensitivity",
+          "magnitude": "watch",
+          "note": "Stronger melatonin-insulin interaction — avoid heavy late-night carbs and exogenous melatonin near meals."
+        }
       }
     },
     {
-      "id": "slco1b1", "name": "Statin myopathy risk (SLCO1B1)", "category": "pharma",
-      "rsid": "rs4149056", "chrom": "12", "pos": 21178615, "ref": "T", "alt": "C",
-      "note": "SLCO1B1. The C allele raises simvastatin muscle-toxicity risk. Pharmacogenetic — inform your prescriber.",
-      "source_url": "https://www.snpedia.com/index.php/Rs4149056",
+      "id": "abcc9-sleep-duration",
+      "name": "Habitual sleep duration (ABCC9)",
+      "category": "sleep",
+      "rsid": "rs11046205",
+      "chrom": "12",
+      "pos": 21839392,
+      "ref": "G",
+      "alt": "A",
+      "note": "ABCC9 (SUR2 K_ATP channel subunit). GWAS variant associated with habitual nightly sleep duration.",
+      "source_url": "https://www.snpedia.com/index.php/Rs11046205",
       "genotypes": {
-        "TT": { "label": "Normal transport", "magnitude": "good", "note": "Typical statin handling." },
-        "CT": { "label": "Intermediate", "magnitude": "watch", "note": "Somewhat higher myopathy risk on high-dose simvastatin." },
-        "CC": { "label": "Reduced transport", "magnitude": "watch", "note": "Higher myopathy risk — dose/statin choice matters." }
+        "GG": {
+          "label": "Typical / slightly longer",
+          "magnitude": "neutral",
+          "note": "Common variant associated with typical-to-longer habitual sleep."
+        },
+        "AG": {
+          "label": "Intermediate",
+          "magnitude": "neutral",
+          "note": "Modest effect on nightly sleep need."
+        },
+        "AA": {
+          "label": "Slightly shorter need",
+          "magnitude": "neutral",
+          "note": "Minor allele linked to slightly shorter habitual sleep duration in GWAS."
+        }
       }
     },
     {
-      "id": "vkorc1", "name": "Warfarin sensitivity (VKORC1)", "category": "pharma",
-      "rsid": "rs9923231", "chrom": "16", "pos": 31096368, "ref": "C", "alt": "T",
-      "note": "VKORC1 -1639G>A. The T (A) allele lowers the warfarin dose needed. Pharmacogenetic.",
-      "source_url": "https://www.snpedia.com/index.php/Rs9923231",
+      "id": "pax8-sleep-duration",
+      "name": "Sleep duration locus (PAX8)",
+      "category": "sleep",
+      "rsid": "rs1823125",
+      "chrom": "2",
+      "pos": 113332835,
+      "ref": "A",
+      "alt": "G",
+      "note": "Upstream of PAX8. One of the most replicated GWAS loci for habitual sleep duration (~3 min longer per G allele).",
+      "source_url": "https://www.snpedia.com/index.php/Rs1823125",
       "genotypes": {
-        "CC": { "label": "Standard dose", "magnitude": "neutral" },
-        "CT": { "label": "Increased sensitivity", "magnitude": "watch", "note": "Lower warfarin dose likely." },
-        "TT": { "label": "High sensitivity", "magnitude": "watch", "note": "Much lower warfarin dose likely." }
+        "AA": {
+          "label": "Typical sleep duration",
+          "magnitude": "neutral",
+          "note": "Baseline population sleep duration."
+        },
+        "AG": {
+          "label": "Slightly longer",
+          "magnitude": "neutral",
+          "note": "Small per-allele shift toward longer habitual sleep."
+        },
+        "GG": {
+          "label": "Longer sleep tendency",
+          "magnitude": "neutral",
+          "note": "Associated with slightly longer nightly sleep duration."
+        }
       }
     },
     {
-      "id": "tcf7l2", "name": "Type 2 diabetes signal (TCF7L2)", "category": "health",
-      "rsid": "rs7903146", "chrom": "10", "pos": 112998590, "ref": "C", "alt": "T",
+      "id": "rgs16-morningness",
+      "name": "Morning lark signal (RGS16)",
+      "category": "sleep",
+      "rsid": "rs516134",
+      "chrom": "1",
+      "pos": 182584558,
+      "ref": "C",
+      "alt": "T",
+      "note": "Near RGS16 (circadian GPCR signaling regulator). One of the largest GWAS chronotype hits; the minor C allele strongly favors morningness.",
+      "source_url": "https://www.snpedia.com/index.php/Rs516134",
+      "genotypes": {
+        "TT": {
+          "label": "Typical chronotype",
+          "magnitude": "neutral",
+          "note": "Common genotype across the population."
+        },
+        "CT": {
+          "label": "Morning-leaning",
+          "magnitude": "good",
+          "note": "One C allele linked to higher odds of being a morning person."
+        },
+        "CC": {
+          "label": "Strong morning lark",
+          "magnitude": "good",
+          "note": "Two C alleles strongly associated with early rising."
+        }
+      }
+    },
+    {
+      "id": "hcrtr2-orexin",
+      "name": "Orexin arousal signaling (HCRTR2)",
+      "category": "sleep",
+      "rsid": "rs2653349",
+      "chrom": "6",
+      "pos": 55277539,
+      "ref": "A",
+      "alt": "G",
+      "note": "HCRTR2 Ile308Val (hypocretin/orexin receptor 2). Regulates wakefulness, sleep-wake transitions, and arousal stability.",
+      "source_url": "https://www.snpedia.com/index.php/Rs2653349",
+      "genotypes": {
+        "GG": {
+          "label": "Val/Val (typical)",
+          "magnitude": "neutral",
+          "note": "Most common orexin-2 receptor variant."
+        },
+        "AG": {
+          "label": "Ile/Val",
+          "magnitude": "neutral",
+          "note": "Heterozygous; altered orexin receptor signaling in sleep and headache studies."
+        },
+        "AA": {
+          "label": "Ile/Ile",
+          "magnitude": "neutral",
+          "note": "Minor homozygous variant studied in sleep-wake regulation and cluster headache protection."
+        }
+      }
+    },
+    {
+      "id": "actn3",
+      "name": "Muscle type (ACTN3)",
+      "category": "athletic",
+      "rsid": "rs1815739",
+      "chrom": "11",
+      "pos": 66560624,
+      "ref": "C",
+      "alt": "T",
+      "note": "ACTN3 R577X — the 'sprint gene'. C makes functional alpha-actinin-3 (power); T is a stop.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1815739",
+      "genotypes": {
+        "CC": {
+          "label": "Power / sprint",
+          "magnitude": "good",
+          "note": "Full ACTN3 — power-oriented muscle."
+        },
+        "CT": {
+          "label": "Mixed",
+          "magnitude": "neutral",
+          "note": "Both power and endurance potential."
+        },
+        "TT": {
+          "label": "Endurance",
+          "magnitude": "neutral",
+          "note": "No ACTN3 — endurance-leaning muscle."
+        }
+      }
+    },
+    {
+      "id": "ppargc1a",
+      "name": "Aerobic capacity (PPARGC1A)",
+      "category": "athletic",
+      "rsid": "rs8192678",
+      "chrom": "4",
+      "pos": 23815662,
+      "ref": "C",
+      "alt": "T",
+      "note": "PPARGC1A Gly482Ser — mitochondrial biogenesis regulator linked to endurance.",
+      "source_url": "https://www.snpedia.com/index.php/Rs8192678",
+      "genotypes": {
+        "CC": {
+          "label": "Gly/Gly",
+          "magnitude": "good",
+          "note": "Associated with higher aerobic capacity."
+        },
+        "CT": {
+          "label": "Gly/Ser",
+          "magnitude": "neutral"
+        },
+        "TT": {
+          "label": "Ser/Ser",
+          "magnitude": "neutral"
+        }
+      }
+    },
+    {
+      "id": "ace-endurance",
+      "name": "Endurance vs. power proxy (ACE)",
+      "category": "athletic",
+      "rsid": "rs4343",
+      "chrom": "17",
+      "pos": 63488670,
+      "ref": "G",
+      "alt": "A",
+      "note": "ACE Thr776Thr — strong proxy for the classic ACE I/D polymorphism (A proxies I endurance allele; G proxies D power/ACE-activity allele).",
+      "source_url": "https://www.snpedia.com/index.php/Rs4343",
+      "genotypes": {
+        "AA": {
+          "label": "Endurance-leaning (I/I proxy)",
+          "magnitude": "good",
+          "note": "Lower circulating ACE; associated with endurance efficiency."
+        },
+        "AG": {
+          "label": "Balanced (I/D proxy)",
+          "magnitude": "neutral",
+          "note": "Mixed endurance and power profile."
+        },
+        "GG": {
+          "label": "Power-leaning (D/D proxy)",
+          "magnitude": "neutral",
+          "note": "Higher ACE activity; linked to strength/power and salt-sensitive blood pressure."
+        }
+      }
+    },
+    {
+      "id": "ppara-endurance",
+      "name": "Fat oxidation & endurance (PPARA)",
+      "category": "athletic",
+      "rsid": "rs4253778",
+      "chrom": "22",
+      "pos": 46234737,
+      "ref": "G",
+      "alt": "C",
+      "note": "PPARA intron 7 G/C. Regulates fatty-acid oxidation and slow-twitch muscle energetics during aerobic exercise.",
+      "source_url": "https://www.snpedia.com/index.php/Rs4253778",
+      "genotypes": {
+        "GG": {
+          "label": "Endurance-oriented",
+          "magnitude": "good",
+          "note": "Associated with higher fatty-acid oxidation and aerobic capacity."
+        },
+        "CG": {
+          "label": "Mixed profile",
+          "magnitude": "neutral",
+          "note": "Balanced aerobic and anaerobic adaptation."
+        },
+        "CC": {
+          "label": "Power / strength-oriented",
+          "magnitude": "neutral",
+          "note": "More common in power/strength athletes; responds well to resistance training."
+        }
+      }
+    },
+    {
+      "id": "col1a1-tendon",
+      "name": "Ligament & collagen strength (COL1A1)",
+      "category": "athletic",
+      "rsid": "rs1800012",
+      "chrom": "17",
+      "pos": 50200388,
+      "ref": "C",
+      "alt": "A",
+      "note": "COL1A1 Sp1 binding site (minus strand; forward C/A = coding G/T). Type I collagen variant studied in ACL tears and bone mineral density.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1800012",
+      "genotypes": {
+        "CC": {
+          "label": "Typical collagen (GG)",
+          "magnitude": "neutral",
+          "note": "Standard type I collagen ratio and bone density."
+        },
+        "AC": {
+          "label": "Intermediate (GT)",
+          "magnitude": "neutral",
+          "note": "One Sp1 variant allele; mildly altered collagen alpha-1/alpha-2 balance."
+        },
+        "AA": {
+          "label": "Altered collagen (TT)",
+          "magnitude": "watch",
+          "note": "Linked to lower ACL tear rate in some cohorts but lower bone mineral density — prioritize strength & bone loading."
+        }
+      }
+    },
+    {
+      "id": "col5a1-tendon",
+      "name": "Tendon resilience & flexibility (COL5A1)",
+      "category": "athletic",
+      "rsid": "rs12722",
+      "chrom": "9",
+      "pos": 134842570,
+      "ref": "C",
+      "alt": "T",
+      "note": "COL5A1 3'UTR BstUI. Type V collagen regulates tendon fibril assembly; the T allele is associated with higher Achilles tendinopathy risk.",
+      "source_url": "https://www.snpedia.com/index.php/Rs12722",
+      "genotypes": {
+        "CC": {
+          "label": "Lower tendon risk",
+          "magnitude": "good",
+          "note": "Associated with lower risk of chronic Achilles tendinopathy."
+        },
+        "CT": {
+          "label": "Intermediate risk",
+          "magnitude": "neutral",
+          "note": "Typical tendon injury susceptibility."
+        },
+        "TT": {
+          "label": "Higher tendinopathy risk",
+          "magnitude": "watch",
+          "note": "Linked to stiffer tendons and higher Achilles injury risk — progress running volume gradually."
+        }
+      }
+    },
+    {
+      "id": "mct1-lactate",
+      "name": "Lactate clearance (MCT1 / SLC16A1)",
+      "category": "athletic",
+      "rsid": "rs1049434",
+      "chrom": "1",
+      "pos": 112913924,
+      "ref": "A",
+      "alt": "T",
+      "note": "SLC16A1 Glu490Asp (minus strand; forward T = Glu490 major, A = Asp490 minor). Governs lactate transport out of working muscle.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1049434",
+      "genotypes": {
+        "TT": {
+          "label": "Efficient clearance (Glu/Glu)",
+          "magnitude": "good",
+          "note": "Standard high-rate MCT1 lactate transport during intense effort."
+        },
+        "AT": {
+          "label": "Intermediate (Glu/Asp)",
+          "magnitude": "neutral",
+          "note": "Typical mixed lactate clearance profile."
+        },
+        "AA": {
+          "label": "Slower clearance (Asp/Asp)",
+          "magnitude": "watch",
+          "note": "Reduced lactate transport rate in studies; longer recovery between high-intensity intervals helps."
+        }
+      }
+    },
+    {
+      "id": "adrb2-arg16gly",
+      "name": "Adrenergic exercise response (ADRB2 Arg16Gly)",
+      "category": "athletic",
+      "rsid": "rs1042713",
+      "chrom": "5",
+      "pos": 148826877,
+      "ref": "G",
+      "alt": "A",
+      "note": "ADRB2 Arg16Gly. Beta-2 adrenergic receptor variant influencing exercise vasodilation, lipolysis, and bronchodilator response.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1042713",
+      "genotypes": {
+        "GG": {
+          "label": "Gly/Gly",
+          "magnitude": "good",
+          "note": "Frequently associated with favorable endurance and exercise fat mobilization."
+        },
+        "AG": {
+          "label": "Arg/Gly",
+          "magnitude": "neutral",
+          "note": "Intermediate beta-2 adrenergic sensitivity."
+        },
+        "AA": {
+          "label": "Arg/Arg",
+          "magnitude": "neutral",
+          "note": "Altered receptor desensitization; studied in airway beta-agonist response."
+        }
+      }
+    },
+    {
+      "id": "adrb2-gln27glu",
+      "name": "Beta-2 receptor sensitivity (ADRB2 Gln27Glu)",
+      "category": "athletic",
+      "rsid": "rs1042714",
+      "chrom": "5",
+      "pos": 148826910,
+      "ref": "G",
+      "alt": "C",
+      "note": "ADRB2 Gln27Glu. Influences beta-2 receptor resistance to downregulation during sustained sympathetic stimulation.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1042714",
+      "genotypes": {
+        "CC": {
+          "label": "Gln/Gln (typical)",
+          "magnitude": "neutral",
+          "note": "Most common genotype globally."
+        },
+        "CG": {
+          "label": "Gln/Glu",
+          "magnitude": "neutral",
+          "note": "Intermediate receptor stability during exercise and metabolic stress."
+        },
+        "GG": {
+          "label": "Glu/Glu",
+          "magnitude": "neutral",
+          "note": "Resistant to agonist downregulation; studied in endurance and carb-metabolism interactions."
+        }
+      }
+    },
+    {
+      "id": "il6-recovery",
+      "name": "Exercise inflammation & recovery (IL6)",
+      "category": "athletic",
+      "rsid": "rs1800795",
+      "chrom": "7",
+      "pos": 22727026,
+      "ref": "C",
+      "alt": "G",
+      "note": "IL6 -174G>C. Interleukin-6 promoter variant affecting post-exercise inflammatory signaling and muscle remodeling.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1800795",
+      "genotypes": {
+        "CC": {
+          "label": "Lower IL-6 signaling",
+          "magnitude": "good",
+          "note": "Lower baseline inflammatory transcription; steadier recovery."
+        },
+        "CG": {
+          "label": "Intermediate IL-6",
+          "magnitude": "neutral",
+          "note": "Balanced inflammatory and repair signaling."
+        },
+        "GG": {
+          "label": "Higher IL-6 signaling",
+          "magnitude": "watch",
+          "note": "Stronger acute IL-6 response; linked to power hypertrophy but greater need for recovery."
+        }
+      }
+    },
+    {
+      "id": "nos3-glu298asp",
+      "name": "Nitric oxide & vasodilation (NOS3)",
+      "category": "athletic",
+      "rsid": "rs1799983",
+      "chrom": "7",
+      "pos": 150999023,
+      "ref": "T",
+      "alt": "G",
+      "note": "NOS3 Glu298Asp (894G>T). Endothelial nitric oxide synthase regulates exercise blood flow, vascular tone, and oxygen delivery.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1799983",
+      "genotypes": {
+        "GG": {
+          "label": "Typical eNOS (Glu/Glu)",
+          "magnitude": "good",
+          "note": "Full endothelial nitric oxide production."
+        },
+        "GT": {
+          "label": "Intermediate (Glu/Asp)",
+          "magnitude": "neutral",
+          "note": "Mildly altered eNOS enzyme stability."
+        },
+        "TT": {
+          "label": "Reduced eNOS (Asp/Asp)",
+          "magnitude": "watch",
+          "note": "Lower nitric oxide bioavailability; nitrate-rich foods and aerobic conditioning support endothelial health."
+        }
+      }
+    },
+    {
+      "id": "vegfa-vo2",
+      "name": "VO2max & angiogenesis (VEGFA)",
+      "category": "athletic",
+      "rsid": "rs2010963",
+      "chrom": "6",
+      "pos": 43770613,
+      "ref": "C",
+      "alt": "G",
+      "note": "VEGFA +405G>C (-634G>C). Vascular endothelial growth factor A drives capillary growth in trained muscle; C is linked to higher aerobic VO2max trainability.",
+      "source_url": "https://www.snpedia.com/index.php/Rs2010963",
+      "genotypes": {
+        "CC": {
+          "label": "Higher aerobic trainability",
+          "magnitude": "good",
+          "note": "Linked to higher VEGF expression and capillary adaptation."
+        },
+        "CG": {
+          "label": "Intermediate",
+          "magnitude": "good",
+          "note": "One C allele supporting favorable aerobic response."
+        },
+        "GG": {
+          "label": "Typical / power-leaning",
+          "magnitude": "neutral",
+          "note": "Baseline VEGF expression; common in strength and mixed athletes."
+        }
+      }
+    },
+    {
+      "id": "ampd1-fatigue",
+      "name": "Muscle fatigue & cramping (AMPD1)",
+      "category": "athletic",
+      "rsid": "rs17602729",
+      "chrom": "1",
+      "pos": 114693436,
+      "ref": "G",
+      "alt": "A",
+      "note": "AMPD1 Q12X (minus strand; forward G = Gln normal, A = premature stop). Affects skeletal muscle ATP/purine recycling during intense exertion.",
+      "source_url": "https://www.snpedia.com/index.php/Rs17602729",
+      "genotypes": {
+        "GG": {
+          "label": "Normal AMPD1",
+          "magnitude": "good",
+          "note": "Full muscle AMP deaminase activity."
+        },
+        "AG": {
+          "label": "Carrier (~50% activity)",
+          "magnitude": "neutral",
+          "note": "Usually asymptomatic; slightly faster fatigue during peak sprints in some studies."
+        },
+        "AA": {
+          "label": "AMPD1 deficient",
+          "magnitude": "watch",
+          "note": "Markedly reduced enzyme activity; can predispose to early exercise fatigue or post-workout cramping."
+        }
+      }
+    },
+    {
+      "id": "gabpb1-nrf2",
+      "name": "Mitochondrial biogenesis (GABPB1 / NRF2)",
+      "category": "athletic",
+      "rsid": "rs7181866",
+      "chrom": "15",
+      "pos": 50318595,
+      "ref": "A",
+      "alt": "G",
+      "note": "GABPB1 (Nuclear Respiratory Factor 2 subunit). Transcription factor for mitochondrial respiratory genes; the minor G allele is enriched in endurance cohorts.",
+      "source_url": "https://www.snpedia.com/index.php/Rs7181866",
+      "genotypes": {
+        "AA": {
+          "label": "Typical baseline",
+          "magnitude": "neutral",
+          "note": "Most common genotype (~87% of population)."
+        },
+        "AG": {
+          "label": "Endurance advantage signal",
+          "magnitude": "good",
+          "note": "One G allele linked to higher VO2max trainability and endurance economy."
+        },
+        "GG": {
+          "label": "Strong endurance signal",
+          "magnitude": "good",
+          "note": "Rare homozygous variant associated with favorable mitochondrial endurance adaptation."
+        }
+      }
+    },
+    {
+      "id": "lactase",
+      "name": "Lactase persistence",
+      "category": "nutrition",
+      "rsid": "rs4988235",
+      "chrom": "2",
+      "pos": 135851076,
+      "ref": "C",
+      "alt": "T",
+      "note": "MCM6/LCT. Whether you keep producing lactase (digest milk) into adulthood.",
+      "source_url": "https://www.snpedia.com/index.php/Rs4988235",
+      "genotypes": {
+        "TT": {
+          "label": "Lactose tolerant",
+          "magnitude": "good",
+          "note": "Lactase-persistent — dairy is usually fine."
+        },
+        "CT": {
+          "label": "Likely tolerant",
+          "magnitude": "neutral",
+          "note": "Usually still persistent."
+        },
+        "CC": {
+          "label": "Likely intolerant",
+          "magnitude": "watch",
+          "note": "Lactase tends to switch off in adulthood."
+        }
+      }
+    },
+    {
+      "id": "caffeine",
+      "name": "Caffeine metabolism",
+      "category": "nutrition",
+      "rsid": "rs762551",
+      "chrom": "15",
+      "pos": 74749576,
+      "ref": "A",
+      "alt": "C",
+      "note": "CYP1A2. How fast you clear caffeine from the blood.",
+      "source_url": "https://www.snpedia.com/index.php/Rs762551",
+      "genotypes": {
+        "AA": {
+          "label": "Fast metabolizer",
+          "magnitude": "good",
+          "note": "Clears caffeine quickly (*1A/*1A)."
+        },
+        "AC": {
+          "label": "Slow metabolizer",
+          "magnitude": "neutral",
+          "note": "Caffeine lingers longer."
+        },
+        "CC": {
+          "label": "Slow metabolizer",
+          "magnitude": "watch",
+          "note": "Caffeine lingers markedly longer — mind late-day coffee."
+        }
+      }
+    },
+    {
+      "id": "alcohol-flush",
+      "name": "Alcohol flush (ALDH2)",
+      "category": "nutrition",
+      "rsid": "rs671",
+      "chrom": "12",
+      "pos": 111803962,
+      "ref": "G",
+      "alt": "A",
+      "note": "ALDH2. The 'Asian flush' — acetaldehyde builds up when the A allele is present.",
+      "source_url": "https://www.snpedia.com/index.php/Rs671",
+      "genotypes": {
+        "GG": {
+          "label": "Normal ALDH2",
+          "magnitude": "neutral",
+          "note": "Typical acetaldehyde clearance."
+        },
+        "AG": {
+          "label": "Reduced ALDH2",
+          "magnitude": "watch",
+          "note": "Facial flushing; higher alcohol sensitivity."
+        },
+        "AA": {
+          "label": "Inactive ALDH2",
+          "magnitude": "watch",
+          "note": "Strong flush reaction — alcohol poorly tolerated."
+        }
+      }
+    },
+    {
+      "id": "adh1b",
+      "name": "Alcohol metabolism (ADH1B)",
+      "category": "nutrition",
+      "rsid": "rs1229984",
+      "chrom": "4",
+      "pos": 99318162,
+      "ref": "A",
+      "alt": "G",
+      "note": "ADH1B His48Arg. The A (His48) allele metabolizes alcohol faster.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1229984",
+      "genotypes": {
+        "AA": {
+          "label": "Very fast",
+          "magnitude": "neutral",
+          "note": "Rapid first-pass alcohol metabolism."
+        },
+        "AG": {
+          "label": "Fast",
+          "magnitude": "neutral",
+          "note": "Faster-than-typical metabolism."
+        },
+        "GG": {
+          "label": "Typical",
+          "magnitude": "neutral",
+          "note": "Common European metabolism rate."
+        }
+      }
+    },
+    {
+      "id": "mthfr-677",
+      "name": "Folate processing (MTHFR C677T)",
+      "category": "nutrition",
+      "rsid": "rs1801133",
+      "chrom": "1",
+      "pos": 11796321,
+      "ref": "G",
+      "alt": "A",
+      "note": "MTHFR 677. The A (T677) allele lowers enzyme activity; forward-strand alleles are G/A.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1801133",
+      "genotypes": {
+        "GG": {
+          "label": "Normal (CC)",
+          "magnitude": "good",
+          "note": "Full MTHFR activity."
+        },
+        "AG": {
+          "label": "Intermediate (CT)",
+          "magnitude": "neutral",
+          "note": "~65% activity."
+        },
+        "AA": {
+          "label": "Reduced (TT)",
+          "magnitude": "watch",
+          "note": "~30% activity — folate-rich diet helps."
+        }
+      }
+    },
+    {
+      "id": "fut2",
+      "name": "B12 & secretor status (FUT2)",
+      "category": "nutrition",
+      "rsid": "rs602662",
+      "chrom": "19",
+      "pos": 48703160,
+      "ref": "G",
+      "alt": "A",
+      "note": "FUT2. Influences serum B12 and whether you secrete blood-group antigens.",
+      "source_url": "https://www.snpedia.com/index.php/Rs602662",
+      "genotypes": {
+        "GG": {
+          "label": "Secretor",
+          "magnitude": "neutral",
+          "note": "Secretor; often lower serum B12."
+        },
+        "AG": {
+          "label": "Secretor",
+          "magnitude": "neutral"
+        },
+        "AA": {
+          "label": "Non-secretor",
+          "magnitude": "neutral",
+          "note": "Non-secretor; often higher serum B12, some infection resistance."
+        }
+      }
+    },
+    {
+      "id": "bitter-taste",
+      "name": "Bitter taste (TAS2R38)",
+      "category": "nutrition",
+      "rsid": "rs713598",
+      "chrom": "7",
+      "pos": 141973545,
+      "ref": "C",
+      "alt": "G",
+      "note": "TAS2R38 A49P — whether you taste PTC/PROP bitterness (broccoli, coffee).",
+      "source_url": "https://www.snpedia.com/index.php/Rs713598",
+      "genotypes": {
+        "CC": {
+          "label": "Taster",
+          "magnitude": "neutral",
+          "note": "Strong bitter perception (PAV)."
+        },
+        "CG": {
+          "label": "Intermediate",
+          "magnitude": "neutral"
+        },
+        "GG": {
+          "label": "Non-taster",
+          "magnitude": "neutral",
+          "note": "Little bitter perception (AVI)."
+        }
+      }
+    },
+    {
+      "id": "cilantro",
+      "name": "Cilantro tastes soapy",
+      "category": "nutrition",
+      "rsid": "rs72921001",
+      "chrom": "11",
+      "pos": 6845035,
+      "ref": "C",
+      "alt": "A",
+      "note": "Near OR6A2 (olfactory receptor). The C allele is linked to the soapy-cilantro perception.",
+      "source_url": "https://www.snpedia.com/index.php/Rs72921001",
+      "genotypes": {
+        "CC": {
+          "label": "Soapy likely",
+          "magnitude": "neutral",
+          "note": "More likely to find cilantro soapy."
+        },
+        "AC": {
+          "label": "Intermediate",
+          "magnitude": "neutral"
+        },
+        "AA": {
+          "label": "Not soapy",
+          "magnitude": "neutral"
+        }
+      }
+    },
+    {
+      "id": "tcf7l2",
+      "name": "Type 2 diabetes signal (TCF7L2)",
+      "category": "nutrition",
+      "rsid": "rs7903146",
+      "chrom": "10",
+      "pos": 112998590,
+      "ref": "C",
+      "alt": "T",
       "note": "TCF7L2 — the strongest common type-2-diabetes variant. The T allele raises risk.",
       "source_url": "https://www.snpedia.com/index.php/Rs7903146",
       "genotypes": {
-        "CC": { "label": "Lower risk", "magnitude": "good" },
-        "CT": { "label": "Intermediate", "magnitude": "neutral" },
-        "TT": { "label": "Higher risk", "magnitude": "watch", "note": "~2x relative risk vs CC — diet & activity matter." }
+        "CC": {
+          "label": "Lower risk",
+          "magnitude": "good"
+        },
+        "CT": {
+          "label": "Intermediate",
+          "magnitude": "neutral"
+        },
+        "TT": {
+          "label": "Higher risk",
+          "magnitude": "watch",
+          "note": "~2x relative risk vs CC — diet & activity matter."
+        }
       }
     },
     {
-      "id": "apoe-e4", "name": "APOE variant (rs429358)", "category": "health",
-      "rsid": "rs429358", "chrom": "19", "pos": 44908684, "ref": "T", "alt": "C",
+      "id": "mthfr-1298",
+      "name": "Folate cycling (MTHFR A1298C)",
+      "category": "nutrition",
+      "rsid": "rs1801131",
+      "chrom": "1",
+      "pos": 11794419,
+      "ref": "T",
+      "alt": "G",
+      "note": "MTHFR A1298C (minus strand; forward T = 1298A normal, G = 1298C variant). Milder reduction in MTHFR activity than C677T.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1801131",
+      "genotypes": {
+        "TT": {
+          "label": "Normal (1298AA)",
+          "magnitude": "good",
+          "note": "Full enzyme activity at the 1298 site."
+        },
+        "GT": {
+          "label": "Mild reduction (1298AC)",
+          "magnitude": "neutral",
+          "note": "Modest (~15–20%) reduction; check alongside MTHFR C677T."
+        },
+        "GG": {
+          "label": "Reduced (1298CC)",
+          "magnitude": "watch",
+          "note": "~30–40% reduced activity; leafy-green folate intake is helpful."
+        }
+      }
+    },
+    {
+      "id": "mtrr-b12",
+      "name": "B12 methylation recycling (MTRR A66G)",
+      "category": "nutrition",
+      "rsid": "rs1801394",
+      "chrom": "5",
+      "pos": 7870860,
+      "ref": "A",
+      "alt": "G",
+      "note": "MTRR A66G (Ile22Met / Ile49Met). Methionine synthase reductase regenerates vitamin B12 for homocysteine methylation.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1801394",
+      "genotypes": {
+        "AA": {
+          "label": "Typical MTRR",
+          "magnitude": "good",
+          "note": "Standard B12 reactivation efficiency."
+        },
+        "AG": {
+          "label": "Intermediate",
+          "magnitude": "neutral",
+          "note": "Slightly reduced enzyme affinity for methionine synthase."
+        },
+        "GG": {
+          "label": "Reduced recycling",
+          "magnitude": "watch",
+          "note": "Lower B12 recycling efficiency — adequate dietary B12 and folate support homocysteine balance."
+        }
+      }
+    },
+    {
+      "id": "bcmo1-a379v",
+      "name": "Beta-carotene conversion (BCMO1 A379V)",
+      "category": "nutrition",
+      "rsid": "rs7501331",
+      "chrom": "16",
+      "pos": 81280891,
+      "ref": "C",
+      "alt": "T",
+      "note": "BCO1/BCMO1 Ala379Val. Cleaves plant beta-carotene into active vitamin A (retinal); the T allele reduces conversion efficiency.",
+      "source_url": "https://www.snpedia.com/index.php/Rs7501331",
+      "genotypes": {
+        "CC": {
+          "label": "Normal conversion",
+          "magnitude": "good",
+          "note": "Standard conversion of plant beta-carotene to vitamin A."
+        },
+        "CT": {
+          "label": "Reduced (~32% lower)",
+          "magnitude": "neutral",
+          "note": "Lower beta-carotene cleavage; preformed vitamin A sources help."
+        },
+        "TT": {
+          "label": "Markedly reduced",
+          "magnitude": "watch",
+          "note": "Substantially slower plant beta-carotene conversion — rely on varied vitamin A sources."
+        }
+      }
+    },
+    {
+      "id": "bcmo1-r267s",
+      "name": "Vitamin A cleavage (BCMO1 R267S)",
+      "category": "nutrition",
+      "rsid": "rs12934922",
+      "chrom": "16",
+      "pos": 81268089,
+      "ref": "A",
+      "alt": "T",
+      "note": "BCO1/BCMO1 Arg267Ser. Second coding variant that compounds with A379V to lower plant beta-carotene to vitamin A conversion.",
+      "source_url": "https://www.snpedia.com/index.php/Rs12934922",
+      "genotypes": {
+        "AA": {
+          "label": "Normal conversion (Arg/Arg)",
+          "magnitude": "good",
+          "note": "Full enzyme efficiency at position 267."
+        },
+        "AT": {
+          "label": "Mildly reduced (Arg/Ser)",
+          "magnitude": "neutral",
+          "note": "Modestly slower beta-carotene conversion."
+        },
+        "TT": {
+          "label": "Reduced conversion (Ser/Ser)",
+          "magnitude": "watch",
+          "note": "Lower conversion of carotenoids into active retinol."
+        }
+      }
+    },
+    {
+      "id": "gc-vitd",
+      "name": "Vitamin D levels (GC / DBP)",
+      "category": "nutrition",
+      "rsid": "rs2282679",
+      "chrom": "4",
+      "pos": 71742666,
+      "ref": "T",
+      "alt": "G",
+      "note": "GC (vitamin D binding protein). The strongest common GWAS predictor of circulating 25(OH)D levels; the G allele lowers blood vitamin D.",
+      "source_url": "https://www.snpedia.com/index.php/Rs2282679",
+      "genotypes": {
+        "TT": {
+          "label": "Typical vitamin D",
+          "magnitude": "good",
+          "note": "Higher average baseline 25(OH)D levels."
+        },
+        "GT": {
+          "label": "Lower tendency",
+          "magnitude": "neutral",
+          "note": "Modestly lower average serum 25(OH)D."
+        },
+        "GG": {
+          "label": "Insufficiency tendency",
+          "magnitude": "watch",
+          "note": "Associated with significantly lower circulating 25(OH)D — testing blood levels is worthwhile."
+        }
+      }
+    },
+    {
+      "id": "gc-vitd-d432e",
+      "name": "Vitamin D transport isoform (GC D432E)",
+      "category": "nutrition",
+      "rsid": "rs7041",
+      "chrom": "4",
+      "pos": 71752617,
+      "ref": "A",
+      "alt": "C",
+      "note": "GC Asp432Glu (minus strand; forward A = coding T lower 25(OH)D, C = coding G higher 25(OH)D). Defines DBP protein isoforms.",
+      "source_url": "https://www.snpedia.com/index.php/Rs7041",
+      "genotypes": {
+        "CC": {
+          "label": "Higher DBP / 25(OH)D",
+          "magnitude": "good",
+          "note": "Associated with higher vitamin D binding protein and serum 25(OH)D."
+        },
+        "AC": {
+          "label": "Intermediate",
+          "magnitude": "neutral",
+          "note": "Typical vitamin D transport isoform."
+        },
+        "AA": {
+          "label": "Lower 25(OH)D tendency",
+          "magnitude": "watch",
+          "note": "Lower average circulating 25(OH)D, especially in low-sunlight winters."
+        }
+      }
+    },
+    {
+      "id": "vdr-foki",
+      "name": "Vitamin D receptor activity (VDR FokI)",
+      "category": "nutrition",
+      "rsid": "rs2228570",
+      "chrom": "12",
+      "pos": 47879112,
+      "ref": "A",
+      "alt": "G",
+      "note": "VDR FokI start-codon variant (minus strand; forward G = F shorter/more active receptor, A = f longer/less active receptor).",
+      "source_url": "https://www.snpedia.com/index.php/Rs2228570",
+      "genotypes": {
+        "GG": {
+          "label": "Higher VDR activity (FF)",
+          "magnitude": "good",
+          "note": "Shorter 424-aa receptor with higher transcriptional activity."
+        },
+        "AG": {
+          "label": "Intermediate (Ff)",
+          "magnitude": "neutral",
+          "note": "Mixed vitamin D receptor isoforms."
+        },
+        "AA": {
+          "label": "Lower VDR activity (ff)",
+          "magnitude": "watch",
+          "note": "Longer 427-aa receptor with slightly lower transcriptional responsiveness."
+        }
+      }
+    },
+    {
+      "id": "vdr-bsmi",
+      "name": "Vitamin D & bone mineral density (VDR BsmI)",
+      "category": "nutrition",
+      "rsid": "rs1544410",
+      "chrom": "12",
+      "pos": 47846052,
+      "ref": "C",
+      "alt": "T",
+      "note": "VDR BsmI intronic variant (minus strand; forward C = b, T = B). Studied in vitamin D receptor mRNA stability and bone density.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1544410",
+      "genotypes": {
+        "CC": {
+          "label": "Typical (bb)",
+          "magnitude": "neutral",
+          "note": "Common genotype associated with standard bone mineral density."
+        },
+        "CT": {
+          "label": "Intermediate (Bb)",
+          "magnitude": "neutral",
+          "note": "Heterozygous BsmI genotype."
+        },
+        "TT": {
+          "label": "Variant (BB)",
+          "magnitude": "watch",
+          "note": "Linked in some cohorts to slightly lower bone mineral density if vitamin D / calcium intake is low."
+        }
+      }
+    },
+    {
+      "id": "fads1-omega3",
+      "name": "Omega-3 conversion (FADS1)",
+      "category": "nutrition",
+      "rsid": "rs174547",
+      "chrom": "11",
+      "pos": 61803311,
+      "ref": "T",
+      "alt": "C",
+      "note": "FADS1 delta-5 desaturase. Controls conversion of plant omega-3 (ALA) into long-chain EPA/DHA; the C allele lowers enzyme activity.",
+      "source_url": "https://www.snpedia.com/index.php/Rs174547",
+      "genotypes": {
+        "TT": {
+          "label": "Higher conversion",
+          "magnitude": "good",
+          "note": "Efficient conversion of plant ALA to EPA/DHA (and LA to arachidonic acid)."
+        },
+        "CT": {
+          "label": "Intermediate conversion",
+          "magnitude": "neutral",
+          "note": "Moderate endogenous EPA/DHA synthesis."
+        },
+        "CC": {
+          "label": "Lower conversion",
+          "magnitude": "watch",
+          "note": "Reduced plant-to-marine omega-3 conversion — fatty fish or algae EPA/DHA is more effective."
+        }
+      }
+    },
+    {
+      "id": "fto-appetite",
+      "name": "Appetite & satiety signaling (FTO)",
+      "category": "nutrition",
+      "rsid": "rs9939609",
+      "chrom": "16",
+      "pos": 53786615,
+      "ref": "T",
+      "alt": "A",
+      "note": "FTO intron 1. The strongest common GWAS locus for BMI and energy intake; the A allele is linked to blunted post-meal satiety.",
+      "source_url": "https://www.snpedia.com/index.php/Rs9939609",
+      "genotypes": {
+        "TT": {
+          "label": "Typical satiety",
+          "magnitude": "good",
+          "note": "Lower average BMI tendency."
+        },
+        "AT": {
+          "label": "Intermediate",
+          "magnitude": "neutral",
+          "note": "Modest (~1.5 kg average) weight tendency; strongly attenuated by regular exercise."
+        },
+        "AA": {
+          "label": "Higher appetite tendency",
+          "magnitude": "watch",
+          "note": "Blunted ghrelin suppression after meals — high-protein meals and physical activity strongly offset this."
+        }
+      }
+    },
+    {
+      "id": "mc4r-satiety",
+      "name": "Snacking & satiety regulation (MC4R)",
+      "category": "nutrition",
+      "rsid": "rs17782313",
+      "chrom": "18",
+      "pos": 60183864,
+      "ref": "T",
+      "alt": "C",
+      "note": "Near MC4R (melanocortin-4 receptor). Key hypothalamic appetite-control pathway; the C allele associates with higher snacking and BMI.",
+      "source_url": "https://www.snpedia.com/index.php/Rs17782313",
+      "genotypes": {
+        "TT": {
+          "label": "Typical regulation",
+          "magnitude": "good",
+          "note": "Standard melanocortin satiety signaling."
+        },
+        "CT": {
+          "label": "Modest appetite signal",
+          "magnitude": "neutral",
+          "note": "Slightly higher hunger and energy-intake tendency."
+        },
+        "CC": {
+          "label": "Higher appetite signal",
+          "magnitude": "watch",
+          "note": "Associated with increased snacking and higher average BMI."
+        }
+      }
+    },
+    {
+      "id": "apoa2-satfat",
+      "name": "Saturated fat & BMI response (APOA2)",
+      "category": "nutrition",
+      "rsid": "rs5082",
+      "chrom": "1",
+      "pos": 161223893,
+      "ref": "G",
+      "alt": "A",
+      "note": "APOA2 -265T>C (minus strand; forward A = -265T typical, G = -265C variant). Classic nutrigenetics gene-diet interaction with saturated fat.",
+      "source_url": "https://www.snpedia.com/index.php/Rs5082",
+      "genotypes": {
+        "AA": {
+          "label": "Typical response (TT)",
+          "magnitude": "good",
+          "note": "Standard BMI response across saturated fat intakes."
+        },
+        "AG": {
+          "label": "Typical response (CT)",
+          "magnitude": "neutral",
+          "note": "Generally resembles TT in diet-interaction studies."
+        },
+        "GG": {
+          "label": "Saturated-fat sensitive (CC)",
+          "magnitude": "watch",
+          "note": "Associated with higher BMI specifically when saturated fat intake exceeds ~22 g/day."
+        }
+      }
+    },
+    {
+      "id": "hfe-c282y",
+      "name": "Iron overload risk (HFE C282Y)",
+      "category": "nutrition",
+      "rsid": "rs1800562",
+      "chrom": "6",
+      "pos": 26092913,
+      "ref": "G",
+      "alt": "A",
+      "note": "HFE Cys282Tyr. Primary genetic cause of hereditary hemochromatosis (excess iron absorption). Educational — confirm with ferritin/iron labs.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1800562",
+      "genotypes": {
+        "GG": {
+          "label": "No C282Y variant",
+          "magnitude": "good",
+          "note": "Typical intestinal iron regulation at this locus."
+        },
+        "AG": {
+          "label": "C282Y carrier",
+          "magnitude": "neutral",
+          "note": "One copy rarely causes overload alone unless paired with H63D (compound heterozygote)."
+        },
+        "AA": {
+          "label": "High iron-overload risk",
+          "magnitude": "watch",
+          "note": "Homozygous C282Y — discuss periodic serum ferritin and transferrin saturation checks with a clinician."
+        }
+      }
+    },
+    {
+      "id": "hfe-h63d",
+      "name": "Iron absorption modifier (HFE H63D)",
+      "category": "nutrition",
+      "rsid": "rs1799945",
+      "chrom": "6",
+      "pos": 26090951,
+      "ref": "C",
+      "alt": "G",
+      "note": "HFE His63Asp. Common mild iron-regulation variant; can mildly elevate transferrin saturation, especially alongside C282Y.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1799945",
+      "genotypes": {
+        "CC": {
+          "label": "No H63D variant",
+          "magnitude": "good",
+          "note": "Typical HFE iron signaling at position 63."
+        },
+        "CG": {
+          "label": "H63D carrier",
+          "magnitude": "neutral",
+          "note": "Usually benign alone; check C282Y status for compound carrier risk."
+        },
+        "GG": {
+          "label": "Homozygous H63D",
+          "magnitude": "watch",
+          "note": "Modestly higher iron absorption tendency; avoid unnecessary high-dose iron supplements without labs."
+        }
+      }
+    },
+    {
+      "id": "tmprss6-iron",
+      "name": "Lower iron & ferritin tendency (TMPRSS6)",
+      "category": "nutrition",
+      "rsid": "rs855791",
+      "chrom": "22",
+      "pos": 37066896,
+      "ref": "A",
+      "alt": "G",
+      "note": "TMPRSS6 Ala736Val (minus strand; forward G = Ala736 normal, A = Val736 variant). Modulates hepcidin, lowering serum iron and hemoglobin.",
+      "source_url": "https://www.snpedia.com/index.php/Rs855791",
+      "genotypes": {
+        "GG": {
+          "label": "Typical iron levels",
+          "magnitude": "good",
+          "note": "Standard hepcidin suppression and iron absorption."
+        },
+        "AG": {
+          "label": "Slightly lower tendency",
+          "magnitude": "neutral",
+          "note": "Modestly lower average ferritin and serum iron."
+        },
+        "AA": {
+          "label": "Lower iron tendency",
+          "magnitude": "watch",
+          "note": "Higher hepcidin signaling — monitor iron status if fatigued or training heavily."
+        }
+      }
+    },
+    {
+      "id": "tas2r38-v262a",
+      "name": "Bitter taste haplotype (TAS2R38 V262A)",
+      "category": "nutrition",
+      "rsid": "rs1726866",
+      "chrom": "7",
+      "pos": 141972905,
+      "ref": "G",
+      "alt": "A",
+      "note": "TAS2R38 Ala262Val (minus strand; forward G = Ala262 taster/PAV, A = Val262 non-taster/AVI). Second defining SNP of bitter perception.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1726866",
+      "genotypes": {
+        "GG": {
+          "label": "Bitter taster (Ala/Ala)",
+          "magnitude": "neutral",
+          "note": "Supports strong PTC/PROP bitter perception alongside rs713598."
+        },
+        "AG": {
+          "label": "Intermediate (Ala/Val)",
+          "magnitude": "neutral",
+          "note": "Moderate bitter sensitivity."
+        },
+        "AA": {
+          "label": "Non-taster (Val/Val)",
+          "magnitude": "neutral",
+          "note": "Reduced bitter sensitivity to cruciferous vegetables and dark greens."
+        }
+      }
+    },
+    {
+      "id": "slc2a2-sweet",
+      "name": "Sugar sensing & sweet preference (SLC2A2)",
+      "category": "nutrition",
+      "rsid": "rs5400",
+      "chrom": "3",
+      "pos": 171014511,
+      "ref": "G",
+      "alt": "A",
+      "note": "SLC2A2/GLUT2 Thr110Ile (minus strand; forward G = Thr110 typical, A = Ile110 variant). Glucose sensor linked to higher habitual sugar consumption.",
+      "source_url": "https://www.snpedia.com/index.php/Rs5400",
+      "genotypes": {
+        "GG": {
+          "label": "Typical sweet preference",
+          "magnitude": "good",
+          "note": "Standard GLUT2 glucose-sensing sensitivity."
+        },
+        "AG": {
+          "label": "Higher sweet preference",
+          "magnitude": "neutral",
+          "note": "Associated with slightly greater daily sugar intake in dietary studies."
+        },
+        "AA": {
+          "label": "Stronger sweet preference",
+          "magnitude": "watch",
+          "note": "Blunted glucose sensing linked to higher habitual sweet intake."
+        }
+      }
+    },
+    {
+      "id": "pemt-choline",
+      "name": "Choline synthesis need (PEMT)",
+      "category": "nutrition",
+      "rsid": "rs7946",
+      "chrom": "17",
+      "pos": 17506246,
+      "ref": "C",
+      "alt": "T",
+      "note": "PEMT Val175Met (minus strand; forward C = Val175 higher activity, T = Met175 reduced activity). Governs liver phosphatidylcholine synthesis.",
+      "source_url": "https://www.snpedia.com/index.php/Rs7946",
+      "genotypes": {
+        "CC": {
+          "label": "Normal choline synthesis",
+          "magnitude": "good",
+          "note": "Higher endogenous phosphatidylcholine production."
+        },
+        "CT": {
+          "label": "Intermediate need",
+          "magnitude": "neutral",
+          "note": "Mildly reduced PEMT enzyme activity."
+        },
+        "TT": {
+          "label": "Higher dietary choline need",
+          "magnitude": "watch",
+          "note": "~30% lower PEMT activity; choline-rich foods (eggs, fish, soy, legumes) support liver lipid transport."
+        }
+      }
+    },
+    {
+      "id": "apoe-e4",
+      "name": "APOE variant (rs429358)",
+      "category": "cardio",
+      "rsid": "rs429358",
+      "chrom": "19",
+      "pos": 44908684,
+      "ref": "T",
+      "alt": "C",
       "note": "One of two SNPs defining APOE ε2/ε3/ε4. The C allele here marks ε4 (Alzheimer's risk). Read together with rs7412.",
       "source_url": "https://www.snpedia.com/index.php/Rs429358",
       "genotypes": {
-        "TT": { "label": "No ε4 here", "magnitude": "good" },
-        "CT": { "label": "One ε4 allele", "magnitude": "watch", "note": "Combine with rs7412 for full ε genotype." },
-        "CC": { "label": "Two ε4 alleles", "magnitude": "watch", "note": "ε4/ε4 if rs7412 is C/C — higher Alzheimer's risk." }
+        "TT": {
+          "label": "No ε4 here",
+          "magnitude": "good"
+        },
+        "CT": {
+          "label": "One ε4 allele",
+          "magnitude": "watch",
+          "note": "Combine with rs7412 for full ε genotype."
+        },
+        "CC": {
+          "label": "Two ε4 alleles",
+          "magnitude": "watch",
+          "note": "ε4/ε4 if rs7412 is C/C — higher Alzheimer's risk."
+        }
       }
     },
     {
-      "id": "apoe-e2", "name": "APOE variant (rs7412)", "category": "health",
-      "rsid": "rs7412", "chrom": "19", "pos": 44908822, "ref": "C", "alt": "T",
+      "id": "apoe-e2",
+      "name": "APOE variant (rs7412)",
+      "category": "cardio",
+      "rsid": "rs7412",
+      "chrom": "19",
+      "pos": 44908822,
+      "ref": "C",
+      "alt": "T",
       "note": "The second APOE SNP. The T allele marks ε2 (protective). Read together with rs429358.",
       "source_url": "https://www.snpedia.com/index.php/Rs7412",
       "genotypes": {
-        "CC": { "label": "No ε2 here", "magnitude": "neutral" },
-        "CT": { "label": "One ε2 allele", "magnitude": "good", "note": "Combine with rs429358 for full ε genotype." },
-        "TT": { "label": "Two ε2 alleles", "magnitude": "good", "note": "ε2/ε2 if rs429358 is T/T." }
+        "CC": {
+          "label": "No ε2 here",
+          "magnitude": "neutral"
+        },
+        "CT": {
+          "label": "One ε2 allele",
+          "magnitude": "good",
+          "note": "Combine with rs429358 for full ε genotype."
+        },
+        "TT": {
+          "label": "Two ε2 alleles",
+          "magnitude": "good",
+          "note": "ε2/ε2 if rs429358 is T/T."
+        }
+      }
+    },
+    {
+      "id": "lpa-10455872",
+      "name": "Lipoprotein(a) elevation (LPA rs10455872)",
+      "category": "cardio",
+      "rsid": "rs10455872",
+      "chrom": "6",
+      "pos": 160589086,
+      "ref": "A",
+      "alt": "G",
+      "note": "LPA intronic tag SNP. Strongly predicts elevated plasma Lipoprotein(a), an independent inherited cardiovascular risk factor.",
+      "source_url": "https://www.snpedia.com/index.php/Rs10455872",
+      "genotypes": {
+        "AA": {
+          "label": "Typical Lp(a) here",
+          "magnitude": "good",
+          "note": "No Lp(a)-raising allele at this locus."
+        },
+        "AG": {
+          "label": "Elevated Lp(a) likely",
+          "magnitude": "watch",
+          "note": "Strongly linked to higher Lp(a) — a one-time blood Lp(a) test is informative."
+        },
+        "GG": {
+          "label": "Markedly elevated Lp(a) likely",
+          "magnitude": "watch",
+          "note": "Two risk alleles strongly predict high Lp(a); discuss cardiovascular prevention with a clinician."
+        }
+      }
+    },
+    {
+      "id": "lpa-ile4399met",
+      "name": "Lipoprotein(a) variant (LPA Ile4399Met)",
+      "category": "cardio",
+      "rsid": "rs3798220",
+      "chrom": "6",
+      "pos": 160540105,
+      "ref": "T",
+      "alt": "C",
+      "note": "LPA protease-domain coding variant (Ile4399Met). Independently associated with markedly higher Lipoprotein(a) and coronary risk.",
+      "source_url": "https://www.snpedia.com/index.php/Rs3798220",
+      "genotypes": {
+        "TT": {
+          "label": "Typical Lp(a) here",
+          "magnitude": "good",
+          "note": "Common wild-type LPA genotype."
+        },
+        "CT": {
+          "label": "Elevated Lp(a) signal",
+          "magnitude": "watch",
+          "note": "Associated with significantly higher Lp(a) levels; check blood Lp(a)."
+        },
+        "CC": {
+          "label": "High Lp(a) signal",
+          "magnitude": "watch",
+          "note": "Rare homozygous variant strongly linked to elevated Lp(a) and coronary risk."
+        }
+      }
+    },
+    {
+      "id": "cad-9p21-a",
+      "name": "Coronary artery locus (9p21.3 rs1333049)",
+      "category": "cardio",
+      "rsid": "rs1333049",
+      "chrom": "9",
+      "pos": 22125504,
+      "ref": "G",
+      "alt": "C",
+      "note": "Chromosome 9p21.3 near CDKN2B-AS1/ANRIL. Classic GWAS locus for coronary artery disease and vascular remodeling.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1333049",
+      "genotypes": {
+        "GG": {
+          "label": "Lower risk",
+          "magnitude": "good",
+          "note": "Lower baseline coronary risk at the 9p21 locus."
+        },
+        "CG": {
+          "label": "Average / intermediate",
+          "magnitude": "neutral",
+          "note": "Modest (~1.2–1.3x) relative risk per C allele."
+        },
+        "CC": {
+          "label": "Elevated 9p21 risk",
+          "magnitude": "watch",
+          "note": "~1.5–1.6x relative CAD risk vs GG; lifestyle, ApoB, and blood pressure control are high leverage."
+        }
+      }
+    },
+    {
+      "id": "cad-9p21-b",
+      "name": "Vascular risk locus (9p21.3 rs10757278)",
+      "category": "cardio",
+      "rsid": "rs10757278",
+      "chrom": "9",
+      "pos": 22124478,
+      "ref": "A",
+      "alt": "G",
+      "note": "Chromosome 9p21.3 non-palindromic tag SNP in ANRIL. Strongly associated with coronary heart disease and arterial stiffness.",
+      "source_url": "https://www.snpedia.com/index.php/Rs10757278",
+      "genotypes": {
+        "AA": {
+          "label": "Lower risk",
+          "magnitude": "good",
+          "note": "Favorable genotype at the 9p21 vascular locus."
+        },
+        "AG": {
+          "label": "Intermediate",
+          "magnitude": "neutral",
+          "note": "One risk allele; typical population baseline."
+        },
+        "GG": {
+          "label": "Elevated 9p21 risk",
+          "magnitude": "watch",
+          "note": "Higher relative CAD risk; diet rich in vegetables/fiber and regular exercise blunt 9p21 risk."
+        }
+      }
+    },
+    {
+      "id": "pcsk9-r46l",
+      "name": "Lifelong lower LDL (PCSK9 R46L)",
+      "category": "cardio",
+      "rsid": "rs11591147",
+      "chrom": "1",
+      "pos": 55039974,
+      "ref": "G",
+      "alt": "T",
+      "note": "PCSK9 Arg46Leu. Loss-of-function variant that preserves hepatic LDL receptors, lowering lifelong LDL-C and coronary heart disease risk.",
+      "source_url": "https://www.snpedia.com/index.php/Rs11591147",
+      "genotypes": {
+        "GG": {
+          "label": "Typical PCSK9",
+          "magnitude": "neutral",
+          "note": "Standard LDL receptor recycling (~97% of population)."
+        },
+        "GT": {
+          "label": "Protective (lower LDL)",
+          "magnitude": "good",
+          "note": "Associated with ~15% lower lifelong LDL-C and markedly reduced heart disease risk."
+        },
+        "TT": {
+          "label": "Strongly protective",
+          "magnitude": "good",
+          "note": "Rare homozygous loss-of-function with substantially lower baseline LDL-C."
+        }
+      }
+    },
+    {
+      "id": "cetp-hdl",
+      "name": "HDL cholesterol transfer (CETP Taq1B)",
+      "category": "cardio",
+      "rsid": "rs708272",
+      "chrom": "16",
+      "pos": 56962376,
+      "ref": "G",
+      "alt": "A",
+      "note": "CETP Taq1B. Cholesteryl ester transfer protein moves cholesterol from HDL to ApoB particles; the A allele lowers CETP activity and raises HDL-C.",
+      "source_url": "https://www.snpedia.com/index.php/Rs708272",
+      "genotypes": {
+        "AA": {
+          "label": "Higher HDL tendency (B2/B2)",
+          "magnitude": "good",
+          "note": "Lower CETP activity associated with higher HDL-C."
+        },
+        "AG": {
+          "label": "Intermediate (B1/B2)",
+          "magnitude": "neutral",
+          "note": "Typical HDL metabolism."
+        },
+        "GG": {
+          "label": "Lower HDL tendency (B1/B1)",
+          "magnitude": "neutral",
+          "note": "Higher CETP activity associated with modestly lower baseline HDL-C."
+        }
+      }
+    },
+    {
+      "id": "apoa5-triglycerides",
+      "name": "Fasting triglycerides (APOA5 -1131T>C)",
+      "category": "cardio",
+      "rsid": "rs662799",
+      "chrom": "11",
+      "pos": 116792991,
+      "ref": "G",
+      "alt": "A",
+      "note": "APOA5 promoter (minus strand; forward A = -1131T typical major, G = -1131C minor variant). Modulates lipoprotein lipase triglyceride clearance.",
+      "source_url": "https://www.snpedia.com/index.php/Rs662799",
+      "genotypes": {
+        "AA": {
+          "label": "Typical triglycerides",
+          "magnitude": "good",
+          "note": "Standard APOA5 triglyceride clearance."
+        },
+        "AG": {
+          "label": "Elevated TG tendency",
+          "magnitude": "watch",
+          "note": "~20–30% higher average fasting triglycerides; limiting refined carbs & alcohol helps."
+        },
+        "GG": {
+          "label": "Higher TG tendency",
+          "magnitude": "watch",
+          "note": "Substantially higher predisposition to elevated fasting triglycerides."
+        }
+      }
+    },
+    {
+      "id": "agt-bp",
+      "name": "Blood pressure & sodium (AGT M235T)",
+      "category": "cardio",
+      "rsid": "rs699",
+      "chrom": "1",
+      "pos": 230710048,
+      "ref": "A",
+      "alt": "G",
+      "note": "AGT Met235Thr (minus strand; forward A = Met235 lower angiotensinogen, G = Thr235 higher). Influences renin-angiotensin blood pressure regulation.",
+      "source_url": "https://www.snpedia.com/index.php/Rs699",
+      "genotypes": {
+        "AA": {
+          "label": "Lower BP tendency (Met/Met)",
+          "magnitude": "good",
+          "note": "Lower baseline plasma angiotensinogen."
+        },
+        "AG": {
+          "label": "Intermediate (Met/Thr)",
+          "magnitude": "neutral",
+          "note": "Typical blood pressure response."
+        },
+        "GG": {
+          "label": "Higher salt-BP tendency (Thr/Thr)",
+          "magnitude": "watch",
+          "note": "~15–20% higher plasma angiotensinogen; sodium moderation and potassium intake are helpful."
+        }
+      }
+    },
+    {
+      "id": "factor-v-leiden",
+      "name": "Clotting risk (Factor V Leiden)",
+      "category": "cardio",
+      "rsid": "rs6025",
+      "chrom": "1",
+      "pos": 169549811,
+      "ref": "C",
+      "alt": "T",
+      "note": "F5 Arg506Gln (minus strand; forward C = normal, T = Leiden variant). Causes activated protein C resistance and higher venous thrombosis (DVT/PE) risk.",
+      "source_url": "https://www.snpedia.com/index.php/Rs6025",
+      "genotypes": {
+        "CC": {
+          "label": "No Factor V Leiden",
+          "magnitude": "good",
+          "note": "Typical Factor V inactivation."
+        },
+        "CT": {
+          "label": "Heterozygous Leiden",
+          "magnitude": "watch",
+          "note": "~3–7x higher lifetime venous clot risk; mention to clinicians before surgery, long flights, or estrogen therapy."
+        },
+        "TT": {
+          "label": "Homozygous Leiden",
+          "magnitude": "watch",
+          "note": "Significantly elevated venous thromboembolism risk — discuss with a physician."
+        }
+      }
+    },
+    {
+      "id": "prothrombin-g20210a",
+      "name": "Prothrombin clotting (F2 G20210A)",
+      "category": "cardio",
+      "rsid": "rs1799963",
+      "chrom": "11",
+      "pos": 46739505,
+      "ref": "G",
+      "alt": "A",
+      "note": "F2 3'UTR G20210A. Increases circulating prothrombin (Factor II) levels and venous thromboembolism susceptibility.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1799963",
+      "genotypes": {
+        "GG": {
+          "label": "No G20210A variant",
+          "magnitude": "good",
+          "note": "Typical baseline prothrombin levels."
+        },
+        "AG": {
+          "label": "Heterozygous G20210A",
+          "magnitude": "watch",
+          "note": "~2–3x higher venous clot risk; relevant context for surgery, immobility, or hormone therapy."
+        },
+        "AA": {
+          "label": "Homozygous G20210A",
+          "magnitude": "watch",
+          "note": "Rare genotype with substantially higher venous thrombosis risk — discuss with a clinician."
+        }
+      }
+    },
+    {
+      "id": "agtr1-bp",
+      "name": "Vascular tone & BP (AGTR1 A1166C)",
+      "category": "cardio",
+      "rsid": "rs5186",
+      "chrom": "3",
+      "pos": 148742201,
+      "ref": "A",
+      "alt": "C",
+      "note": "AGTR1 3'UTR A1166C. Angiotensin II type 1 receptor variant linked to arterial stiffness and blood pressure sensitivity.",
+      "source_url": "https://www.snpedia.com/index.php/Rs5186",
+      "genotypes": {
+        "AA": {
+          "label": "Typical vascular tone",
+          "magnitude": "good",
+          "note": "Normal miR-155 regulation of AT1 receptors."
+        },
+        "AC": {
+          "label": "Intermediate",
+          "magnitude": "neutral",
+          "note": "Modest association with higher blood pressure in some studies."
+        },
+        "CC": {
+          "label": "Higher BP tendency",
+          "magnitude": "watch",
+          "note": "Higher AT1 receptor expression linked to hypertension and arterial stiffness risk."
+        }
+      }
+    },
+    {
+      "id": "sort1-ldl",
+      "name": "LDL cholesterol locus (SORT1 / 1p13)",
+      "category": "cardio",
+      "rsid": "rs646776",
+      "chrom": "1",
+      "pos": 109275908,
+      "ref": "C",
+      "alt": "T",
+      "note": "CELSR2/PSRC1/SORT1 locus. Major GWAS regulator of hepatic VLDL secretion and circulating LDL cholesterol; C lowers LDL.",
+      "source_url": "https://www.snpedia.com/index.php/Rs646776",
+      "genotypes": {
+        "CC": {
+          "label": "Lower LDL tendency",
+          "magnitude": "good",
+          "note": "Higher hepatic sortilin associated with meaningfully lower LDL-C."
+        },
+        "CT": {
+          "label": "Intermediate LDL",
+          "magnitude": "neutral",
+          "note": "Modestly lower average LDL-C than TT."
+        },
+        "TT": {
+          "label": "Higher baseline LDL",
+          "magnitude": "watch",
+          "note": "Common genotype associated with higher average LDL-C relative to C carriers."
+        }
+      }
+    },
+    {
+      "id": "comt",
+      "name": "Stress style (COMT Val158Met)",
+      "category": "neuro",
+      "rsid": "rs4680",
+      "chrom": "22",
+      "pos": 19963748,
+      "ref": "G",
+      "alt": "A",
+      "note": "COMT. G (Val, 'warrior') clears dopamine fast; A (Met, 'worrier') keeps more in the prefrontal cortex.",
+      "source_url": "https://www.snpedia.com/index.php/Rs4680",
+      "genotypes": {
+        "GG": {
+          "label": "Warrior (Val/Val)",
+          "magnitude": "neutral",
+          "note": "Steadier under stress, lower resting dopamine."
+        },
+        "AG": {
+          "label": "Balanced (Val/Met)",
+          "magnitude": "neutral"
+        },
+        "AA": {
+          "label": "Worrier (Met/Met)",
+          "magnitude": "neutral",
+          "note": "Higher baseline focus, more stress-sensitive."
+        }
+      }
+    },
+    {
+      "id": "oxtr",
+      "name": "Empathy (OXTR)",
+      "category": "neuro",
+      "rsid": "rs53576",
+      "chrom": "3",
+      "pos": 8762685,
+      "ref": "A",
+      "alt": "G",
+      "note": "Oxytocin receptor. The G allele is associated with higher empathy and optimism in some studies.",
+      "source_url": "https://www.snpedia.com/index.php/Rs53576",
+      "genotypes": {
+        "GG": {
+          "label": "Higher empathy",
+          "magnitude": "neutral",
+          "note": "Associated with prosociality (weak effect)."
+        },
+        "AG": {
+          "label": "Intermediate",
+          "magnitude": "neutral"
+        },
+        "AA": {
+          "label": "Lower (per studies)",
+          "magnitude": "neutral"
+        }
+      }
+    },
+    {
+      "id": "bdnf",
+      "name": "BDNF Val66Met",
+      "category": "neuro",
+      "rsid": "rs6265",
+      "chrom": "11",
+      "pos": 27658369,
+      "ref": "C",
+      "alt": "T",
+      "note": "BDNF. The T (Met) allele slightly alters activity-dependent BDNF secretion (memory, plasticity).",
+      "source_url": "https://www.snpedia.com/index.php/Rs6265",
+      "genotypes": {
+        "CC": {
+          "label": "Val/Val",
+          "magnitude": "good",
+          "note": "Typical activity-dependent BDNF."
+        },
+        "CT": {
+          "label": "Val/Met",
+          "magnitude": "neutral"
+        },
+        "TT": {
+          "label": "Met/Met",
+          "magnitude": "neutral"
+        }
+      }
+    },
+    {
+      "id": "drd2-taq1a",
+      "name": "Dopamine D2 signaling (ANKK1 / DRD2)",
+      "category": "neuro",
+      "rsid": "rs1800497",
+      "chrom": "11",
+      "pos": 113400106,
+      "ref": "G",
+      "alt": "A",
+      "note": "ANKK1 Glu713Lys (Taq1A). The minor A (A1) allele is associated with lower striatal dopamine D2 receptor density and reward-learning differences.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1800497",
+      "genotypes": {
+        "GG": {
+          "label": "Typical D2 density (A2/A2)",
+          "magnitude": "neutral",
+          "note": "Higher average striatal D2 receptor binding."
+        },
+        "AG": {
+          "label": "Intermediate (A1/A2)",
+          "magnitude": "neutral",
+          "note": "Slightly lower D2 receptor density; studied in novelty seeking and reward learning."
+        },
+        "AA": {
+          "label": "Lower D2 density (A1/A1)",
+          "magnitude": "neutral",
+          "note": "Lower baseline striatal D2 density; associated with stronger reward sensitivity."
+        }
+      }
+    },
+    {
+      "id": "htr2a-serotonin",
+      "name": "Serotonin 2A receptor (HTR2A)",
+      "category": "neuro",
+      "rsid": "rs6311",
+      "chrom": "13",
+      "pos": 46897343,
+      "ref": "C",
+      "alt": "T",
+      "note": "HTR2A -1438G>A (minus strand; forward C = -1438G, T = -1438A). Regulates serotonin 2A receptor promoter expression.",
+      "source_url": "https://www.snpedia.com/index.php/Rs6311",
+      "genotypes": {
+        "CC": {
+          "label": "Typical (-1438GG)",
+          "magnitude": "neutral",
+          "note": "Common serotonin 2A promoter genotype."
+        },
+        "CT": {
+          "label": "Intermediate (-1438GA)",
+          "magnitude": "neutral",
+          "note": "Heterozygous HTR2A promoter expression."
+        },
+        "TT": {
+          "label": "Higher expression (-1438AA)",
+          "magnitude": "neutral",
+          "note": "Higher promoter activity; studied in mood traits and SSRI tolerability."
+        }
+      }
+    },
+    {
+      "id": "faah-anandamide",
+      "name": "Endocannabinoid tone (FAAH C385A)",
+      "category": "neuro",
+      "rsid": "rs324420",
+      "chrom": "1",
+      "pos": 46405089,
+      "ref": "C",
+      "alt": "A",
+      "note": "FAAH Pro129Thr. Fatty acid amide hydrolase breaks down anandamide; the A allele reduces FAAH stability, raising baseline endocannabinoid tone.",
+      "source_url": "https://www.snpedia.com/index.php/Rs324420",
+      "genotypes": {
+        "CC": {
+          "label": "Typical FAAH (Pro/Pro)",
+          "magnitude": "neutral",
+          "note": "Standard anandamide breakdown rate."
+        },
+        "AC": {
+          "label": "Higher anandamide (Pro/Thr)",
+          "magnitude": "good",
+          "note": "Associated with calmer stress recovery and faster fear extinction in neuroimaging studies."
+        },
+        "AA": {
+          "label": "Elevated anandamide (Thr/Thr)",
+          "magnitude": "good",
+          "note": "Lower FAAH activity linked to lower trait anxiety and stronger stress resilience."
+        }
+      }
+    },
+    {
+      "id": "kibra-memory",
+      "name": "Episodic memory (KIBRA / WWC1)",
+      "category": "neuro",
+      "rsid": "rs17070145",
+      "chrom": "5",
+      "pos": 168418786,
+      "ref": "C",
+      "alt": "T",
+      "note": "WWC1/KIBRA intron 9. Synaptic plasticity protein; the T allele is associated with modestly better episodic memory recall in multiple cohorts.",
+      "source_url": "https://www.snpedia.com/index.php/Rs17070145",
+      "genotypes": {
+        "TT": {
+          "label": "Favorable memory signal",
+          "magnitude": "good",
+          "note": "Associated with stronger episodic recall and hippocampal efficiency."
+        },
+        "CT": {
+          "label": "Intermediate / favorable",
+          "magnitude": "good",
+          "note": "One T allele linked to modestly improved delayed recall."
+        },
+        "CC": {
+          "label": "Typical baseline",
+          "magnitude": "neutral",
+          "note": "Baseline memory performance (small single-SNP effect)."
+        }
+      }
+    },
+    {
+      "id": "foxo3-longevity",
+      "name": "Cellular longevity pathway (FOXO3)",
+      "category": "neuro",
+      "rsid": "rs2802292",
+      "chrom": "6",
+      "pos": 108587315,
+      "ref": "G",
+      "alt": "T",
+      "note": "FOXO3 intron 2. One of the most consistently replicated human longevity and cellular stress-resistance variants across diverse ancestries.",
+      "source_url": "https://www.snpedia.com/index.php/Rs2802292",
+      "genotypes": {
+        "GG": {
+          "label": "Longevity-associated",
+          "magnitude": "good",
+          "note": "Enriched in centenarians; linked to stronger FOXO3 cellular stress defense."
+        },
+        "GT": {
+          "label": "Intermediate / favorable",
+          "magnitude": "good",
+          "note": "One G allele linked to higher odds of healthy aging."
+        },
+        "TT": {
+          "label": "Typical baseline",
+          "magnitude": "neutral",
+          "note": "Common population baseline."
+        }
+      }
+    },
+    {
+      "id": "tert-telomere",
+      "name": "Telomere length maintenance (TERT)",
+      "category": "neuro",
+      "rsid": "rs2736100",
+      "chrom": "5",
+      "pos": 1286401,
+      "ref": "C",
+      "alt": "A",
+      "note": "TERT (telomerase reverse transcriptase). GWAS variant strongly associated with leukocyte telomere length; C correlates with longer telomeres.",
+      "source_url": "https://www.snpedia.com/index.php/Rs2736100",
+      "genotypes": {
+        "CC": {
+          "label": "Longer telomere signal",
+          "magnitude": "good",
+          "note": "Associated with slightly longer average leukocyte telomere length."
+        },
+        "AC": {
+          "label": "Intermediate",
+          "magnitude": "neutral",
+          "note": "Average telomere maintenance baseline."
+        },
+        "AA": {
+          "label": "Shorter telomere signal",
+          "magnitude": "neutral",
+          "note": "Slightly shorter average telomere length in GWAS (modest effect)."
+        }
+      }
+    },
+    {
+      "id": "chrna5-nicotine",
+      "name": "Nicotine sensitivity (CHRNA5)",
+      "category": "neuro",
+      "rsid": "rs16969968",
+      "chrom": "15",
+      "pos": 78590583,
+      "ref": "G",
+      "alt": "A",
+      "note": "CHRNA5 Asp398Asn. Alpha-5 nicotinic acetylcholine receptor subunit; the A allele increases susceptibility to heavy nicotine dependence if smoking.",
+      "source_url": "https://www.snpedia.com/index.php/Rs16969968",
+      "genotypes": {
+        "GG": {
+          "label": "Lower dependence risk",
+          "magnitude": "good",
+          "note": "Typical nicotinic receptor sensitivity."
+        },
+        "AG": {
+          "label": "Moderate dependence risk",
+          "magnitude": "neutral",
+          "note": "Higher odds of nicotine dependence if exposed to tobacco."
+        },
+        "AA": {
+          "label": "Higher dependence risk",
+          "magnitude": "watch",
+          "note": "Strongest common genetic predictor of heavier smoking among smokers — avoid nicotine."
+        }
+      }
+    },
+    {
+      "id": "snap25-cognition",
+      "name": "Synaptic signaling (SNAP25)",
+      "category": "neuro",
+      "rsid": "rs363050",
+      "chrom": "20",
+      "pos": 10253609,
+      "ref": "G",
+      "alt": "A",
+      "note": "SNAP25 intronic regulatory SNP. Encodes a core presynaptic vesicle-fusion protein studied in attention and cognitive performance cohorts.",
+      "source_url": "https://www.snpedia.com/index.php/Rs363050",
+      "genotypes": {
+        "AA": {
+          "label": "Higher expression signal",
+          "magnitude": "neutral",
+          "note": "Associated with higher SNAP25 expression in small cognitive studies (weak single-SNP effect)."
+        },
+        "AG": {
+          "label": "Intermediate",
+          "magnitude": "neutral",
+          "note": "Balanced synaptic expression."
+        },
+        "GG": {
+          "label": "Typical / lower expression",
+          "magnitude": "neutral",
+          "note": "Common genotype; modest differences reported in attention-trait literature."
+        }
+      }
+    },
+    {
+      "id": "oprm1",
+      "name": "Opioid response (OPRM1)",
+      "category": "pharma",
+      "rsid": "rs1799971",
+      "chrom": "6",
+      "pos": 154360797,
+      "ref": "A",
+      "alt": "G",
+      "note": "OPRM1 A118G. The G allele can raise opioid dose requirements. Pharmacogenetic — discuss with a clinician.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1799971",
+      "genotypes": {
+        "AA": {
+          "label": "Typical response",
+          "magnitude": "neutral"
+        },
+        "AG": {
+          "label": "Altered response",
+          "magnitude": "watch",
+          "note": "May need higher opioid doses."
+        },
+        "GG": {
+          "label": "Altered response",
+          "magnitude": "watch",
+          "note": "Often higher opioid dose requirement."
+        }
+      }
+    },
+    {
+      "id": "slco1b1",
+      "name": "Statin myopathy risk (SLCO1B1)",
+      "category": "pharma",
+      "rsid": "rs4149056",
+      "chrom": "12",
+      "pos": 21178615,
+      "ref": "T",
+      "alt": "C",
+      "note": "SLCO1B1. The C allele raises simvastatin muscle-toxicity risk. Pharmacogenetic — inform your prescriber.",
+      "source_url": "https://www.snpedia.com/index.php/Rs4149056",
+      "genotypes": {
+        "TT": {
+          "label": "Normal transport",
+          "magnitude": "good",
+          "note": "Typical statin handling."
+        },
+        "CT": {
+          "label": "Intermediate",
+          "magnitude": "watch",
+          "note": "Somewhat higher myopathy risk on high-dose simvastatin."
+        },
+        "CC": {
+          "label": "Reduced transport",
+          "magnitude": "watch",
+          "note": "Higher myopathy risk — dose/statin choice matters."
+        }
+      }
+    },
+    {
+      "id": "vkorc1",
+      "name": "Warfarin sensitivity (VKORC1)",
+      "category": "pharma",
+      "rsid": "rs9923231",
+      "chrom": "16",
+      "pos": 31096368,
+      "ref": "C",
+      "alt": "T",
+      "note": "VKORC1 -1639G>A. The T (A) allele lowers the warfarin dose needed. Pharmacogenetic.",
+      "source_url": "https://www.snpedia.com/index.php/Rs9923231",
+      "genotypes": {
+        "CC": {
+          "label": "Standard dose",
+          "magnitude": "neutral"
+        },
+        "CT": {
+          "label": "Increased sensitivity",
+          "magnitude": "watch",
+          "note": "Lower warfarin dose likely."
+        },
+        "TT": {
+          "label": "High sensitivity",
+          "magnitude": "watch",
+          "note": "Much lower warfarin dose likely."
+        }
+      }
+    },
+    {
+      "id": "cyp2c19-2",
+      "name": "Clopidogrel & PPI metabolism (CYP2C19*2)",
+      "category": "pharma",
+      "rsid": "rs4244285",
+      "chrom": "10",
+      "pos": 94781859,
+      "ref": "G",
+      "alt": "A",
+      "note": "CYP2C19*2 (681G>A). Most common loss-of-function allele reducing clopidogrel activation and slowing PPI/SSRI clearance. Educational — discuss with a clinician.",
+      "source_url": "https://www.snpedia.com/index.php/Rs4244285",
+      "genotypes": {
+        "GG": {
+          "label": "No *2 variant",
+          "magnitude": "good",
+          "note": "Normal CYP2C19 activity at the *2 site."
+        },
+        "AG": {
+          "label": "Intermediate metabolizer (*1/*2)",
+          "magnitude": "watch",
+          "note": "Reduced clopidogrel activation; slower clearance of omeprazole, citalopram, escitalopram."
+        },
+        "AA": {
+          "label": "Poor metabolizer (*2/*2)",
+          "magnitude": "watch",
+          "note": "Markedly reduced CYP2C19 function — clinically actionable for clopidogrel and certain SSRIs/PPIs."
+        }
+      }
+    },
+    {
+      "id": "cyp2c19-17",
+      "name": "Rapid CYP2C19 metabolism (CYP2C19*17)",
+      "category": "pharma",
+      "rsid": "rs12248560",
+      "chrom": "10",
+      "pos": 94761900,
+      "ref": "C",
+      "alt": "T",
+      "note": "CYP2C19*17 (-806C>T). Increases enzyme transcription, accelerating metabolism of PPIs, escitalopram, and voriconazole. Educational — discuss with a clinician.",
+      "source_url": "https://www.snpedia.com/index.php/Rs12248560",
+      "genotypes": {
+        "CC": {
+          "label": "Typical (*1/*1 here)",
+          "magnitude": "neutral",
+          "note": "Standard CYP2C19 promoter expression."
+        },
+        "CT": {
+          "label": "Rapid metabolizer (*1/*17)",
+          "magnitude": "neutral",
+          "note": "Faster clearance of CYP2C19 substrates like omeprazole or escitalopram."
+        },
+        "TT": {
+          "label": "Ultrarapid metabolizer (*17/*17)",
+          "magnitude": "watch",
+          "note": "May clear PPIs, SSRIs, or voriconazole rapidly, potentially reducing standard-dose effect."
+        }
+      }
+    },
+    {
+      "id": "cyp2c9-2",
+      "name": "Warfarin & NSAID clearance (CYP2C9*2)",
+      "category": "pharma",
+      "rsid": "rs1799853",
+      "chrom": "10",
+      "pos": 94942290,
+      "ref": "C",
+      "alt": "T",
+      "note": "CYP2C9*2 (Arg144Cys). Reduces clearance of S-warfarin, phenytoin, and several NSAIDs (ibuprofen, celecoxib). Educational — discuss with a clinician.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1799853",
+      "genotypes": {
+        "CC": {
+          "label": "Normal (*1 here)",
+          "magnitude": "good",
+          "note": "Standard CYP2C9 activity at the *2 site."
+        },
+        "CT": {
+          "label": "Reduced (*1/*2)",
+          "magnitude": "watch",
+          "note": "Moderately slower warfarin and NSAID clearance; read alongside CYP2C9*3 and VKORC1."
+        },
+        "TT": {
+          "label": "Low activity (*2/*2)",
+          "magnitude": "watch",
+          "note": "Lower warfarin dose requirement and prolonged NSAID exposure."
+        }
+      }
+    },
+    {
+      "id": "cyp2c9-3",
+      "name": "Warfarin & NSAID clearance (CYP2C9*3)",
+      "category": "pharma",
+      "rsid": "rs1057910",
+      "chrom": "10",
+      "pos": 94981296,
+      "ref": "A",
+      "alt": "C",
+      "note": "CYP2C9*3 (Ile359Leu). Strongly reduces CYP2C9 enzyme activity for warfarin, phenytoin, and NSAIDs. Educational — discuss with a clinician.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1057910",
+      "genotypes": {
+        "AA": {
+          "label": "Normal (*1 here)",
+          "magnitude": "good",
+          "note": "Standard CYP2C9 activity at the *3 site."
+        },
+        "AC": {
+          "label": "Reduced (*1/*3)",
+          "magnitude": "watch",
+          "note": "Significantly slower S-warfarin and NSAID metabolism; higher bleeding sensitivity."
+        },
+        "CC": {
+          "label": "Poor metabolizer (*3/*3)",
+          "magnitude": "watch",
+          "note": "Very slow CYP2C9 clearance — substantially lower warfarin and NSAID doses are typically needed."
+        }
+      }
+    },
+    {
+      "id": "cyp3a5-3",
+      "name": "Tacrolimus & CYP3A5 expression (CYP3A5*3)",
+      "category": "pharma",
+      "rsid": "rs776746",
+      "chrom": "7",
+      "pos": 99672916,
+      "ref": "T",
+      "alt": "C",
+      "note": "CYP3A5*3 (minus strand; forward C = *3 non-expresser, T = *1 expresser). Determines active CYP3A5 expression for tacrolimus dosing. Educational — discuss with a clinician.",
+      "source_url": "https://www.snpedia.com/index.php/Rs776746",
+      "genotypes": {
+        "CC": {
+          "label": "Non-expresser (*3/*3)",
+          "magnitude": "neutral",
+          "note": "Most common in Europeans; standard starting tacrolimus doses typically apply."
+        },
+        "CT": {
+          "label": "Intermediate expresser (*1/*3)",
+          "magnitude": "watch",
+          "note": "Active CYP3A5; faster tacrolimus clearance often requires higher doses."
+        },
+        "TT": {
+          "label": "Extensive expresser (*1/*1)",
+          "magnitude": "watch",
+          "note": "High CYP3A5 expression; markedly faster tacrolimus metabolism."
+        }
+      }
+    },
+    {
+      "id": "dpyd-2a",
+      "name": "Fluoropyrimidine safety (DPYD*2A)",
+      "category": "pharma",
+      "rsid": "rs3918290",
+      "chrom": "1",
+      "pos": 97450058,
+      "ref": "C",
+      "alt": "T",
+      "note": "DPYD*2A (minus strand; forward C = normal, T = splice-site loss of function). Critical for 5-fluorouracil and capecitabine toxicity. Educational — always confirm clinically.",
+      "source_url": "https://www.snpedia.com/index.php/Rs3918290",
+      "genotypes": {
+        "CC": {
+          "label": "Normal DPD here",
+          "magnitude": "good",
+          "note": "No *2A splice-site deficiency detected."
+        },
+        "CT": {
+          "label": "Intermediate DPD (*1/*2A)",
+          "magnitude": "watch",
+          "note": "High risk of severe toxicity on standard-dose 5-FU or capecitabine — inform oncologist before treatment."
+        },
+        "TT": {
+          "label": "DPD deficient (*2A/*2A)",
+          "magnitude": "watch",
+          "note": "Very high risk of life-threatening fluoropyrimidine toxicity — clinical testing essential."
+        }
+      }
+    },
+    {
+      "id": "tpmt-3c",
+      "name": "Thiopurine metabolism (TPMT*3C)",
+      "category": "pharma",
+      "rsid": "rs1142345",
+      "chrom": "6",
+      "pos": 18130687,
+      "ref": "T",
+      "alt": "C",
+      "note": "TPMT*3C Tyr240Cys (minus strand; forward T = normal, C = reduced function). Governs inactivation of azathioprine and 6-mercaptopurine. Educational — discuss with a clinician.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1142345",
+      "genotypes": {
+        "TT": {
+          "label": "Normal TPMT here",
+          "magnitude": "good",
+          "note": "Typical thiopurine methyltransferase activity at this locus."
+        },
+        "CT": {
+          "label": "Intermediate activity",
+          "magnitude": "watch",
+          "note": "Higher myelosuppression risk on standard-dose azathioprine or 6-MP; dose adjustment often considered."
+        },
+        "CC": {
+          "label": "Low / deficient TPMT",
+          "magnitude": "watch",
+          "note": "High risk of severe bone-marrow toxicity with thiopurines — inform prescriber."
+        }
+      }
+    },
+    {
+      "id": "ugt1a1-gilbert",
+      "name": "Bilirubin & irinotecan (UGT1A1*80 / *28)",
+      "category": "pharma",
+      "rsid": "rs887829",
+      "chrom": "2",
+      "pos": 233759924,
+      "ref": "C",
+      "alt": "T",
+      "note": "UGT1A1*80 (strong proxy for *28 TA7 promoter). Reduces bilirubin conjugation (benign Gilbert syndrome) and slows irinotecan/atazanavir clearance. Educational — discuss with a clinician.",
+      "source_url": "https://www.snpedia.com/index.php/Rs887829",
+      "genotypes": {
+        "CC": {
+          "label": "Normal UGT1A1",
+          "magnitude": "good",
+          "note": "Typical bilirubin conjugation and drug glucuronidation."
+        },
+        "CT": {
+          "label": "Intermediate (*1/*80)",
+          "magnitude": "neutral",
+          "note": "Mildly reduced glucuronidation; usually normal bilirubin."
+        },
+        "TT": {
+          "label": "Reduced (Gilbert-associated)",
+          "magnitude": "watch",
+          "note": "Often causes harmless mild bilirubin elevation during fasting/stress; relevant for irinotecan and atazanavir dosing."
+        }
+      }
+    },
+    {
+      "id": "nat2-5",
+      "name": "Acetylation speed (NAT2*5 I114T)",
+      "category": "pharma",
+      "rsid": "rs1801280",
+      "chrom": "8",
+      "pos": 18400344,
+      "ref": "T",
+      "alt": "C",
+      "note": "NAT2*5 Ile114Thr. Major slow-acetylator variant affecting isoniazid, hydralazine, and sulfonamide metabolism. Educational — discuss with a clinician.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1801280",
+      "genotypes": {
+        "TT": {
+          "label": "Rapid here",
+          "magnitude": "neutral",
+          "note": "No NAT2*5 slow-acetylator allele at this position."
+        },
+        "CT": {
+          "label": "Intermediate / carrier",
+          "magnitude": "neutral",
+          "note": "One slow-acetylator allele; read together with NAT2*6 (rs1799930)."
+        },
+        "CC": {
+          "label": "Slow acetylator (*5/*5)",
+          "magnitude": "watch",
+          "note": "Slower clearance of isoniazid, hydralazine, and sulfonamides; higher side-effect sensitivity."
+        }
+      }
+    },
+    {
+      "id": "nat2-6",
+      "name": "Acetylation speed (NAT2*6 R197Q)",
+      "category": "pharma",
+      "rsid": "rs1799930",
+      "chrom": "8",
+      "pos": 18400593,
+      "ref": "G",
+      "alt": "A",
+      "note": "NAT2*6 Arg197Gln. Second common slow-acetylator variant affecting isoniazid and caffeine/amine acetylation. Educational — discuss with a clinician.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1799930",
+      "genotypes": {
+        "GG": {
+          "label": "Rapid here",
+          "magnitude": "neutral",
+          "note": "No NAT2*6 slow-acetylator allele at this position."
+        },
+        "AG": {
+          "label": "Intermediate / carrier",
+          "magnitude": "neutral",
+          "note": "One slow-acetylator allele; combine with NAT2*5 (rs1801280)."
+        },
+        "AA": {
+          "label": "Slow acetylator (*6/*6)",
+          "magnitude": "watch",
+          "note": "Reduced NAT2 acetylation of isoniazid, hydralazine, and sulfamethoxazole."
+        }
+      }
+    },
+    {
+      "id": "abcb1-mdr1",
+      "name": "Drug efflux transporter (ABCB1 C3435T)",
+      "category": "pharma",
+      "rsid": "rs1045642",
+      "chrom": "7",
+      "pos": 87509329,
+      "ref": "A",
+      "alt": "G",
+      "note": "ABCB1/MDR1 C3435T (minus strand; forward G = 3435C, A = 3435T). P-glycoprotein pump affecting intestinal absorption and CNS efflux of multiple drugs. Educational — discuss with a clinician.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1045642",
+      "genotypes": {
+        "GG": {
+          "label": "Higher P-gp efflux (CC)",
+          "magnitude": "neutral",
+          "note": "Higher intestinal P-glycoprotein expression."
+        },
+        "AG": {
+          "label": "Intermediate efflux (CT)",
+          "magnitude": "neutral",
+          "note": "Typical mixed P-glycoprotein transport."
+        },
+        "AA": {
+          "label": "Lower P-gp efflux (TT)",
+          "magnitude": "neutral",
+          "note": "Lower duodenal P-gp levels; can modestly increase bioavailability of some P-gp substrates."
+        }
+      }
+    },
+    {
+      "id": "eye-color",
+      "name": "Eye colour",
+      "category": "traits",
+      "rsid": "rs12913832",
+      "chrom": "15",
+      "pos": 28120472,
+      "ref": "A",
+      "alt": "G",
+      "note": "HERC2/OCA2 — the strongest single predictor of blue vs brown eyes.",
+      "source_url": "https://www.snpedia.com/index.php/Rs12913832",
+      "genotypes": {
+        "GG": {
+          "label": "Brown",
+          "magnitude": "neutral",
+          "note": "Brown eyes very likely."
+        },
+        "AG": {
+          "label": "Brown / hazel",
+          "magnitude": "neutral",
+          "note": "Usually brown or intermediate."
+        },
+        "AA": {
+          "label": "Blue",
+          "magnitude": "neutral",
+          "note": "Blue eyes very likely."
+        }
+      }
+    },
+    {
+      "id": "red-hair",
+      "name": "Red hair (MC1R)",
+      "category": "traits",
+      "rsid": "rs1805007",
+      "chrom": "16",
+      "pos": 89919709,
+      "ref": "C",
+      "alt": "T",
+      "note": "MC1R R151C. The T allele is one of the classic red-hair / fair-skin variants.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1805007",
+      "genotypes": {
+        "CC": {
+          "label": "Not this variant",
+          "magnitude": "neutral"
+        },
+        "CT": {
+          "label": "Carrier",
+          "magnitude": "neutral",
+          "note": "One red-hair allele; often fair skin / freckles."
+        },
+        "TT": {
+          "label": "Red hair likely",
+          "magnitude": "neutral",
+          "note": "Two alleles — red hair and sun sensitivity likely."
+        }
+      }
+    },
+    {
+      "id": "earwax",
+      "name": "Earwax & body odour (ABCC11)",
+      "category": "traits",
+      "rsid": "rs17822931",
+      "chrom": "16",
+      "pos": 48258198,
+      "ref": "C",
+      "alt": "T",
+      "note": "ABCC11. The T allele gives dry earwax and much less underarm odour.",
+      "source_url": "https://www.snpedia.com/index.php/Rs17822931",
+      "genotypes": {
+        "TT": {
+          "label": "Dry earwax",
+          "magnitude": "good",
+          "note": "Dry earwax, low body odour."
+        },
+        "CT": {
+          "label": "Wet earwax",
+          "magnitude": "neutral",
+          "note": "Wet earwax (dominant)."
+        },
+        "CC": {
+          "label": "Wet earwax",
+          "magnitude": "neutral",
+          "note": "Wet earwax, typical body odour."
+        }
+      }
+    },
+    {
+      "id": "mc1r-r160w",
+      "name": "Red hair & fair skin (MC1R R160W)",
+      "category": "traits",
+      "rsid": "rs1805008",
+      "chrom": "16",
+      "pos": 89919736,
+      "ref": "C",
+      "alt": "T",
+      "note": "MC1R Arg160Trp. Second major classic 'R' variant associated with red hair, freckling, fair skin, and UV sun sensitivity.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1805008",
+      "genotypes": {
+        "CC": {
+          "label": "Not this variant",
+          "magnitude": "neutral",
+          "note": "No R160W allele at this MC1R site."
+        },
+        "CT": {
+          "label": "Carrier",
+          "magnitude": "neutral",
+          "note": "One red-hair / fair-skin allele; check alongside R151C (rs1805007)."
+        },
+        "TT": {
+          "label": "Red hair / UV sensitive",
+          "magnitude": "watch",
+          "note": "Two alleles strongly linked to red hair, freckling, and easier sunburn — prioritize sun protection."
+        }
+      }
+    },
+    {
+      "id": "slc45a2-pigment",
+      "name": "Skin & hair pigmentation (SLC45A2)",
+      "category": "traits",
+      "rsid": "rs16891982",
+      "chrom": "5",
+      "pos": 33951588,
+      "ref": "C",
+      "alt": "G",
+      "note": "SLC45A2 Leu374Phe (minus strand; forward G = derived Phe374 lighter pigmentation, C = ancestral Leu374 darker pigmentation).",
+      "source_url": "https://www.snpedia.com/index.php/Rs16891982",
+      "genotypes": {
+        "CC": {
+          "label": "Darker pigmentation",
+          "magnitude": "neutral",
+          "note": "Ancestral melanosome transporter variant associated with darker skin, hair, and eyes."
+        },
+        "CG": {
+          "label": "Intermediate",
+          "magnitude": "neutral",
+          "note": "Mixed pigmentation allele; often medium/olive tone or darker hair."
+        },
+        "GG": {
+          "label": "Lighter pigmentation",
+          "magnitude": "neutral",
+          "note": "Derived European variant linked to lighter skin and greater sun-burn tendency."
+        }
+      }
+    },
+    {
+      "id": "slc24a5-pigment",
+      "name": "Skin pigmentation (SLC24A5 A111T)",
+      "category": "traits",
+      "rsid": "rs1426654",
+      "chrom": "15",
+      "pos": 48134287,
+      "ref": "A",
+      "alt": "G",
+      "note": "SLC24A5 Thr111Ala. One of the largest single-gene contributors to human skin pigmentation variation.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1426654",
+      "genotypes": {
+        "AA": {
+          "label": "Lighter skin (Thr/Thr)",
+          "magnitude": "neutral",
+          "note": "Derived allele common in European and South Asian ancestries."
+        },
+        "AG": {
+          "label": "Intermediate (Thr/Ala)",
+          "magnitude": "neutral",
+          "note": "Intermediate melanosome pigment contribution."
+        },
+        "GG": {
+          "label": "Darker skin (Ala/Ala)",
+          "magnitude": "neutral",
+          "note": "Ancestral variant associated with richer melanin production."
+        }
+      }
+    },
+    {
+      "id": "irf4-freckles",
+      "name": "Freckling & early graying (IRF4)",
+      "category": "traits",
+      "rsid": "rs12203592",
+      "chrom": "6",
+      "pos": 396321,
+      "ref": "C",
+      "alt": "T",
+      "note": "IRF4 melanocyte enhancer. The T allele strongly increases freckling, sun sensitivity, lighter eye/hair shade, and earlier hair graying.",
+      "source_url": "https://www.snpedia.com/index.php/Rs12203592",
+      "genotypes": {
+        "CC": {
+          "label": "Typical",
+          "magnitude": "neutral",
+          "note": "Lower freckling and sun-sensitivity tendency from IRF4."
+        },
+        "CT": {
+          "label": "Freckling & sun-sensitive",
+          "magnitude": "neutral",
+          "note": "One T allele linked to freckles, lighter hair, and earlier graying."
+        },
+        "TT": {
+          "label": "Strong freckling & UV sensitivity",
+          "magnitude": "watch",
+          "note": "Markedly higher freckling, sunburn sensitivity, and early-graying tendency — protect skin from UV."
+        }
+      }
+    },
+    {
+      "id": "tyr-pigment",
+      "name": "Freckling & eye shade (TYR R402Q)",
+      "category": "traits",
+      "rsid": "rs1126809",
+      "chrom": "11",
+      "pos": 89284793,
+      "ref": "G",
+      "alt": "A",
+      "note": "TYR Arg402Gln. Thermolabile tyrosinase variant linked to lighter eye color (blue vs. green), freckling, and reduced tanning.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1126809",
+      "genotypes": {
+        "GG": {
+          "label": "Full tyrosinase",
+          "magnitude": "neutral",
+          "note": "Standard melanin synthesis efficiency."
+        },
+        "AG": {
+          "label": "Intermediate",
+          "magnitude": "neutral",
+          "note": "Slightly lighter eye shade and increased freckling tendency."
+        },
+        "AA": {
+          "label": "Reduced tyrosinase",
+          "magnitude": "neutral",
+          "note": "Linked to fairer skin, freckling, and lower tanning response."
+        }
+      }
+    },
+    {
+      "id": "edar-hair",
+      "name": "Hair thickness (EDAR V370A)",
+      "category": "traits",
+      "rsid": "rs3827760",
+      "chrom": "2",
+      "pos": 108897145,
+      "ref": "A",
+      "alt": "G",
+      "note": "EDAR Val370Ala (minus strand; forward A = Val370 typical, G = Ala370 derived thicker straight hair and higher sweat-gland density).",
+      "source_url": "https://www.snpedia.com/index.php/Rs3827760",
+      "genotypes": {
+        "AA": {
+          "label": "Typical hair shaft",
+          "magnitude": "neutral",
+          "note": "Ancestral Val/Val hair morphology."
+        },
+        "AG": {
+          "label": "Thicker hair shaft",
+          "magnitude": "neutral",
+          "note": "One derived allele associated with thicker, straighter hair."
+        },
+        "GG": {
+          "label": "Thick straight hair",
+          "magnitude": "neutral",
+          "note": "Derived Ala/Ala variant common in East Asian and Indigenous American ancestries."
+        }
+      }
+    },
+    {
+      "id": "hair-loss-20p11",
+      "name": "Male-pattern hair thinning (20p11)",
+      "category": "traits",
+      "rsid": "rs2180439",
+      "chrom": "20",
+      "pos": 21872462,
+      "ref": "C",
+      "alt": "T",
+      "note": "Chromosome 20p11 near PAX1/FOXA2. Major autosomal GWAS locus for androgenetic alopecia (male-pattern hair thinning).",
+      "source_url": "https://www.snpedia.com/index.php/Rs2180439",
+      "genotypes": {
+        "CC": {
+          "label": "Lower risk",
+          "magnitude": "good",
+          "note": "Lower autosomal risk of male-pattern hair loss at 20p11."
+        },
+        "CT": {
+          "label": "Average risk",
+          "magnitude": "neutral",
+          "note": "Intermediate susceptibility."
+        },
+        "TT": {
+          "label": "Higher thinning risk",
+          "magnitude": "watch",
+          "note": "Elevated relative odds of male-pattern hair thinning."
+        }
+      }
+    },
+    {
+      "id": "photic-sneeze",
+      "name": "Photic sneeze reflex (ACHOO)",
+      "category": "traits",
+      "rsid": "rs10427255",
+      "chrom": "2",
+      "pos": 145367955,
+      "ref": "C",
+      "alt": "T",
+      "note": "Chromosome 2q22.3 near ZEB2. The C allele is associated with sneezing upon sudden exposure to bright sunlight.",
+      "source_url": "https://www.snpedia.com/index.php/Rs10427255",
+      "genotypes": {
+        "TT": {
+          "label": "Unlikely",
+          "magnitude": "neutral",
+          "note": "Less likely to experience sun-triggered sneezing."
+        },
+        "CT": {
+          "label": "Possible",
+          "magnitude": "neutral",
+          "note": "Modestly higher odds of the photic sneeze reflex."
+        },
+        "CC": {
+          "label": "More likely",
+          "magnitude": "neutral",
+          "note": "Higher likelihood of sneezing when stepping into bright light."
+        }
+      }
+    },
+    {
+      "id": "asparagus-smell",
+      "name": "Asparagus metabolite smell (OR2M7)",
+      "category": "traits",
+      "rsid": "rs4481887",
+      "chrom": "1",
+      "pos": 248333561,
+      "ref": "A",
+      "alt": "G",
+      "note": "Olfactory receptor cluster near OR2M7. Strongly predicts whether you can detect sulfur metabolites in urine after eating asparagus.",
+      "source_url": "https://www.snpedia.com/index.php/Rs4481887",
+      "genotypes": {
+        "GG": {
+          "label": "Less likely to smell",
+          "magnitude": "neutral",
+          "note": "Lower olfactory sensitivity to asparagus urine metabolites."
+        },
+        "AG": {
+          "label": "Likely can smell",
+          "magnitude": "neutral",
+          "note": "One A allele increases odds of detecting the distinct scent."
+        },
+        "AA": {
+          "label": "Can likely smell",
+          "magnitude": "neutral",
+          "note": "Strongest genetic likelihood of smelling asparagus metabolites."
+        }
+      }
+    },
+    {
+      "id": "pax3-unibrow",
+      "name": "Nasion & eyebrow bridge (PAX3)",
+      "category": "traits",
+      "rsid": "rs7559271",
+      "chrom": "2",
+      "pos": 222203567,
+      "ref": "G",
+      "alt": "A",
+      "note": "PAX3 intron. Developmental transcription factor linked to nasal root prominence and eyebrow bridge/unibrow morphology in GWAS.",
+      "source_url": "https://www.snpedia.com/index.php/Rs7559271",
+      "genotypes": {
+        "AA": {
+          "label": "Typical bridge",
+          "magnitude": "neutral",
+          "note": "Lower tendency toward prominent nasion / eyebrow fusion."
+        },
+        "AG": {
+          "label": "Intermediate",
+          "magnitude": "neutral",
+          "note": "Average facial bridge morphology."
+        },
+        "GG": {
+          "label": "More prominent bridge",
+          "magnitude": "neutral",
+          "note": "Associated with deeper nasion prominence and fuller central brow in GWAS."
+        }
+      }
+    },
+    {
+      "id": "asip-freckles",
+      "name": "Sun sensitivity & freckles (ASIP)",
+      "category": "traits",
+      "rsid": "rs4911414",
+      "chrom": "20",
+      "pos": 34141638,
+      "ref": "T",
+      "alt": "G",
+      "note": "Near ASIP (agouti signaling protein, MC1R antagonist). The minor T allele contributes to fair skin, freckling, and UV burn sensitivity.",
+      "source_url": "https://www.snpedia.com/index.php/Rs4911414",
+      "genotypes": {
+        "GG": {
+          "label": "Typical UV tolerance",
+          "magnitude": "neutral",
+          "note": "Common baseline ASIP allele."
+        },
+        "GT": {
+          "label": "Mild sun sensitivity",
+          "magnitude": "neutral",
+          "note": "One T allele modestly increases freckling and burn tendency."
+        },
+        "TT": {
+          "label": "Higher sun sensitivity",
+          "magnitude": "watch",
+          "note": "Associated with greater freckling and UV burn sensitivity — wear sunscreen."
+        }
+      }
+    },
+    {
+      "id": "sod2-antioxidant",
+      "name": "Mitochondrial antioxidant (SOD2 Ala16Val)",
+      "category": "immune",
+      "rsid": "rs4880",
+      "chrom": "6",
+      "pos": 159692840,
+      "ref": "A",
+      "alt": "G",
+      "note": "SOD2 Val16Ala (minus strand; forward G = Ala16 faster mitochondrial import, A = Val16 slower import). Key mitochondrial superoxide defense.",
+      "source_url": "https://www.snpedia.com/index.php/Rs4880",
+      "genotypes": {
+        "GG": {
+          "label": "High import (Ala/Ala)",
+          "magnitude": "good",
+          "note": "Efficient mitochondrial targeting of manganese superoxide dismutase."
+        },
+        "AG": {
+          "label": "Balanced (Val/Ala)",
+          "magnitude": "neutral",
+          "note": "Intermediate mitochondrial antioxidant activity."
+        },
+        "AA": {
+          "label": "Lower import (Val/Val)",
+          "magnitude": "watch",
+          "note": "Reduced mitochondrial SOD2 import — antioxidant-rich produce supports cellular redox balance."
+        }
+      }
+    },
+    {
+      "id": "gstp1-detox",
+      "name": "Glutathione conjugation (GSTP1 Ile105Val)",
+      "category": "immune",
+      "rsid": "rs1695",
+      "chrom": "11",
+      "pos": 67585218,
+      "ref": "A",
+      "alt": "G",
+      "note": "GSTP1 Ile105Val. Phase II glutathione S-transferase enzyme neutralizing reactive electrophiles and oxidative byproducts.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1695",
+      "genotypes": {
+        "AA": {
+          "label": "Typical activity (Ile/Ile)",
+          "magnitude": "good",
+          "note": "Standard GSTP1 glutathione conjugation."
+        },
+        "AG": {
+          "label": "Intermediate (Ile/Val)",
+          "magnitude": "neutral",
+          "note": "Mildly altered substrate specificity."
+        },
+        "GG": {
+          "label": "Reduced activity (Val/Val)",
+          "magnitude": "watch",
+          "note": "Lower clearance of certain oxidative/environmental compounds; cruciferous vegetables support glutathione."
+        }
+      }
+    },
+    {
+      "id": "nqo1-antioxidant",
+      "name": "Cellular quinone defense (NQO1 Pro187Ser)",
+      "category": "immune",
+      "rsid": "rs1800566",
+      "chrom": "16",
+      "pos": 69711242,
+      "ref": "G",
+      "alt": "A",
+      "note": "NQO1 Pro187Ser (minus strand; forward G = Pro187 normal, A = Ser187 unstable). Regenerates CoQ10/vitamin E and detoxifies quinones.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1800566",
+      "genotypes": {
+        "GG": {
+          "label": "Normal NQO1 (Pro/Pro)",
+          "magnitude": "good",
+          "note": "Full NQO1 antioxidant enzyme stability."
+        },
+        "AG": {
+          "label": "Intermediate (Pro/Ser)",
+          "magnitude": "neutral",
+          "note": "Reduced NQO1 protein stability."
+        },
+        "AA": {
+          "label": "Low NQO1 (Ser/Ser)",
+          "magnitude": "watch",
+          "note": "Markedly reduced NQO1 activity; greater sensitivity to benzene/smoke oxidative stress."
+        }
+      }
+    },
+    {
+      "id": "tnf-inflammation",
+      "name": "TNF-alpha signaling (TNF -308G>A)",
+      "category": "immune",
+      "rsid": "rs1800629",
+      "chrom": "6",
+      "pos": 31575254,
+      "ref": "G",
+      "alt": "A",
+      "note": "TNF promoter -308G>A. Tumor necrosis factor-alpha is a primary innate inflammatory cytokine; the A allele increases transcriptional output.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1800629",
+      "genotypes": {
+        "GG": {
+          "label": "Typical TNF response",
+          "magnitude": "good",
+          "note": "Standard baseline TNF-alpha transcription."
+        },
+        "AG": {
+          "label": "Higher TNF signaling",
+          "magnitude": "watch",
+          "note": "Elevated TNF-alpha promoter responsiveness."
+        },
+        "AA": {
+          "label": "Strong TNF signaling",
+          "magnitude": "watch",
+          "note": "Higher inflammatory reactivity; sleep, omega-3s, and stress management help buffer inflammation."
+        }
+      }
+    },
+    {
+      "id": "crp-baseline",
+      "name": "Baseline hs-CRP tendency (CRP)",
+      "category": "immune",
+      "rsid": "rs1205",
+      "chrom": "1",
+      "pos": 159712443,
+      "ref": "C",
+      "alt": "T",
+      "note": "CRP 3'UTR (minus strand; forward C = higher baseline CRP, T = lower baseline CRP). Influences resting high-sensitivity C-reactive protein levels.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1205",
+      "genotypes": {
+        "TT": {
+          "label": "Lower baseline CRP",
+          "magnitude": "good",
+          "note": "Associated with ~20–30% lower resting hs-CRP."
+        },
+        "CT": {
+          "label": "Intermediate CRP",
+          "magnitude": "neutral",
+          "note": "Average baseline CRP tendency."
+        },
+        "CC": {
+          "label": "Higher baseline CRP",
+          "magnitude": "neutral",
+          "note": "Modestly higher genetically set resting hs-CRP."
+        }
+      }
+    },
+    {
+      "id": "il10-antiinflam",
+      "name": "Anti-inflammatory cytokine (IL10 -1082A>G)",
+      "category": "immune",
+      "rsid": "rs1800896",
+      "chrom": "1",
+      "pos": 206773552,
+      "ref": "T",
+      "alt": "C",
+      "note": "IL10 promoter -1082A>G (minus strand; forward C = -1082G higher IL-10, T = -1082A lower IL-10). Regulates inflammation resolution.",
+      "source_url": "https://www.snpedia.com/index.php/Rs1800896",
+      "genotypes": {
+        "CC": {
+          "label": "Higher IL-10 production",
+          "magnitude": "good",
+          "note": "Stronger anti-inflammatory IL-10 signaling."
+        },
+        "CT": {
+          "label": "Intermediate IL-10",
+          "magnitude": "neutral",
+          "note": "Balanced IL-10 immune regulation."
+        },
+        "TT": {
+          "label": "Lower IL-10 production",
+          "magnitude": "neutral",
+          "note": "Lower baseline IL-10 output; modestly tilts balance toward pro-inflammatory cytokines."
+        }
+      }
+    },
+    {
+      "id": "fut2-secretor",
+      "name": "Norovirus resistance & secretor (FUT2 W143X)",
+      "category": "immune",
+      "rsid": "rs601338",
+      "chrom": "19",
+      "pos": 48703417,
+      "ref": "G",
+      "alt": "A",
+      "note": "FUT2 Trp154* (W143X). Canonical non-secretor stop variant; AA individuals lack gut mucosal H-antigens and are strongly resistant to GII.4 norovirus.",
+      "source_url": "https://www.snpedia.com/index.php/Rs601338",
+      "genotypes": {
+        "GG": {
+          "label": "Secretor",
+          "magnitude": "neutral",
+          "note": "Secretes blood-group antigens in saliva and gut mucosa; typical norovirus susceptibility."
+        },
+        "AG": {
+          "label": "Secretor (carrier)",
+          "magnitude": "neutral",
+          "note": "Active secretor phenotype."
+        },
+        "AA": {
+          "label": "Non-secretor (norovirus resistant)",
+          "magnitude": "good",
+          "note": "Strong natural resistance to common GII.4 norovirus strains; distinct gut microbiome profile."
+        }
+      }
+    },
+    {
+      "id": "hla-celiac-dq2",
+      "name": "Celiac susceptibility tag (HLA-DQ2.5)",
+      "category": "immune",
+      "rsid": "rs2187668",
+      "chrom": "6",
+      "pos": 32638107,
+      "ref": "C",
+      "alt": "T",
+      "note": "HLA-DQA1*05 tag SNP for HLA-DQ2.5, present in ~90% of celiac disease cases. Most carriers never develop celiac — genetic susceptibility only, not a diagnosis.",
+      "source_url": "https://www.snpedia.com/index.php/Rs2187668",
+      "genotypes": {
+        "CC": {
+          "label": "No DQ2.5 tag here",
+          "magnitude": "good",
+          "note": "Substantially lowers probability of classical HLA-DQ2.5 celiac disease."
+        },
+        "CT": {
+          "label": "DQ2.5 carrier",
+          "magnitude": "watch",
+          "note": "Carries one HLA-DQ2.5 tag allele; permissive for celiac but most carriers remain unaffected."
+        },
+        "TT": {
+          "label": "Homozygous DQ2.5 tag",
+          "magnitude": "watch",
+          "note": "Higher genetic celiac susceptibility — confirm only via clinical serology if symptomatic."
+        }
+      }
+    },
+    {
+      "id": "abo-blood-b",
+      "name": "ABO blood group B marker (ABO)",
+      "category": "immune",
+      "rsid": "rs8176746",
+      "chrom": "9",
+      "pos": 133255935,
+      "ref": "G",
+      "alt": "T",
+      "note": "ABO Leu266Met (minus strand; forward G = A/O allele, T = B allele). Distinguishes blood group B from A/O; non-O blood types also differ in clotting factor vWF.",
+      "source_url": "https://www.snpedia.com/index.php/Rs8176746",
+      "genotypes": {
+        "GG": {
+          "label": "No B allele (type A or O)",
+          "magnitude": "neutral",
+          "note": "Carries A and/or O alleles (not blood group B)."
+        },
+        "GT": {
+          "label": "One B allele (type B or AB)",
+          "magnitude": "neutral",
+          "note": "Carries one blood group B glycosyltransferase allele."
+        },
+        "TT": {
+          "label": "Two B alleles (type B)",
+          "magnitude": "neutral",
+          "note": "Homozygous for the blood group B allele."
+        }
       }
     }
   ],
   "scores": [
     {
-      "id": "t2d-illustrative", "name": "Type 2 diabetes (illustrative)", "category": "health",
+      "id": "t2d-illustrative",
+      "name": "Type 2 diabetes (illustrative)",
+      "category": "health",
       "note": "A toy 4-SNP weighted sum, NOT a validated clinical risk score. Weights are approximate log-odds from GWAS. Educational only.",
       "bands": [
-        { "max": 0.35, "label": "Lower than average", "magnitude": "good" },
-        { "max": 0.70, "label": "About average", "magnitude": "neutral" },
-        { "label": "Higher than average", "magnitude": "watch" }
+        {
+          "max": 0.35,
+          "label": "Lower than average",
+          "magnitude": "good"
+        },
+        {
+          "max": 0.7,
+          "label": "About average",
+          "magnitude": "neutral"
+        },
+        {
+          "label": "Higher than average",
+          "magnitude": "watch"
+        }
       ],
       "snps": [
-        { "rsid": "rs7903146", "chrom": "10", "pos": 112998590, "effect_allele": "T", "weight": 0.30 },
-        { "rsid": "rs5219", "chrom": "11", "pos": 17387083, "effect_allele": "T", "weight": 0.10 },
-        { "rsid": "rs13266634", "chrom": "8", "pos": 117172544, "effect_allele": "C", "weight": 0.10 },
-        { "rsid": "rs1111875", "chrom": "10", "pos": 92703125, "effect_allele": "C", "weight": 0.08 }
+        {
+          "rsid": "rs7903146",
+          "chrom": "10",
+          "pos": 112998590,
+          "effect_allele": "T",
+          "weight": 0.3
+        },
+        {
+          "rsid": "rs5219",
+          "chrom": "11",
+          "pos": 17387083,
+          "effect_allele": "T",
+          "weight": 0.1
+        },
+        {
+          "rsid": "rs13266634",
+          "chrom": "8",
+          "pos": 117172544,
+          "effect_allele": "C",
+          "weight": 0.1
+        },
+        {
+          "rsid": "rs1111875",
+          "chrom": "10",
+          "pos": 92703125,
+          "effect_allele": "C",
+          "weight": 0.08
+        }
       ]
     },
     {
-      "id": "caffeine-sensitivity", "name": "Caffeine sensitivity (illustrative)", "category": "nutrition",
+      "id": "caffeine-sensitivity",
+      "name": "Caffeine sensitivity (illustrative)",
+      "category": "nutrition",
       "note": "A toy 2-SNP model: slower clearance (CYP1A2) plus a caffeine-anxiety signal (ADORA2A). Higher = more sensitive. Educational only.",
       "bands": [
-        { "max": 1.0, "label": "Low sensitivity", "magnitude": "good" },
-        { "max": 2.0, "label": "Moderate", "magnitude": "neutral" },
-        { "label": "High sensitivity", "magnitude": "watch" }
+        {
+          "max": 1.0,
+          "label": "Low sensitivity",
+          "magnitude": "good"
+        },
+        {
+          "max": 2.0,
+          "label": "Moderate",
+          "magnitude": "neutral"
+        },
+        {
+          "label": "High sensitivity",
+          "magnitude": "watch"
+        }
       ],
       "snps": [
-        { "rsid": "rs762551", "chrom": "15", "pos": 74749576, "effect_allele": "C", "weight": 1.0 },
-        { "rsid": "rs5751876", "chrom": "22", "pos": 24437953, "effect_allele": "T", "weight": 0.5 }
+        {
+          "rsid": "rs762551",
+          "chrom": "15",
+          "pos": 74749576,
+          "effect_allele": "C",
+          "weight": 1.0
+        },
+        {
+          "rsid": "rs5751876",
+          "chrom": "22",
+          "pos": 24437953,
+          "effect_allele": "T",
+          "weight": 0.5
+        }
+      ]
+    },
+    {
+      "id": "sleep-chronotype-morning",
+      "name": "Morning chronotype lean (illustrative)",
+      "category": "sleep",
+      "note": "Illustrative multi-SNP educational composite, not a clinical PRS. Combines circadian clock and morningness GWAS alleles (RGS16, CLOCK, PER2, PER3, NPAS2). Higher score = more morning-leaning alleles.",
+      "bands": [
+        {
+          "max": 0.9,
+          "label": "Evening-leaning",
+          "magnitude": "neutral"
+        },
+        {
+          "max": 1.65,
+          "label": "Intermediate chronotype",
+          "magnitude": "neutral"
+        },
+        {
+          "label": "Morning-leaning",
+          "magnitude": "good"
+        }
+      ],
+      "snps": [
+        {
+          "rsid": "rs516134",
+          "chrom": "1",
+          "pos": 182584558,
+          "effect_allele": "C",
+          "other_allele": "T",
+          "weight": 0.5
+        },
+        {
+          "rsid": "rs1801260",
+          "chrom": "4",
+          "pos": 55435202,
+          "effect_allele": "A",
+          "other_allele": "G",
+          "weight": 0.3
+        },
+        {
+          "rsid": "rs2304672",
+          "chrom": "2",
+          "pos": 238277948,
+          "effect_allele": "C",
+          "other_allele": "G",
+          "weight": 0.35
+        },
+        {
+          "rsid": "rs228697",
+          "chrom": "1",
+          "pos": 7827519,
+          "effect_allele": "C",
+          "other_allele": "G",
+          "weight": 0.25
+        },
+        {
+          "rsid": "rs2305160",
+          "chrom": "2",
+          "pos": 100974842,
+          "effect_allele": "G",
+          "other_allele": "A",
+          "weight": 0.2
+        }
+      ]
+    },
+    {
+      "id": "endurance-vs-power",
+      "name": "Endurance vs. power profile (illustrative)",
+      "category": "athletic",
+      "note": "Illustrative multi-SNP educational composite, not a clinical PRS. Sums classic endurance-oriented alleles across ACTN3, ACE, PPARGC1A, PPARA, MCT1, VEGFA, and GABPB1. Lower scores lean power/sprint; higher scores lean aerobic endurance.",
+      "bands": [
+        {
+          "max": 1.3,
+          "label": "Power / sprint-leaning",
+          "magnitude": "neutral"
+        },
+        {
+          "max": 2.3,
+          "label": "Balanced / hybrid",
+          "magnitude": "good"
+        },
+        {
+          "label": "Endurance-leaning",
+          "magnitude": "good"
+        }
+      ],
+      "snps": [
+        {
+          "rsid": "rs1815739",
+          "chrom": "11",
+          "pos": 66560624,
+          "effect_allele": "T",
+          "other_allele": "C",
+          "weight": 0.4
+        },
+        {
+          "rsid": "rs4343",
+          "chrom": "17",
+          "pos": 63488670,
+          "effect_allele": "A",
+          "other_allele": "G",
+          "weight": 0.3
+        },
+        {
+          "rsid": "rs8192678",
+          "chrom": "4",
+          "pos": 23814039,
+          "effect_allele": "C",
+          "other_allele": "T",
+          "weight": 0.3
+        },
+        {
+          "rsid": "rs4253778",
+          "chrom": "22",
+          "pos": 46234737,
+          "effect_allele": "G",
+          "other_allele": "C",
+          "weight": 0.25
+        },
+        {
+          "rsid": "rs1049434",
+          "chrom": "1",
+          "pos": 112913924,
+          "effect_allele": "T",
+          "other_allele": "A",
+          "weight": 0.2
+        },
+        {
+          "rsid": "rs2010963",
+          "chrom": "6",
+          "pos": 43770613,
+          "effect_allele": "C",
+          "other_allele": "G",
+          "weight": 0.2
+        },
+        {
+          "rsid": "rs7181866",
+          "chrom": "15",
+          "pos": 50318595,
+          "effect_allele": "G",
+          "other_allele": "A",
+          "weight": 0.25
+        }
+      ]
+    },
+    {
+      "id": "methylation-folate",
+      "name": "Folate & B12 methylation load (illustrative)",
+      "category": "nutrition",
+      "note": "Illustrative multi-SNP educational composite, not a clinical PRS. Aggregates reduced-efficiency alleles across MTHFR (C677T, A1298C), MTRR, FUT2, and PEMT. Higher score = more variants influencing one-carbon metabolism.",
+      "bands": [
+        {
+          "max": 0.9,
+          "label": "Lower methylation load",
+          "magnitude": "good"
+        },
+        {
+          "max": 1.8,
+          "label": "Moderate methylation load",
+          "magnitude": "neutral"
+        },
+        {
+          "label": "Higher methylation load",
+          "magnitude": "watch"
+        }
+      ],
+      "snps": [
+        {
+          "rsid": "rs1801133",
+          "chrom": "1",
+          "pos": 11796321,
+          "effect_allele": "A",
+          "other_allele": "G",
+          "weight": 0.6
+        },
+        {
+          "rsid": "rs1801131",
+          "chrom": "1",
+          "pos": 11794419,
+          "effect_allele": "G",
+          "other_allele": "T",
+          "weight": 0.35
+        },
+        {
+          "rsid": "rs1801394",
+          "chrom": "5",
+          "pos": 7870860,
+          "effect_allele": "G",
+          "other_allele": "A",
+          "weight": 0.25
+        },
+        {
+          "rsid": "rs602662",
+          "chrom": "19",
+          "pos": 48703728,
+          "effect_allele": "G",
+          "other_allele": "A",
+          "weight": 0.2
+        },
+        {
+          "rsid": "rs7946",
+          "chrom": "17",
+          "pos": 17506246,
+          "effect_allele": "T",
+          "other_allele": "C",
+          "weight": 0.25
+        }
+      ]
+    },
+    {
+      "id": "vitamin-d-pathway",
+      "name": "Vitamin D insufficiency tendency (illustrative)",
+      "category": "nutrition",
+      "note": "Illustrative multi-SNP educational composite, not a clinical PRS. Combines vitamin D transport, hepatic activation, cutaneous synthesis, and receptor variants (GC, CYP2R1, DHCR7, VDR). Higher score = greater tendency toward lower circulating 25(OH)D.",
+      "bands": [
+        {
+          "max": 1.0,
+          "label": "Lower insufficiency tendency",
+          "magnitude": "good"
+        },
+        {
+          "max": 1.95,
+          "label": "Average tendency",
+          "magnitude": "neutral"
+        },
+        {
+          "label": "Higher insufficiency tendency",
+          "magnitude": "watch"
+        }
+      ],
+      "snps": [
+        {
+          "rsid": "rs2282679",
+          "chrom": "4",
+          "pos": 71742666,
+          "effect_allele": "G",
+          "other_allele": "T",
+          "weight": 0.5
+        },
+        {
+          "rsid": "rs7041",
+          "chrom": "4",
+          "pos": 71752617,
+          "effect_allele": "A",
+          "other_allele": "C",
+          "weight": 0.3
+        },
+        {
+          "rsid": "rs10741657",
+          "chrom": "11",
+          "pos": 14893332,
+          "effect_allele": "G",
+          "other_allele": "A",
+          "weight": 0.35
+        },
+        {
+          "rsid": "rs12785878",
+          "chrom": "11",
+          "pos": 71456403,
+          "effect_allele": "G",
+          "other_allele": "T",
+          "weight": 0.3
+        },
+        {
+          "rsid": "rs2228570",
+          "chrom": "12",
+          "pos": 47879112,
+          "effect_allele": "A",
+          "other_allele": "G",
+          "weight": 0.2
+        }
+      ]
+    },
+    {
+      "id": "cardiometabolic-lipids",
+      "name": "Cardiometabolic lipid & vascular load (illustrative)",
+      "category": "cardio",
+      "note": "Illustrative multi-SNP educational composite, not a clinical PRS. Sums major lipid and coronary risk alleles across APOE, LPA, 9p21, SORT1, CETP, and APOA5. Higher score = greater genetic lipid/vascular burden.",
+      "bands": [
+        {
+          "max": 0.7,
+          "label": "Lower genetic load",
+          "magnitude": "good"
+        },
+        {
+          "max": 1.35,
+          "label": "About average",
+          "magnitude": "neutral"
+        },
+        {
+          "label": "Elevated genetic load",
+          "magnitude": "watch"
+        }
+      ],
+      "snps": [
+        {
+          "rsid": "rs429358",
+          "chrom": "19",
+          "pos": 44908684,
+          "effect_allele": "C",
+          "other_allele": "T",
+          "weight": 0.45
+        },
+        {
+          "rsid": "rs10455872",
+          "chrom": "6",
+          "pos": 160589086,
+          "effect_allele": "G",
+          "other_allele": "A",
+          "weight": 0.55
+        },
+        {
+          "rsid": "rs3798220",
+          "chrom": "6",
+          "pos": 160540105,
+          "effect_allele": "C",
+          "other_allele": "T",
+          "weight": 0.5
+        },
+        {
+          "rsid": "rs10757278",
+          "chrom": "9",
+          "pos": 22124478,
+          "effect_allele": "G",
+          "other_allele": "A",
+          "weight": 0.25
+        },
+        {
+          "rsid": "rs646776",
+          "chrom": "1",
+          "pos": 109275908,
+          "effect_allele": "T",
+          "other_allele": "C",
+          "weight": 0.2
+        },
+        {
+          "rsid": "rs708272",
+          "chrom": "16",
+          "pos": 56962376,
+          "effect_allele": "G",
+          "other_allele": "A",
+          "weight": 0.15
+        },
+        {
+          "rsid": "rs662799",
+          "chrom": "11",
+          "pos": 116792991,
+          "effect_allele": "G",
+          "other_allele": "A",
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "id": "oxidative-recovery",
+      "name": "Oxidative stress & inflammation load (illustrative)",
+      "category": "immune",
+      "note": "Illustrative multi-SNP educational composite, not a clinical PRS. Combines cellular antioxidant and inflammatory signaling variants (SOD2, GSTP1, NQO1, TNF, IL6, CRP). Higher score = greater oxidative/inflammatory sensitivity.",
+      "bands": [
+        {
+          "max": 1.05,
+          "label": "Lower oxidative/inflammatory load",
+          "magnitude": "good"
+        },
+        {
+          "max": 1.9,
+          "label": "Average load",
+          "magnitude": "neutral"
+        },
+        {
+          "label": "Higher oxidative/inflammatory load",
+          "magnitude": "watch"
+        }
+      ],
+      "snps": [
+        {
+          "rsid": "rs4880",
+          "chrom": "6",
+          "pos": 159692840,
+          "effect_allele": "A",
+          "other_allele": "G",
+          "weight": 0.3
+        },
+        {
+          "rsid": "rs1695",
+          "chrom": "11",
+          "pos": 67585218,
+          "effect_allele": "G",
+          "other_allele": "A",
+          "weight": 0.3
+        },
+        {
+          "rsid": "rs1800566",
+          "chrom": "16",
+          "pos": 69711242,
+          "effect_allele": "A",
+          "other_allele": "G",
+          "weight": 0.35
+        },
+        {
+          "rsid": "rs1800629",
+          "chrom": "6",
+          "pos": 31575254,
+          "effect_allele": "A",
+          "other_allele": "G",
+          "weight": 0.4
+        },
+        {
+          "rsid": "rs1800795",
+          "chrom": "7",
+          "pos": 22727026,
+          "effect_allele": "G",
+          "other_allele": "C",
+          "weight": 0.25
+        },
+        {
+          "rsid": "rs1205",
+          "chrom": "1",
+          "pos": 159712443,
+          "effect_allele": "C",
+          "other_allele": "T",
+          "weight": 0.2
+        }
       ]
     }
   ]

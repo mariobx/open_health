@@ -44,6 +44,8 @@ object AppUpdater {
     private const val TAG = "updater"
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 60_000
+    private const val AUTH_REJECTED_ERROR =
+        "hub rejected login (401) — enter hub username & password first"
 
     fun currentVersion(context: Context): Pair<String, Long> {
         val pkg = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -67,8 +69,13 @@ object AppUpdater {
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = 15_000
                 useCaches = false
+                ManziSync.authHeader(context)?.let { setRequestProperty("Authorization", it) }
             }
             val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_UNAUTHORIZED) {
+                Diagnostics.log(TAG, AUTH_REJECTED_ERROR)
+                return Result.failure(IllegalStateException(AUTH_REJECTED_ERROR))
+            }
             if (code !in 200..299) {
                 return Result.failure(IllegalStateException("hub returned HTTP $code for /app/version.json"))
             }
@@ -116,8 +123,13 @@ object AppUpdater {
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 useCaches = false
+                ManziSync.authHeader(context)?.let { setRequestProperty("Authorization", it) }
             }
             val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_UNAUTHORIZED) {
+                Diagnostics.log(TAG, AUTH_REJECTED_ERROR)
+                return Result.failure(IllegalStateException(AUTH_REJECTED_ERROR))
+            }
             if (code !in 200..299) {
                 return Result.failure(IllegalStateException("APK download failed (HTTP $code)"))
             }

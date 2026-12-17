@@ -164,13 +164,12 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
                 )
             )
         } else {
-            // The model-free (`lite`) build has no hypnogram — say so rather than
-            // rendering an empty chart frame.
-            EmptyNote(
-                "Sleep staging needs the on-device model build. The raw signals below still " +
-                    "come from the shared core."
-            )
-            night.series?.let { if (it.hr.size > 1) Polysomnograph(night) }
+            Rule("overnight signals")
+            if ((night.series?.hr?.size ?: 0) > 1) {
+                Polysomnograph(night)
+            } else {
+                EmptyNote("No overnight signal series yet.")
+            }
         }
 
         metrics?.let { m ->
@@ -196,9 +195,7 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
                 ObsStat("hr · rem", fmt(autonomic.hrRem) + " bpm")
             }
             Text(
-                "Deep-sleep HRV is the recovery-relevant number. A single overnight HRV " +
-                    "trend is deliberately not shown: nocturnal HRV is stage-driven, so a " +
-                    "slope tracks stage order rather than recovery.",
+                "Deep-sleep HRV reflects autonomic recovery; nocturnal HRV varies by sleep stage.",
                 fontFamily = Obs.prose,
                 fontSize = 12.sp,
                 color = colors.muted,
@@ -276,13 +273,8 @@ fun ActivityReport(s: Summary, day: String, modifier: Modifier = Modifier) {
             )
         }
 
-        Rule("detected sessions")
-        if (sessions.isEmpty()) {
-            EmptyNote(
-                "No sessions detected for this day. Automatic activity detection needs the " +
-                    "on-device model build."
-            )
-        } else {
+        if (sessions.isNotEmpty()) {
+            Rule("sessions")
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (w in sessions) SessionRow(w.label, w.durationMin, w.startHM)
             }

@@ -125,7 +125,7 @@ echo "==> verifying APK signature via $APKSIGNER"
 "$APKSIGNER" verify --print-certs "$APK_SRC"
 
 echo "==> verifying lib/arm64-v8a/liboura_core.so inside APK"
-unzip -l "$APK_SRC" | grep -Fq "lib/arm64-v8a/liboura_core.so" || {
+python3 -c 'import sys, zipfile; sys.exit(0 if "lib/arm64-v8a/liboura_core.so" in zipfile.ZipFile(sys.argv[1]).namelist() else 1)' "$APK_SRC" || {
     echo "ERROR: lib/arm64-v8a/liboura_core.so is missing from $APK_SRC" >&2
     exit 1
 }

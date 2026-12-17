@@ -2,9 +2,7 @@
 
 Your health data, on your own devices.
 
-A native iOS app and local web dashboard for Oura: sleep, activity, heart rate,
-HRV and long-term trends. Built with SwiftUI and Rust, with direct Bluetooth sync
-and on-device analysis.
+A local web dashboard alongside native Android and iOS clients for Oura Ring: sleep, activity, heart rate, HRV, genetics, and long term trends. Built with Rust, Kotlin Jetpack Compose, and SwiftUI, with direct Bluetooth sync and zero Oura Cloud dependency.
 
 <p align="center">
   <img src="docs/screenshots/overview.png" width="32%" alt="Daily overview with sleep, activity and vital trends" />
@@ -12,22 +10,22 @@ and on-device analysis.
   <img src="docs/screenshots/activity.png" width="32%" alt="Activity report with movement, steps and workouts" />
 </p>
 
-<p align="center"><sub>iOS · Overview, sleep and activity · Real data from a Ring 5, July 2026</sub></p>
+<p align="center"><sub>iOS overview, sleep, and activity · Real data from a Ring 5, July 2026</sub></p>
 
-The web dashboard also brings together local blood reports and DNA analysis.
-Ring communication and portable algorithms are powered by
-[open_oura](https://github.com/Th0rgal/open_oura).
+The local web hub and Android DNA Lab also pair biometric telemetry with local blood reports and a 113 trait, 8 composite panel DNA catalog (`dna/catalog.json`) plus on demand EBI PGS Catalog scoring. Ring communication and portable algorithms are powered by [open_oura](https://github.com/Th0rgal/open_oura).
 
 ## Get started
 
-**iOS** — [Build with Xcode](apps/ios/TESTFLIGHT.md) or [Xcode Cloud](apps/ios/XCODE_CLOUD.md).
+Android: see [apps/android/README.md](apps/android/README.md) for the signed `lite` build pipeline (`build_apk.sh`), 3 tab companion UI, trend and research engines, DNA Lab, and homelab sync setup.
 
-**Web** — Run locally, then open [localhost:8090](http://127.0.0.1:8090):
+iOS: [Build with Xcode](apps/ios/TESTFLIGHT.md) or [Xcode Cloud](apps/ios/XCODE_CLOUD.md).
+
+Web: run locally, then open [localhost:8090](http://127.0.0.1:8090):
 
 ```sh
 cargo run --release -p oura-cli -- dashboard
 ```
 
-[Dashboard guide](dashboard/README.md) · [Algorithms](docs/algorithms/README.md) · [Architecture](docs/clients-web-and-ios.md) · [macOS setup](docs/macos-setup.md)
+[Android guide](apps/android/README.md) · [Dashboard guide](dashboard/README.md) · [Algorithms](docs/algorithms/README.md) · [Architecture](docs/clients-web-and-ios.md) · [macOS setup](docs/macos-setup.md)
 
 MIT licensed. See [LICENSE](LICENSE).

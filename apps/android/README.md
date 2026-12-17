@@ -1,125 +1,87 @@
-# open_oura — Android client
+# Open Health Android Client (`md.thomas.openoura.lite`)
 
-The third client on the shared Rust core. See [`GOAL.md`](GOAL.md) for the product goal
-and [`../../docs/clients.md`](../../docs/clients.md) for the feature ↔ feature map that
-keeps web, iOS and Android in sync.
+Native Kotlin and Jetpack Compose Android client built on the shared `oura-core` Rust UniFFI library. This fork (`mariobx/open_health`) runs the model free `lite` flavor with direct Oura Ring 5 Bluetooth Low Energy sync, private homelab hub mirroring, US Imperial units across every screen, an independent trend and biomedical research suite, and an offline cached DNA Lab.
+
+See [`GOAL.md`](GOAL.md) for the original upstream product goal and [`../../docs/clients.md`](../../docs/clients.md) for the cross client parity map.
+
+## Navigation and user interface
+
+The app opens to a persistent 3 tab Quiet Ink bottom bar:
+
+1. Data (left): 2 column square tile hub (`DataHubScreen.kt`) with live status badges opening Trends, Aggregations, Research Lab, DNA Lab, All Days, and Sleep Debt.
+2. Dashboard (center, default on launch): daily vitals, overnight sleep, activity summary, and a live data stream bar (`DataStreamBar` in `RootScreen.kt`) that pulses during active Bluetooth transfers and displays the latest heart rate reading, total stored events, sync timestamp, and homelab push state while idle. On Day 1 before the first overnight sleep record exists, the Heart Rate tile falls back to live daytime readings.
+3. Settings (right): unified `SettingsHubScreen` combining Sync and Hub controls (`SyncScreen.kt`) with the US Imperial Profile and Health Connect editor (`ProfileScreen` in `Screens.kt`).
+
+Every visual screen renders US Imperial units (`°F`, `±°F`, `ft/in`, `lbs`, `mi`, `cal`) via `Units.kt`, while SQLite (`oura.db`) and `profile.json` remain strictly SI so Rust and cross client analytics never drift.
+
+## Analytics, Research Lab, and DNA Lab
+
+All chart and statistical logic is separated into pure JVM testable Kotlin engines with explicit provenance and minimum sample guards:
+
+1. Evidence bounded Trend Engine (`md.thomas.openoura.trends`): canonical `DailyPoint` provenance tracking, strict null omission, positive only HRV filtering, inclusive `1..100` score validation, post onset awake minutes to seconds conversion, selectable multi record daily sleep reduction (`OVERLAP_MERGED_SUM` or `MAIN_SESSION_ONLY`), causal rolling personal median baselines (`[d - W, d - 1]` excluding the current day) with MAD and zero spread guards, `P25/P75` reference bands, gap preserving Catmull-Rom cubic Bezier curves (`intensity` clamped to `0.05..1.0`), exact IEEE-754 float32 multiplication plus integer truncation sleep regularity display conversion, 3 non weighted recovery contributor groups, and decoupled direction versus assessment discovery markers.
+2. Aggregations (`md.thomas.openoura.aggregations`): live Ring 5 sensor stream breakdown, hourly daytime heart rate whisker and IQR chart, 24 hour circadian activity clock with intensity zones and rolling 7 day miles and calories, Monday to Sunday weekday rhythm (`Steps`, `Miles`, `Sleep`, `HRV`), cross midnight sleep timing bars, autonomic quadrant (`RHR` vs `HRV`), US Imperial thermal drift (`±°F`), and Pearson `r` / Spearman `ρ` cross metric correlations gated at `n >= 5`.
+3. Research Lab (`ResearchMetricsEngine.kt`, `ResearchCharts.kt`): 7 peer reviewed biomarker models running locally on raw Ring 5 SQLite telemetry and longitudinal history. Includes beat to beat HRV with Poincare `SD1`/`SD2` and Baevsky Stress Index (Task Force 1996, decoded from raw `tag 128` `ibi_ms`), continuous raw skin temperature in `°F` (`tags 70` and `105`), ring battery millivolts and daily drain forecast (`tag 97`), Plews `ln(RMSSD)` and `HRV CV%` Smallest Worthwhile Change corridor (Plews 2013), Gabbett EWMA Acute:Chronic Workload Ratio (Gabbett 2016), Refinetti 24 hour Cosinor fit with Van Someren Interdaily Stability (`IS`) and Intradaily Variability (`IV`), and Phillips Sleep Regularity Index (`SRI`) with Wittmann Social Jetlag.
+4. DNA Lab (`md.thomas.openoura.dna`): pulls the evaluated trait and polygenic score report from your private homelab `oura-dna` endpoint over Basic Auth + `X-Oura-Dash: 1` and stores it privately in `dna-cache.json` for instant offline loading. Pairs with the expanded 113 trait, 8 composite panel `dna/catalog.json`, synthesizes APOE (`rs429358` + `rs7412`) and MTHFR (`rs1801133` + `rs1801131`) compound interpretations locally, supports live rsID and `chrom:pos` lookup across the full genome VCF on your hub, and can trigger on demand EBI PGS Catalog score downloads (`^PGS\d{6}$`) on the hub without uploading personal DNA externally.
+
+## Homelab sync, authentication, and in app updates
+
+`ManziSync.kt` connects the phone to your self hosted Open Health hub over HTTPS:
+
+1. One tap ring auth key import (`GET /api/ring-key`), stored encrypted in Android Keystore AES/GCM without ever writing raw keys to logs or diagnostics.
+2. Full SQLite snapshot pull (`GET /api/db/export`) validated against the 16 byte SQLite magic header and `PRAGMA integrity_check == "ok"`.
+3. Manual and best effort automatic database push (`POST /api/db/import`) after completed Bluetooth syncs in `RingSyncWorker`, sending the `X-Oura-Dash: 1` CSRF guard header.
+4. Optional HTTP Basic Auth (`Authorization: Basic ...`) with username and password stored encrypted via Android Keystore (`Crypto.kt`), matching Caddy's `argon2id` protection on the hub.
+5. In app updater (`AppUpdater.kt`) checking `/app/version.json`, downloading `/app/OpenHealth.apk`, verifying the full SHA-256 digest before handing off to Android's package installer via `FileProvider`.
 
 ## Prerequisites
 
-| | |
-| --- | --- |
-| Android SDK | platform 36, build-tools 36, and an NDK (28.x tested) |
-| JDK | **21** — AGP does not run on 25 |
-| Rust | `rustup target add aarch64-linux-android x86_64-linux-android` |
-| Clang | `lld` for the Rust build; for the `full` flavor also `clang-19`, matching the NDK's clang major version (see the toolchain note below) |
+| Component | Requirement |
+| :--- | :--- |
+| Android SDK | Platform 36, Build-Tools 36.0.0, NDK `26.3.11579264` or `28.x` |
+| JDK | JDK 21 (AGP does not run on JDK 25) |
+| Rust | `rustup target add aarch64-linux-android` (plus `x86_64-linux-android` for emulators) |
+| Signing config | Gitignored `apps/android/signing.properties` and release `.jks` keystore (or `OPENHEALTH_KEYSTORE_*` env vars) |
 
-Point `local.properties` at your SDK (`sdk.dir=/path/to/android-sdk`), or set
-`ANDROID_SDK_ROOT`.
+Point `apps/android/local.properties` at your SDK (`sdk.dir=/path/to/android-sdk`) or export `ANDROID_HOME`.
 
-## Build
+## One command signed build and verification
 
-```bash
-./build-jni-libs.sh
-JAVA_HOME=/path/to/jdk21 ./gradlew :app:assembleLiteDebug
-```
-
-`build-jni-libs.sh` cross-compiles `crates/oura-core` into
-`app/src/main/jniLibs/<abi>/liboura_core.so` and regenerates the UniFFI Kotlin bindings in
-`generated/`. Both are gitignored except the bindings, which are checked in exactly as
-`apps/ios/generated/oura_core.swift` is.
-
-### Flavors
-
-- **`lite`** — model-free. Needs nothing but the Rust core. This is the counterpart of
-  `apps/ios/OuraApp/build_run.sh` and the one CI can build.
-- **`full`** — adds the on-device TorchScript models. Needs LibTorch for Android
-  (`spike/build_libtorch_android.sh`) and the decrypted `.ptl` files in
-  `app/src/main/assets/`. Both are gitignored, as on iOS.
+Use `build_apk.sh` to run the full release build and verification pipeline:
 
 ```bash
-# apt install clang-19 lld-19   # must match the NDK's clang major version
-#
-# PyTorch's build generates C++ from Python during configure. Modern distros refuse
-# `pip install --user`, so the script looks for the repo venv:
-python3 -m venv ../../.venv && ../../.venv/bin/pip install pyyaml typing_extensions setuptools
-
-./spike/build_libtorch_android.sh arm64-v8a     # long — hours on a small machine
-python ../../tools/export_mobile.py             # produces the .ptl files
-cp ../../notes/models/mobile/*.ptl app/src/main/assets/
-JAVA_HOME=/path/to/jdk21 ./gradlew :app:assembleFullDebug
+cd apps/android
+./build_apk.sh
 ```
 
-A `full` build without LibTorch still compiles and runs; `TorchBridge` reports the missing
-library as a model error instead of crashing, and the model-free panels keep working.
+`build_apk.sh` performs these steps in order:
 
-## Tests
+1. Cross compiles `crates/oura-core` for `aarch64-linux-android` when `app/src/main/jniLibs/arm64-v8a/liboura_core.so` is absent (or when `--rebuild-rust` is passed).
+2. Runs all 133 JVM unit tests across 14 suites (`:app:testLiteDebugUnitTest`) and assembles the signed `:app:assembleLiteRelease` APK.
+3. Verifies the APK signature with `apksigner verify --print-certs` and confirms `lib/arm64-v8a/liboura_core.so` is packaged inside the archive.
+4. Writes `dist/OpenHealth.apk` and `dist/version.json` (including `versionName`, `versionCode`, `sha256`, `sizeBytes`, and UTC build timestamp) ready to serve from your hub's `/app/` directory.
+
+Run tests and Android lint directly at any time:
 
 ```bash
-JAVA_HOME=/path/to/jdk21 ./gradlew :app:testLiteDebugUnitTest
+JAVA_HOME=/path/to/jdk21 ./gradlew --no-daemon :app:testLiteDebugUnitTest :app:lintLiteDebug
 ```
 
-These are plain JVM tests over the logic that is duplicated across clients — day pairing by
-wake date, clinical sleep metrics, sleep debt and the personalised sleep need. `docs/clients.md`
-requires those to stay identical in Rust, Swift and Kotlin, and these run headlessly, so they
-are the cheapest place to pin a definition before changing it anywhere else.
+## Regenerating UniFFI bindings
 
-## Running it
-
-Ring sync needs real Bluetooth hardware, so the emulator can only exercise the UI against a
-seeded database. On a device:
+The Rust workspace sets `strip = true` on `[profile.release]`, which removes the `UNIFFI_META_*` symbols that `uniffi-bindgen` reads. Whenever exported Rust UniFFI signatures in `crates/oura-core` change, build the host library with stripping disabled before generating Kotlin bindings:
 
 ```bash
-adb install -r app/build/outputs/apk/lite/debug/app-lite-debug.apk
+CARGO_PROFILE_RELEASE_STRIP=none cargo build -p oura-core --lib --release
+cargo run -p oura-core --bin uniffi-bindgen -- generate \
+  --library target/release/liboura_core.so \
+  --language kotlin \
+  --out-dir apps/android/generated
 ```
 
-Then open Sync, paste the ring's 32-hex auth key (exported from the phone that onboarded the
-ring), and put the ring **on its charger** — a worn ring advertises only intermittently, and
-it holds a single BLE link, so the official app being connected elsewhere will keep this one
-from finding it.
+When using UniFFI 0.28, check `SyncException.Storage` in `apps/android/generated/uniffi/oura_core/oura_core.kt`: rename its constructor property to `errorMessage` if it clashes with `Throwable.message` in Kotlin, while preserving the UniFFI wire format. Always verify that `app/src/main/jniLibs/arm64-v8a/liboura_core.so` and `generated/uniffi/oura_core/oura_core.kt` were built from the exact same `crates/oura-core` revision to avoid runtime `UniFFI API checksum mismatch` errors.
 
-## A note on the toolchain
+## Flavors and upstream toolchain notes
 
-Google ships the NDK toolchain as `linux-x86_64` only. On an aarch64 build host those
-binaries run under qemu emulation — correct, but far too slow to build LibTorch. Everything
-in `android-env.sh` exists to run the **host's own clang** against the NDK instead. On an
-x86_64 host it is all still valid and costs nothing.
+The `lite` flavor is model free and needs only the Rust core. The upstream `full` flavor adds optional on device TorchScript models (`spike/build_libtorch_android.sh` and `.ptl` assets under `app/src/main/assets/`, both gitignored).
 
-For Rust that is easy: per-target `CARGO_TARGET_*`/`CC_*` variables point cargo and the `cc`
-crate at the host clang with `--target` and `--sysroot`. Two details bite anyway:
-
-- `libunwind.a` lives in the NDK's clang **resource** directory, not the sysroot, so the
-  per-arch path has to be passed as an explicit `-L`.
-- `ld.lld` must be installed; a distro clang will not link Android targets without it.
-
-For CMake — which is how PyTorch and AGP build native code — it is harder, because CMake's
-Android support **ignores `-DCMAKE_C_COMPILER`** and derives the toolchain itself. Two
-things then go wrong, and `android_cmake_ndk` exists to fix both by materialising a *shim
-NDK*: everything symlinked to the real one, except the toolchain `bin/`, where
-`clang`/`clang++` become wrapper scripts around the host compiler and the LLVM binutils
-become the host's.
-
-1. `Android-Determine.cmake` maps any non-`x86_64` Linux host to the tag `linux-x86`, finds
-   no `toolchains/llvm/prebuilt/linux-x86/sysroot`, concludes the NDK predates the unified
-   sysroot, and fails looking for the long-removed `platforms/android-NN/arch-ARCH` layout.
-   The shim provides that tag name.
-2. CMake passes `--target` but not `--sysroot`, because the NDK's clang infers both from
-   where its binary sits. The wrapper supplies them.
-
-The wrapper also restores two NDK driver defaults (`-rtlib=compiler-rt`,
-`--unwindlib=libunwind`): a distro clang targeting Android still reaches for `libgcc`, which
-no NDK has shipped in years.
-
-**The resource directory is a merge, and it has to be.** The host clang's own headers must
-match the host compiler — Google's clang is a fork whose `arm_neon.h` calls builtins such as
-`__builtin_neon_vext_f16` that upstream clang of the same major version does not have, and
-XNNPACK's fp16 microkernels will not compile against it. But a distro clang ships no
-compiler-rt builtins or libunwind for Android targets, so linking needs the NDK's libraries.
-`android_merged_resource_dir` therefore symlinks the host's `include` alongside the NDK's
-`lib/linux`. For the same reason `HOST_CC` prefers a `clang-<N>` matching the NDK's clang
-major version (19 for NDK 28); install it with `apt install clang-19 lld-19`.
-
-One unrelated trap, in case it bites again: the workspace's `[profile.release] strip = true`
-erases the `UNIFFI_META_*` symbols the bindings generator reads, and it then writes **no
-files and still exits 0**. `build-jni-libs.sh` builds the host library with
-`CARGO_PROFILE_RELEASE_STRIP=none` for that reason. The shipped `.so` keeps every runtime
-symbol when stripped, so the packaged libraries stay small.
+For Linux `aarch64` build hosts running `android-env.sh`, the helper wraps the host `clang` and `lld` binaries around the NDK sysroot and merged compiler resource directory so Rust and CMake builds avoid slow `qemu` emulation of `linux-x86_64` NDK binaries.

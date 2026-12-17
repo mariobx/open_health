@@ -1,6 +1,7 @@
 package md.thomas.openoura.homelab
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.database.sqlite.SQLiteDatabase
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -8,6 +9,7 @@ import md.thomas.openoura.ble.SyncEngine
 import md.thomas.openoura.data.Profile
 import md.thomas.openoura.data.SummaryJson
 import md.thomas.openoura.diag.Diagnostics
+import md.thomas.openoura.store.Crypto
 import md.thomas.openoura.store.DB
 import md.thomas.openoura.store.Prefs
 import md.thomas.openoura.store.ProfileStore
@@ -25,6 +27,7 @@ import java.net.URL
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.Base64
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -61,8 +64,9 @@ private data class HubImportWire(
  *
  * Uses only the Android JDK (`HttpURLConnection`, `SQLiteDatabase`) and `kotlinx.serialization`
  * so zero extra Gradle dependencies are required. All mutating and secret-bearing endpoints
- * send the `X-Oura-Dash: 1` CSRF guard header. Raw 32-hex ring auth keys are never logged
- * or returned in status strings — only their 4-byte SHA-256 fingerprint via [secretFingerprint].
+ * send the `X-Oura-Dash: 1` CSRF guard header and attach Keystore-encrypted HTTP Basic Auth
+ * credentials when configured. Raw 32-hex ring auth keys and hub credentials are never logged
+ * or returned in status strings — only a 4-byte SHA-256 fingerprint via [secretFingerprint].
  */
 object ManziSync {
     const val DEFAULT_HUB_URL = "https://oura.pakbania.nyc"
@@ -71,10 +75,15 @@ object ManziSync {
     const val PREF_AUTO_PUSH = "homelab.manzi.auto-push"
     const val PREF_LAST_STATUS = "homelab.manzi.last-status"
     const val PREF_LAST_SYNC_AT = "homelab.manzi.last-sync-at"
+    const val PREF_HUB_USER_ENC = "homelab.hub.user.enc"
+    const val PREF_HUB_PASS_ENC = "homelab.hub.pass.enc"
 
     private const val TAG = "homelab"
+    private const val SECURE_PREFS = "ring-secure"
     private const val DASH_HEADER_NAME = "X-Oura-Dash"
     private const val DASH_HEADER_VALUE = "1"
+    private const val AUTH_REJECTED_ERROR =
+        "hub rejected login (401) — check hub username/password"
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 30_000
     private const val SQLITE_HEADER_MIN_BYTES = 100
@@ -123,7 +132,78 @@ object ManziSync {
         editor.apply()
     }
 
+    // ── Keystore-encrypted Hub Basic Auth ─────────────────────────────────────
+
+    private fun securePrefs(context: Context): SharedPreferences =
+        context.getSharedPreferences(SECURE_PREFS, Context.MODE_PRIVATE)
+
+    private fun loadEncrypted(context: Context, key: String): String {
+        val sealed = securePrefs(context).getString(key, null) ?: return ""
+        return try {
+            String(Crypto.decrypt(sealed), Charsets.UTF_8)
+        } catch (_: Exception) {
+            // Keystore key gone (app data reset or restore onto new hardware).
+            // Treat as unconfigured rather than crashing.
+            ""
+        }
+    }
+
+    fun hubUsername(context: Context): String = loadEncrypted(context, PREF_HUB_USER_ENC)
+
+    fun hubPassword(context: Context): String = loadEncrypted(context, PREF_HUB_PASS_ENC)
+
+    /**
+     * Save hub Basic Auth credentials encrypted via Android Keystore [Crypto].
+     * Trims surrounding whitespace on [username] while preserving [password] verbatim.
+     * Clears stored credentials if both are blank.
+     */
+    fun saveHubCredentials(context: Context, username: String, password: String) {
+        val trimmedUser = username.trim()
+        if (trimmedUser.isEmpty() && password.isBlank()) {
+            clearHubCredentials(context)
+            return
+        }
+        val editor = securePrefs(context).edit()
+        if (trimmedUser.isEmpty()) {
+            editor.remove(PREF_HUB_USER_ENC)
+        } else {
+            editor.putString(PREF_HUB_USER_ENC, Crypto.encrypt(trimmedUser.toByteArray(Charsets.UTF_8)))
+        }
+        if (password.isEmpty()) {
+            editor.remove(PREF_HUB_PASS_ENC)
+        } else {
+            editor.putString(PREF_HUB_PASS_ENC, Crypto.encrypt(password.toByteArray(Charsets.UTF_8)))
+        }
+        editor.apply()
+    }
+
+    fun clearHubCredentials(context: Context) {
+        securePrefs(context).edit()
+            .remove(PREF_HUB_USER_ENC)
+            .remove(PREF_HUB_PASS_ENC)
+            .apply()
+    }
+
+    fun hasHubCredentials(context: Context): Boolean = authHeader(context) != null
+
+    /** Never log the returned Authorization header value. */
+    fun authHeader(context: Context): String? =
+        buildBasicAuthHeader(hubUsername(context), hubPassword(context))
+
     // ── Pure JVM-testable helpers ─────────────────────────────────────────────
+
+    /**
+     * Build an RFC 7617 HTTP Basic Authorization header (`"Basic <base64>"`), trimming
+     * surrounding whitespace on [username] without trimming [password]. Returns `null`
+     * if [username] is blank or [password] is empty. Never log the returned value.
+     */
+    fun buildBasicAuthHeader(username: String, password: String): String? {
+        val trimmedUser = username.trim()
+        if (trimmedUser.isEmpty() || password.isEmpty()) return null
+        val encoded = Base64.getEncoder()
+            .encodeToString("$trimmedUser:$password".toByteArray(Charsets.UTF_8))
+        return "Basic $encoded"
+    }
 
     /**
      * Trim whitespace and trailing `/`, requiring `https://` OR cleartext `http://` strictly
@@ -206,8 +286,11 @@ object ManziSync {
             ?: return failAndRecord(context, "invalid Manzi hub URL")
         var conn: HttpURLConnection? = null
         return try {
-            conn = openConnection("$baseUrl/api/ring-key", "GET")
+            conn = openConnection(context, "$baseUrl/api/ring-key", "GET")
             val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_UNAUTHORIZED) {
+                return failAndRecord(context, AUTH_REJECTED_ERROR)
+            }
             if (code !in 200..299) {
                 return failAndRecord(context, "key import failed (HTTP $code)")
             }
@@ -248,8 +331,11 @@ object ManziSync {
         var conn: HttpURLConnection? = null
         try {
             if (tmp.exists()) tmp.delete()
-            conn = openConnection("$baseUrl/api/db/export", "GET")
+            conn = openConnection(context, "$baseUrl/api/db/export", "GET")
             val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_UNAUTHORIZED) {
+                return failAndRecord(context, AUTH_REJECTED_ERROR)
+            }
             if (code !in 200..299) {
                 val errBody = runCatching { readBodyUtf8(conn, 1024) }.getOrDefault("")
                 val detail = parseHubImportResponse(errBody).error
@@ -351,7 +437,7 @@ object ManziSync {
             }
 
             val snapshotBytes = snapshot.length()
-            conn = openConnection("$baseUrl/api/db/import", "POST").apply {
+            conn = openConnection(context, "$baseUrl/api/db/import", "POST").apply {
                 doOutput = true
                 setRequestProperty("Content-Type", "application/octet-stream")
                 setFixedLengthStreamingMode(snapshotBytes)
@@ -370,6 +456,9 @@ object ManziSync {
             }
 
             val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_UNAUTHORIZED) {
+                return failAndRecord(context, AUTH_REJECTED_ERROR)
+            }
             val body = runCatching { readBodyUtf8(conn) }.getOrDefault("")
             val parsed = parseHubImportResponse(body)
             if (code !in 200..299 || !parsed.ok) {
@@ -395,7 +484,7 @@ object ManziSync {
 
     // ── Internal helpers ──────────────────────────────────────────────────────
 
-    private fun openConnection(url: String, method: String): HttpURLConnection =
+    private fun openConnection(context: Context, url: String, method: String): HttpURLConnection =
         (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             instanceFollowRedirects = false
@@ -403,6 +492,7 @@ object ManziSync {
             readTimeout = READ_TIMEOUT_MS
             useCaches = false
             setRequestProperty(DASH_HEADER_NAME, DASH_HEADER_VALUE)
+            authHeader(context)?.let { setRequestProperty("Authorization", it) }
         }
 
     private fun readBodyUtf8(conn: HttpURLConnection, maxBytes: Int = MAX_JSON_RESPONSE_BYTES): String {
@@ -507,7 +597,7 @@ object ManziSync {
     private fun pullProfileBestEffort(context: Context, baseUrl: String) {
         var conn: HttpURLConnection? = null
         try {
-            conn = openConnection("$baseUrl/api/profile", "GET")
+            conn = openConnection(context, "$baseUrl/api/profile", "GET")
             if (conn.responseCode !in 200..299) return
             val body = readBodyUtf8(conn)
             if (body.isBlank()) return
@@ -569,6 +659,8 @@ object ManziSync {
 }
 
 // Top-level convenience delegates for direct imports and JVM unit tests.
+fun buildBasicAuthHeader(username: String, password: String): String? =
+    ManziSync.buildBasicAuthHeader(username, password)
 fun normalizeAndValidateHubUrl(raw: String): String? = ManziSync.normalizeAndValidateHubUrl(raw)
 fun isValidSqliteHeader(bytes: ByteArray): Boolean = ManziSync.isValidSqliteHeader(bytes)
 fun parseRingKeyResponse(json: String): String? = ManziSync.parseRingKeyResponse(json)

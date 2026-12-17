@@ -121,7 +121,7 @@ fun TrendsScreen(
                     color = colors.ink,
                 )
                 Text(
-                    text = selectedMetric.caption,
+                    text = compactMetricCaption(selectedMetric),
                     fontFamily = Obs.prose,
                     fontSize = 13.sp,
                     color = colors.ink2,
@@ -136,7 +136,7 @@ fun TrendsScreen(
                     onSelect = { selectedRange = TrendTimeRange.entries[it] },
                 )
                 Text(
-                    text = "Resolved window: ${bundle.window.startDate} → ${bundle.window.endDate} (${bundle.window.inclusiveDays} calendar days)",
+                    text = "${bundle.window.startDate} → ${bundle.window.endDate} (${bundle.window.inclusiveDays}d)",
                     fontFamily = Obs.mono,
                     fontSize = 10.sp,
                     color = colors.muted,
@@ -156,17 +156,11 @@ fun TrendsScreen(
                     modifier = Modifier.fillMaxWidth().obsCard(padding = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    ObsTag("daily sleep reduction policy")
+                    ObsTag("sleep reducer")
                     Segmented(
                         options = SleepDailyReducer.entries.map { it.label },
                         selectedIndex = SleepDailyReducer.entries.indexOf(sleepReducer),
                         onSelect = { sleepReducer = SleepDailyReducer.entries[it] },
-                    )
-                    Text(
-                        text = sleepReducer.description,
-                        fontFamily = Obs.prose,
-                        fontSize = 12.sp,
-                        color = colors.muted,
                     )
                 }
 
@@ -203,7 +197,7 @@ fun TrendsScreen(
                     value = selectedMetric.formatValue(latestObservedPoint?.value),
                 )
                 ObsStat(
-                    label = "observed-day mean",
+                    label = "mean",
                     value = selectedMetric.formatValue(bundle.coverage.observedDayMean),
                 )
                 ObsStat(
@@ -236,19 +230,17 @@ fun TrendsScreen(
                     value = "${bundle.coverage.observedDays}/${bundle.coverage.eligibleDays} days (${(bundle.coverage.coverageRatio * 100.0).roundToInt()}%)",
                 )
                 Text(
-                    text = bundle.activePolicyNote,
-                    fontFamily = Obs.prose,
-                    fontSize = 12.sp,
+                    text = "Prior 14d baseline (min 5 days); gaps omitted.",
+                    fontFamily = Obs.mono,
+                    fontSize = 10.sp,
                     color = colors.muted,
                 )
             }
 
             // ── 8. Active Discovery Markers ──────────────────────────────────────────────────
-            Rule("independent discoveries")
+            Rule("discoveries")
             if (bundle.discoveries.isEmpty()) {
-                EmptyNote(
-                    "No days exceeded |robust z| ≥ 1.5 against the prior 14-day personal median in this window."
-                )
+                EmptyNote("No notable shifts (|z| ≥ 1.5) in this window.")
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     for (marker in bundle.discoveries.asReversed()) {
@@ -300,9 +292,9 @@ fun TrendsScreen(
             }
 
             // ── 9. Recovery Contributor Groups (Presentation Grouping Only) ──────────────────
-            Rule("recovery contributor groups")
+            Rule("contributor groups")
             Text(
-                text = "Presentation grouping only — not weighted score arithmetic.",
+                text = "Grouping only — not weighted scores.",
                 fontFamily = Obs.prose,
                 fontSize = 12.sp,
                 color = colors.muted,
@@ -314,15 +306,7 @@ fun TrendsScreen(
                         modifier = Modifier.fillMaxWidth().obsCard(padding = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            ObsTag(group.title)
-                            Text(
-                                text = group.subtitle,
-                                fontFamily = Obs.prose,
-                                fontSize = 12.sp,
-                                color = colors.muted,
-                            )
-                        }
+                        ObsTag(group.title)
                         for (m in metricsInGroup) {
                             val mb = bundlesByMetric.getValue(m)
                             val isSelected = m == selectedMetric
@@ -395,4 +379,16 @@ fun LayeredVitalTrendView(
         initialMetric = SummaryTrendAdapter.fromVitalKind(kind),
         onBack = onBack,
     )
+}
+
+private fun compactMetricCaption(metric: TrendMetric): String = when (metric) {
+    TrendMetric.HRV -> "Nightly average RMSSD."
+    TrendMetric.RESTING_HR -> "Nightly resting heart rate."
+    TrendMetric.SLEEP_DURATION -> "Daily sleep by wake date."
+    TrendMetric.POST_ONSET_AWAKE -> "Wake after sleep onset."
+    TrendMetric.SKIN_TEMP -> "Nightly skin temperature."
+    TrendMetric.BLOOD_OXYGEN -> "Nightly average SpO₂."
+    TrendMetric.STEPS -> "Daily step count."
+    TrendMetric.DISTANCE -> "Daily distance."
+    TrendMetric.ACTIVE_CALORIES -> "Daily active calories."
 }

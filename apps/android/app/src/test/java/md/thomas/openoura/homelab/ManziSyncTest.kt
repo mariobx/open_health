@@ -8,10 +8,48 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Pure JVM unit tests for [ManziSync] URL validation, SQLite header validation,
- * and hub JSON payload parsing.
+ * Pure JVM unit tests for [ManziSync] Basic Auth header encoding, URL validation,
+ * SQLite header validation, and hub JSON payload parsing.
  */
 class ManziSyncTest {
+
+    @Test
+    fun `buildBasicAuthHeader matches RFC 7617 test vector`() {
+        assertEquals(
+            "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==",
+            buildBasicAuthHeader("Aladdin", "open sesame"),
+        )
+        assertEquals(
+            "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==",
+            ManziSync.buildBasicAuthHeader("Aladdin", "open sesame"),
+        )
+    }
+
+    @Test
+    fun `buildBasicAuthHeader trims username whitespace without trimming password spaces`() {
+        assertEquals(
+            "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==",
+            buildBasicAuthHeader("  Aladdin \t ", "open sesame"),
+        )
+        assertEquals(
+            "Basic QWxhZGRpbjogb3BlbiBzZXNhbWUg",
+            buildBasicAuthHeader("  Aladdin  ", " open sesame "),
+        )
+        assertEquals(
+            "Basic QWxhZGRpbjog",
+            buildBasicAuthHeader("Aladdin", " "),
+        )
+    }
+
+    @Test
+    fun `buildBasicAuthHeader returns null on blank username or empty password`() {
+        assertNull(buildBasicAuthHeader("", "open sesame"))
+        assertNull(buildBasicAuthHeader("   ", "open sesame"))
+        assertNull(buildBasicAuthHeader("\t\n", "open sesame"))
+        assertNull(buildBasicAuthHeader("Aladdin", ""))
+        assertNull(buildBasicAuthHeader("", ""))
+        assertNull(buildBasicAuthHeader("   ", ""))
+    }
 
     @Test
     fun `normalizeAndValidateHubUrl accepts https and local or tailscale http`() {

@@ -10,11 +10,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import md.thomas.openoura.aggregations.RawRingTelemetry
+import md.thomas.openoura.aggregations.loadRawSamplesFromDb
 import md.thomas.openoura.core.Core
 import md.thomas.openoura.data.Summary
 import md.thomas.openoura.diag.Diagnostics.log
 import md.thomas.openoura.health.HealthExport
 import md.thomas.openoura.models.ModelPipeline
+import md.thomas.openoura.store.DB
 import md.thomas.openoura.store.SummaryCache
 
 /**
@@ -34,6 +37,15 @@ class SummaryViewModel(app: Application) : AndroidViewModel(app) {
 
     /** e.g. "staging sleep · night 3/12" — the ModelProgress pill on iOS. */
     var modelProgress by mutableStateOf<String?>(null)
+        private set
+
+    var hourlyHrRaw by mutableStateOf<String?>(null)
+        private set
+    var quickRaw by mutableStateOf<String?>(null)
+        private set
+    var livePulse by mutableStateOf(Core.LivePulse())
+        private set
+    var rawTelemetry by mutableStateOf(RawRingTelemetry())
         private set
 
     private var generation = 0
@@ -64,6 +76,22 @@ class SummaryViewModel(app: Application) : AndroidViewModel(app) {
                     SummaryCache.save(app, base)
                     HealthExport.push(app, base)
                 }
+
+                val (h, q, pulse) = withContext(Dispatchers.IO) {
+                    val hourly = Core.hourlyHr(app, 14u)
+                    val quick = Core.quick(app)
+                    Triple(hourly, quick, Core.parseLivePulse(quick, hourly))
+                }
+                if (mine != generation) return@launch
+                hourlyHrRaw = h
+                quickRaw = q
+                livePulse = pulse
+
+                val raw = withContext(Dispatchers.IO) {
+                    runCatching { loadRawSamplesFromDb(DB.readPath(app)) }.getOrDefault(RawRingTelemetry())
+                }
+                if (mine != generation) return@launch
+                rawTelemetry = raw
 
                 // The slow part: the on-device torch models. Absent in the `lite`
                 // flavor, where ModelPipeline is a no-op and this returns immediately.

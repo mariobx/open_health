@@ -88,7 +88,7 @@ fun TodayCard(
             } else if (night?.efficiency != null) {
                 ObsStat("efficiency", "${night.efficiency!!.roundToInt()}%")
             } else if (night == null) {
-                EmptyNote("No sleep recorded for this morning.")
+                EmptyNote("No sleep recorded.")
             }
         }
 
@@ -157,7 +157,7 @@ fun SleepDebtCard(debt: SleepDebtSummary, onOpen: () -> Unit, modifier: Modifier
         }
         Text(
             if (debt.valid) debtStateCopy(debt.state)
-            else "Not enough staged nights yet — at least five of the last 14 days are needed.",
+            else "Needs 5+ nights in the last ${debt.windowDays} days.",
             fontFamily = Obs.prose,
             fontSize = 13.sp,
             color = colors.ink2,
@@ -214,39 +214,41 @@ fun CardioCard(cardio: Cardio?, fitness: Fitness?, modifier: Modifier = Modifier
     val colors = Obs.colors
     Column(modifier.fillMaxWidth().obsCard(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Rule("cardiovascular")
-        if (cardio?.vascularAge == null) {
-            EmptyNote("Cardiovascular age needs the on-device model build.")
+        if (cardio?.vascularAge == null && fitness?.vo2max == null) {
+            EmptyNote("No cardio data yet.")
         } else {
-            val delta = cardio.chronologicalAge?.let { cardio.vascularAge!! - it }
-            ObsStat("vascular age", "%.1f".format(cardio.vascularAge), accent = colors.ink)
-            if (delta != null) {
-                val years = "%.1f".format(abs(delta))
-                ObsStat(
-                    "vs your age",
-                    if (delta <= 0) "$years yr younger" else "$years yr older",
-                    accent = if (delta <= 0) colors.good else colors.bad,
-                )
+            if (cardio?.vascularAge != null) {
+                val delta = cardio.chronologicalAge?.let { cardio.vascularAge!! - it }
+                ObsStat("vascular age", "%.1f".format(cardio.vascularAge), accent = colors.ink)
+                if (delta != null) {
+                    val years = "%.1f".format(abs(delta))
+                    ObsStat(
+                        "vs your age",
+                        if (delta <= 0) "$years yr younger" else "$years yr older",
+                        accent = if (delta <= 0) colors.good else colors.bad,
+                    )
+                }
+                cardio.pwvMs?.let { ObsStat("pulse-wave velocity", "%.1f m/s".format(it)) }
+                cardio.segments?.let { ObsStat("segments analysed", "$it") }
             }
-            cardio.pwvMs?.let { ObsStat("pulse-wave velocity", "%.1f m/s".format(it)) }
-            cardio.segments?.let { ObsStat("segments analysed", "$it") }
+            fitness?.vo2max?.let { ObsStat("vo₂max", "%.1f".format(it)) }
         }
-        fitness?.vo2max?.let { ObsStat("vo₂max", "%.1f".format(it)) }
     }
 }
 
 internal fun debtStateCopy(state: String): String = when (state) {
-    "high" -> "Your sleep debt is high right now. Prioritize several consistent nights with enough sleep."
-    "moderate" -> "You've built up a moderate amount of sleep debt. A few longer nights can help you recover."
-    "low" -> "You're mostly meeting your sleep need, with a small amount left to recover."
-    else -> "You've met your sleep need consistently over the past two weeks."
+    "high" -> "High sleep debt. Aim for a few longer nights."
+    "moderate" -> "Moderate sleep debt. Extra rest will help."
+    "low" -> "Close to meeting your sleep need."
+    else -> "Meeting your sleep need over the past two weeks."
 }
 
 internal fun illnessCopy(illness: IllnessResult): String = when (illness.status) {
-    "MAJOR_SIGNS" -> "Several biomarkers are outside your normal range."
-    "MINOR_SIGNS" -> "A biomarker or two is drifting from your normal range."
-    "NO_SIGNS" -> "Nothing unusual in last night's biomarkers."
-    "MISSING_LAST_NIGHT_SLEEP" -> "No sleep recorded last night, so there is nothing to compare."
-    else -> "Not enough recent nights to establish your normal range yet."
+    "MAJOR_SIGNS" -> "Multiple biomarkers outside your normal range."
+    "MINOR_SIGNS" -> "One or two biomarkers drifting from baseline."
+    "NO_SIGNS" -> "Biomarkers within your normal range."
+    "MISSING_LAST_NIGHT_SLEEP" -> "No sleep recorded last night."
+    else -> "Needs more recent nights for a baseline."
 }
 
 internal fun biomarkerName(type: String): String = when (type) {
