@@ -25,6 +25,7 @@ import md.thomas.openoura.data.Fitness
 import md.thomas.openoura.data.IllnessResult
 import md.thomas.openoura.data.SleepDebtSummary
 import md.thomas.openoura.data.Summary
+import md.thomas.openoura.data.Units
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -110,7 +111,7 @@ fun TodayCard(
                 Text("steps", fontFamily = Obs.mono, fontSize = 11.sp, color = colors.ink2)
                 Spacer(Modifier.weight(1f))
                 Text(
-                    "${fmt(daily?.activeKcal)} kcal",
+                    Units.fmtCal(daily?.activeKcal),
                     fontFamily = Obs.mono,
                     fontSize = 12.sp,
                     color = colors.ink2,
@@ -182,6 +183,11 @@ fun IllnessCard(illness: IllnessResult, modifier: Modifier = Modifier) {
         Text(illnessCopy(illness), fontFamily = Obs.prose, fontSize = 14.sp, color = colors.ink)
         if (!illness.available) return@Column
         for (b in illness.biomarkers) {
+            val isTempDev = b.type == "TemperatureDeviation"
+            val valueText = if (isTempDev) Units.fmtDeltaTempF(b.value) else "%.1f".format(b.value)
+            val trackValue = if (isTempDev) Units.deltaCToF(b.value) else b.value
+            val trackLower = if (isTempDev) Units.deltaCToF(b.lower) else b.lower
+            val trackUpper = if (isTempDev) Units.deltaCToF(b.upper) else b.upper
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
@@ -191,13 +197,13 @@ fun IllnessCard(illness: IllnessResult, modifier: Modifier = Modifier) {
                         color = colors.ink2,
                     )
                     Text(
-                        "%.1f".format(b.value) + (b.reason?.let { " · ${it.lowercase()}" } ?: ""),
+                        valueText + (b.reason?.let { " · ${it.lowercase()}" } ?: ""),
                         fontFamily = Obs.mono,
                         fontSize = 11.sp,
                         color = if (b.indicatesSymptoms) colors.bad else colors.ink2,
                     )
                 }
-                RangeTrack(b.value, b.lower, b.upper, b.indicatesSymptoms)
+                RangeTrack(trackValue, trackLower, trackUpper, b.indicatesSymptoms)
             }
         }
     }

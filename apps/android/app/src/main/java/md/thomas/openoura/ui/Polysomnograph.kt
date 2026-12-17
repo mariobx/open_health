@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import md.thomas.openoura.data.NightRow
 import md.thomas.openoura.data.Sleep
+import md.thomas.openoura.data.Units
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -277,7 +278,7 @@ private fun buildLanes(night: NightRow, chart: Color): List<Lane> {
     sig("Heart rate", "bpm", s?.hr)
     sig("HRV", "ms", s?.hrv)
     sig("Blood O₂", "%", s?.spo2)
-    sig("Skin temp", "°C", s?.temp, dp = 1, span = s?.tempSpan)
+    sig("Skin temp", "°F", s?.temp?.map(Units::cToF), dp = 1, span = s?.tempSpan)
     sig("Motion", "s", s?.motion)
     return out
 }

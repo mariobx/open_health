@@ -35,6 +35,7 @@ import md.thomas.openoura.data.DatedVital
 import md.thomas.openoura.data.Profile
 import md.thomas.openoura.data.SleepDebtSummary
 import md.thomas.openoura.data.Summary
+import md.thomas.openoura.data.Units
 import md.thomas.openoura.data.VitalKind
 import java.time.LocalDate
 import kotlin.math.roundToInt
@@ -107,7 +108,7 @@ fun AllDaysScreen(s: Summary, onOpenDay: (String) -> Unit, onBack: () -> Unit) {
                             color = colors.muted,
                         )
                         Text(
-                            "${fmt(daily?.activeKcal)} kcal",
+                            Units.fmtCal(daily?.activeKcal),
                             fontFamily = Obs.mono,
                             fontSize = 11.sp,
                             color = colors.muted,
@@ -269,19 +270,30 @@ fun ProfileScreen(
     val colors = Obs.colors
     var sex by remember { mutableStateOf(initial?.sex ?: "M") }
     var age by remember { mutableStateOf((initial?.age ?: 30.0).roundToInt().toString()) }
-    var heightCm by remember {
-        mutableStateOf(((initial?.heightM ?: 1.78) * 100).roundToInt().toString())
+    val initialHeight = remember { Units.mToFeetInches(initial?.heightM ?: 1.78) }
+    var heightFt by remember { mutableStateOf(initialHeight.first.toString()) }
+    var heightIn by remember { mutableStateOf(initialHeight.second.toString()) }
+    var weightLbs by remember {
+        mutableStateOf(Units.kgToLbs(initial?.weightKg ?: 75.0).roundToInt().toString())
     }
-    var weightKg by remember { mutableStateOf((initial?.weightKg ?: 75.0).roundToInt().toString()) }
     var ringSize by remember { mutableStateOf((initial?.ringSize ?: 10.0).roundToInt().toString()) }
 
     fun commit() {
+        val ft = heightFt.toIntOrNull()
+        val inches = (heightIn.toIntOrNull() ?: 0).coerceIn(0, 11)
+        val heightM = if (ft != null) {
+            Units.ftInToMeters(ft, inches)
+        } else {
+            initial?.heightM ?: 1.78
+        }
+        val weightKg = weightLbs.toDoubleOrNull()?.let(Units::lbsToKg)
+            ?: (initial?.weightKg ?: 75.0)
         onSave(
             Profile(
                 sex = sex,
                 age = age.toDoubleOrNull() ?: 30.0,
-                heightM = (heightCm.toDoubleOrNull() ?: 178.0) / 100,
-                weightKg = weightKg.toDoubleOrNull() ?: 75.0,
+                heightM = heightM,
+                weightKg = weightKg,
                 ringSize = ringSize.toDoubleOrNull() ?: 10.0,
             )
         )
@@ -311,8 +323,13 @@ fun ProfileScreen(
                 )
             }
             NumberField("age", age, "years") { age = it; commit() }
-            NumberField("height", heightCm, "cm") { heightCm = it; commit() }
-            NumberField("weight", weightKg, "kg") { weightKg = it; commit() }
+            HeightFeetInchesField(
+                feet = heightFt,
+                inches = heightIn,
+                onFeetChange = { heightFt = it; commit() },
+                onInchesChange = { heightIn = it; commit() },
+            )
+            NumberField("weight", weightLbs, "lbs") { weightLbs = it; commit() }
             NumberField("ring size", ringSize, "us") { ringSize = it; commit() }
 
             Rule("health connect")
@@ -345,6 +362,51 @@ fun ProfileScreen(
                 Text(it, fontFamily = Obs.mono, fontSize = 11.sp, color = colors.ink2)
             }
         }
+    }
+}
+
+@Composable
+private fun HeightFeetInchesField(
+    feet: String,
+    inches: String,
+    onFeetChange: (String) -> Unit,
+    onInchesChange: (String) -> Unit,
+) {
+    val colors = Obs.colors
+    val fieldStyle = TextStyle(
+        fontFamily = Obs.mono,
+        fontSize = 15.sp,
+        color = colors.ink,
+    )
+    val boxMod = Modifier
+        .width(46.dp)
+        .background(colors.rule.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
+        .padding(horizontal = 8.dp, vertical = 6.dp)
+
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("height", fontFamily = Obs.mono, fontSize = 13.sp, color = colors.ink2)
+        Spacer(Modifier.weight(1f))
+        BasicTextField(
+            value = feet,
+            onValueChange = { new -> onFeetChange(new.filter { it.isDigit() }) },
+            singleLine = true,
+            textStyle = fieldStyle,
+            cursorBrush = SolidColor(colors.ink),
+            modifier = boxMod,
+        )
+        Spacer(Modifier.width(6.dp))
+        Text("ft", fontFamily = Obs.mono, fontSize = 11.sp, color = colors.muted)
+        Spacer(Modifier.width(12.dp))
+        BasicTextField(
+            value = inches,
+            onValueChange = { new -> onInchesChange(new.filter { it.isDigit() }) },
+            singleLine = true,
+            textStyle = fieldStyle,
+            cursorBrush = SolidColor(colors.ink),
+            modifier = boxMod,
+        )
+        Spacer(Modifier.width(6.dp))
+        Text("in", fontFamily = Obs.mono, fontSize = 11.sp, color = colors.muted)
     }
 }
 

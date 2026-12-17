@@ -25,6 +25,9 @@ import md.thomas.openoura.ble.SyncScheduler
 import md.thomas.openoura.data.VitalKind
 import md.thomas.openoura.health.HealthExport
 import md.thomas.openoura.store.ProfileStore
+import md.thomas.openoura.trends.LayeredVitalTrendView
+import md.thomas.openoura.trends.TrendMetric
+import md.thomas.openoura.trends.TrendsScreen
 
 /**
  * Destinations. iOS presents these as sheets over a single root; here they are
@@ -38,6 +41,7 @@ sealed interface Route {
     data object Sync : Route
     data object Profile : Route
     data object SleepDebt : Route
+    data class Trends(val initialMetric: TrendMetric = TrendMetric.HRV) : Route
     data class Vital(val kind: VitalKind) : Route
 }
 
@@ -95,6 +99,7 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
             onOpenDay = { day, sleep -> route = Route.DayReport(day, sleep) },
             onOpenAllDays = { route = Route.AllDays },
             onOpenSleepDebt = { route = Route.SleepDebt },
+            onOpenTrends = { route = Route.Trends() },
             onOpenVital = { route = Route.Vital(it) },
             modifier = base,
         )
@@ -119,7 +124,13 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
             else SleepDebtScreen(debt) { route = Route.Home }
         }
 
-        is Route.Vital -> if (s == null) route = Route.Home else VitalTrendScreen(
+        is Route.Trends -> if (s == null) route = Route.Home else TrendsScreen(
+            s = s,
+            initialMetric = r.initialMetric,
+            onBack = { route = Route.Home },
+        )
+
+        is Route.Vital -> if (s == null) route = Route.Home else LayeredVitalTrendView(
             s = s,
             kind = r.kind,
             onBack = { route = Route.Home },

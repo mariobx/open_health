@@ -1,0 +1,575 @@
+package md.thomas.openoura.homelab
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import md.thomas.openoura.ble.SyncEngine
+import md.thomas.openoura.data.Profile
+import md.thomas.openoura.data.SummaryJson
+import md.thomas.openoura.diag.Diagnostics
+import md.thomas.openoura.store.DB
+import md.thomas.openoura.store.Prefs
+import md.thomas.openoura.store.ProfileStore
+import md.thomas.openoura.store.RingKeyStore
+import md.thomas.openoura.store.SummaryCache
+import md.thomas.openoura.store.isValidRingKey
+import md.thomas.openoura.store.secretFingerprint
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Outcome of a Manzi homelab database push or pull.
+ */
+@Serializable
+data class HubTransferSummary(
+    val ok: Boolean = false,
+    val bytes: Long = 0L,
+    val events: Long? = null,
+    val error: String? = null,
+)
+
+@Serializable
+private data class RingKeyWire(
+    val ok: Boolean? = null,
+    val key: String? = null,
+    val error: String? = null,
+    val message: String? = null,
+)
+
+@Serializable
+private data class HubImportWire(
+    val ok: Boolean = false,
+    val bytes: Long = 0L,
+    val events: Long? = null,
+    val error: String? = null,
+    val message: String? = null,
+)
+
+/**
+ * Tailscale homelab sync client for the Manzi OpenHealth hub (`https://oura.pakbania.nyc`).
+ *
+ * Uses only the Android JDK (`HttpURLConnection`, `SQLiteDatabase`) and `kotlinx.serialization`
+ * so zero extra Gradle dependencies are required. All mutating and secret-bearing endpoints
+ * send the `X-Oura-Dash: 1` CSRF guard header. Raw 32-hex ring auth keys are never logged
+ * or returned in status strings — only their 4-byte SHA-256 fingerprint via [secretFingerprint].
+ */
+object ManziSync {
+    const val DEFAULT_HUB_URL = "https://oura.pakbania.nyc"
+
+    const val PREF_HUB_URL = "homelab.manzi.url"
+    const val PREF_AUTO_PUSH = "homelab.manzi.auto-push"
+    const val PREF_LAST_STATUS = "homelab.manzi.last-status"
+    const val PREF_LAST_SYNC_AT = "homelab.manzi.last-sync-at"
+
+    private const val TAG = "homelab"
+    private const val DASH_HEADER_NAME = "X-Oura-Dash"
+    private const val DASH_HEADER_VALUE = "1"
+    private const val CONNECT_TIMEOUT_MS = 10_000
+    private const val READ_TIMEOUT_MS = 30_000
+    private const val SQLITE_HEADER_MIN_BYTES = 100
+    private const val IO_BUFFER_BYTES = 8 * 1024
+    private const val MAX_JSON_RESPONSE_BYTES = 256 * 1024
+
+    private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
+    private val dbTransferInFlight = AtomicBoolean(false)
+
+    // ── Preferences ───────────────────────────────────────────────────────────
+
+    fun serverUrl(context: Context): String {
+        val stored = Prefs.of(context).getString(PREF_HUB_URL, null)
+        return stored?.let(::normalizeAndValidateHubUrl) ?: DEFAULT_HUB_URL
+    }
+
+    /**
+     * Validate, normalize, and persist the hub base URL. Returns the normalized URL on
+     * success, or null without modifying stored preferences if [raw] is invalid.
+     */
+    fun setServerUrl(context: Context, raw: String): String? {
+        val normalized = normalizeAndValidateHubUrl(raw) ?: return null
+        Prefs.of(context).edit().putString(PREF_HUB_URL, normalized).apply()
+        return normalized
+    }
+
+    /** Enabled by default so completed BLE syncs automatically mirror to Manzi over Tailscale. */
+    fun autoPushEnabled(context: Context): Boolean =
+        Prefs.of(context).getBoolean(PREF_AUTO_PUSH, true)
+
+    fun setAutoPushEnabled(context: Context, enabled: Boolean) {
+        Prefs.of(context).edit().putBoolean(PREF_AUTO_PUSH, enabled).apply()
+    }
+
+    fun lastStatus(context: Context): String =
+        Prefs.of(context).getString(PREF_LAST_STATUS, "") ?: ""
+
+    fun lastSyncAtMs(context: Context): Long? =
+        Prefs.of(context).getLong(PREF_LAST_SYNC_AT, 0L).takeIf { it > 0L }
+
+    private fun recordStatus(context: Context, status: String, succeeded: Boolean) {
+        val editor = Prefs.of(context).edit().putString(PREF_LAST_STATUS, status)
+        if (succeeded) {
+            editor.putLong(PREF_LAST_SYNC_AT, System.currentTimeMillis())
+        }
+        editor.apply()
+    }
+
+    // ── Pure JVM-testable helpers ─────────────────────────────────────────────
+
+    /**
+     * Trim whitespace and trailing `/`, requiring `https://` OR cleartext `http://` strictly
+     * to Tailscale CGNAT (`100.64.0.0/10`), `127.0.0.1`, `192.168.x.x`, or `localhost`.
+     * Rejects blank, malformed, userinfo/query/fragment URLs, and arbitrary internet `http://`.
+     */
+    fun normalizeAndValidateHubUrl(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val uri = try {
+            URI(trimmed)
+        } catch (_: Exception) {
+            return null
+        }
+        val scheme = uri.scheme?.lowercase(Locale.US) ?: return null
+        if (scheme != "https" && scheme != "http") return null
+        if (uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null) return null
+        val host = uri.host?.lowercase(Locale.US)?.takeIf { it.isNotBlank() } ?: return null
+        if (uri.port != -1 && uri.port !in 1..65535) return null
+        if (scheme == "http" && !isAllowedCleartextHost(host)) return null
+
+        val cleanPath = (uri.rawPath ?: "").trimEnd('/')
+        val portPart = if (uri.port != -1) ":${uri.port}" else ""
+        return "$scheme://$host$portPart$cleanPath"
+    }
+
+    /** True iff [bytes] has at least 100 bytes and begins with the 16-byte SQLite 3 magic header. */
+    fun isValidSqliteHeader(bytes: ByteArray): Boolean {
+        if (bytes.size < SQLITE_HEADER_MIN_BYTES) return false
+        for (i in SQLITE_MAGIC.indices) {
+            if (bytes[i] != SQLITE_MAGIC[i]) return false
+        }
+        return true
+    }
+
+    /**
+     * Parse `{"key":"..."}` (or `{"ok":true,"key":"..."}`) using [SummaryJson] and validate
+     * with [isValidRingKey]. Callers MUST NEVER log the returned key.
+     */
+    fun parseRingKeyResponse(json: String): String? {
+        val wire = try {
+            SummaryJson.decodeFromString(RingKeyWire.serializer(), json)
+        } catch (_: Exception) {
+            return null
+        }
+        if (wire.ok == false) return null
+        val candidate = wire.key?.trim() ?: return null
+        return candidate.takeIf(::isValidRingKey)
+    }
+
+    /**
+     * Parse `{"ok":true,"bytes":...,"events":...,"error":...}` from `POST /api/db/import`.
+     */
+    fun parseHubImportResponse(json: String): HubTransferSummary = try {
+        val wire = SummaryJson.decodeFromString(HubImportWire.serializer(), json)
+        HubTransferSummary(
+            ok = wire.ok,
+            bytes = wire.bytes,
+            events = wire.events,
+            error = wire.error ?: wire.message,
+        )
+    } catch (_: Exception) {
+        HubTransferSummary(ok = false, bytes = 0L, events = null, error = "invalid hub JSON response")
+    }
+
+    internal fun fmtBytes(bytes: Long): String = when {
+        bytes >= 1_048_576L -> "%.1f MB".format(Locale.US, bytes.toDouble() / 1_048_576.0)
+        bytes >= 1024L -> "%.0f KB".format(Locale.US, bytes.toDouble() / 1024.0)
+        else -> "$bytes B"
+    }
+
+    // ── Network operations (run on caller's IO dispatcher) ────────────────────
+
+    /**
+     * Fetch the 32-hex ring auth key from `GET $baseUrl/api/ring-key`, store it encrypted
+     * in [RingKeyStore], and return ONLY a safe fingerprint status (`"Key imported (fp …)"`).
+     */
+    fun importKeyFromHub(context: Context): Result<String> {
+        val baseUrl = normalizeAndValidateHubUrl(serverUrl(context))
+            ?: return failAndRecord(context, "invalid Manzi hub URL")
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = openConnection("$baseUrl/api/ring-key", "GET")
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                return failAndRecord(context, "key import failed (HTTP $code)")
+            }
+            val body = readBodyUtf8(conn)
+            val key = parseRingKeyResponse(body)
+                ?: return failAndRecord(context, "hub did not return a valid 32-hex ring key")
+
+            RingKeyStore.save(context, key)
+            val fp = secretFingerprint(key)
+            val status = "Key imported (fp $fp)"
+            Diagnostics.log(TAG, "ring key imported from $baseUrl (fp $fp)")
+            recordStatus(context, status, succeeded = true)
+            Result.success(status)
+        } catch (t: Throwable) {
+            // Never include response bodies in exceptions/logs for the key endpoint.
+            failAndRecord(context, "key import failed: ${t.message ?: t.javaClass.simpleName}")
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    /**
+     * Stream `GET $baseUrl/api/db/export` to a staging file, verify the SQLite 3 header
+     * and `PRAGMA integrity_check`, atomically swap it into [DB.file], best-effort pull
+     * `/api/profile`, and clear [SummaryCache].
+     */
+    fun pullDatabaseFromHub(context: Context): Result<HubTransferSummary> {
+        if (SyncEngine.isRunning()) {
+            return failAndRecord(context, "can't pull while a ring sync is running — wait for it to finish")
+        }
+        val baseUrl = normalizeAndValidateHubUrl(serverUrl(context))
+            ?: return failAndRecord(context, "invalid Manzi hub URL")
+        if (!dbTransferInFlight.compareAndSet(false, true)) {
+            return failAndRecord(context, "a Manzi database transfer is already in progress")
+        }
+
+        val tmp = File(context.filesDir, "oura.db.pull.tmp")
+        var conn: HttpURLConnection? = null
+        try {
+            if (tmp.exists()) tmp.delete()
+            conn = openConnection("$baseUrl/api/db/export", "GET")
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val errBody = runCatching { readBodyUtf8(conn, 1024) }.getOrDefault("")
+                val detail = parseHubImportResponse(errBody).error
+                val msg = if (!detail.isNullOrBlank()) {
+                    "pull failed (HTTP $code): $detail"
+                } else {
+                    "pull failed (HTTP $code)"
+                }
+                return failAndRecord(context, msg)
+            }
+
+            var totalBytes = 0L
+            conn.inputStream.use { input ->
+                FileOutputStream(tmp).use { output ->
+                    val buf = ByteArray(IO_BUFFER_BYTES)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        output.write(buf, 0, n)
+                        totalBytes += n
+                    }
+                    output.flush()
+                    runCatching { output.fd.sync() }
+                }
+            }
+
+            val header = readHeaderBytes(tmp)
+            if (!isValidSqliteHeader(header)) {
+                return failAndRecord(context, "pull rejected: response is not a valid SQLite 3 database")
+            }
+
+            val eventCount = verifySqliteIntegrityAndCountEvents(tmp)
+                .getOrElse { err ->
+                    return failAndRecord(context, "pull rejected: ${err.message ?: "integrity check failed"}")
+                }
+
+            if (SyncEngine.isRunning()) {
+                return failAndRecord(context, "pull aborted: a ring sync started during download")
+            }
+
+            // Remove stale WAL/SHM/journal sidecars before swapping the DB file.
+            for (suffix in listOf("-wal", "-shm", "-journal")) {
+                File(context.filesDir, DB.FILE + suffix).takeIf { it.exists() }?.delete()
+            }
+
+            atomicReplace(tmp, DB.file(context))
+            SummaryCache.clear(context)
+
+            // Best-effort profile pull; failure never invalidates a completed DB pull.
+            pullProfileBestEffort(context, baseUrl)
+
+            val summary = HubTransferSummary(
+                ok = true,
+                bytes = totalBytes,
+                events = eventCount,
+                error = null,
+            )
+            val eventsNote = eventCount?.let { " · $it events" } ?: ""
+            val status = "pulled ${fmtBytes(totalBytes)}$eventsNote from Manzi"
+            Diagnostics.log(TAG, "$status ($baseUrl)")
+            recordStatus(context, status, succeeded = true)
+            return Result.success(summary)
+        } catch (t: Throwable) {
+            return failAndRecord(context, "pull failed: ${t.message ?: t.javaClass.simpleName}")
+        } finally {
+            conn?.disconnect()
+            for (suffix in listOf("", "-wal", "-shm", "-journal")) {
+                File(context.filesDir, "oura.db.pull.tmp$suffix").takeIf { it.exists() }?.delete()
+            }
+            dbTransferInFlight.set(false)
+        }
+    }
+
+    /**
+     * Create a clean self-contained SQLite snapshot (`VACUUM INTO`, with checkpoint+copy
+     * fallback), verify its header, and stream `POST $baseUrl/api/db/import`.
+     */
+    fun pushDatabaseToHub(context: Context): Result<HubTransferSummary> {
+        if (SyncEngine.isRunning()) {
+            return failAndRecord(context, "can't push while a ring sync is running — wait for it to finish")
+        }
+        val dbFile = DB.file(context)
+        if (!dbFile.exists() || dbFile.length() == 0L) {
+            return failAndRecord(context, "no local synced database yet — sync your ring or pull from Manzi first")
+        }
+        val baseUrl = normalizeAndValidateHubUrl(serverUrl(context))
+            ?: return failAndRecord(context, "invalid Manzi hub URL")
+        if (!dbTransferInFlight.compareAndSet(false, true)) {
+            return failAndRecord(context, "a Manzi database transfer is already in progress")
+        }
+
+        val snapshot = File(context.cacheDir, "oura-push-snapshot.db")
+        var conn: HttpURLConnection? = null
+        try {
+            createCleanSnapshot(dbFile, snapshot)
+            val header = readHeaderBytes(snapshot)
+            if (!isValidSqliteHeader(header)) {
+                return failAndRecord(context, "push aborted: local database snapshot has invalid SQLite header")
+            }
+
+            val snapshotBytes = snapshot.length()
+            conn = openConnection("$baseUrl/api/db/import", "POST").apply {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/octet-stream")
+                setFixedLengthStreamingMode(snapshotBytes)
+            }
+
+            FileInputStream(snapshot).use { input ->
+                conn.outputStream.use { output ->
+                    val buf = ByteArray(IO_BUFFER_BYTES)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        output.write(buf, 0, n)
+                    }
+                    output.flush()
+                }
+            }
+
+            val code = conn.responseCode
+            val body = runCatching { readBodyUtf8(conn) }.getOrDefault("")
+            val parsed = parseHubImportResponse(body)
+            if (code !in 200..299 || !parsed.ok) {
+                val detail = parsed.error?.takeIf { it.isNotBlank() } ?: "HTTP $code"
+                return failAndRecord(context, "push failed: $detail")
+            }
+
+            val finalBytes = if (parsed.bytes > 0L) parsed.bytes else snapshotBytes
+            val summary = parsed.copy(ok = true, bytes = finalBytes, error = null)
+            val eventsNote = summary.events?.let { " · $it events" } ?: ""
+            val status = "pushed ${fmtBytes(finalBytes)}$eventsNote to Manzi"
+            Diagnostics.log(TAG, "$status ($baseUrl)")
+            recordStatus(context, status, succeeded = true)
+            return Result.success(summary)
+        } catch (t: Throwable) {
+            return failAndRecord(context, "push failed: ${t.message ?: t.javaClass.simpleName}")
+        } finally {
+            conn?.disconnect()
+            if (snapshot.exists()) snapshot.delete()
+            dbTransferInFlight.set(false)
+        }
+    }
+
+    // ── Internal helpers ──────────────────────────────────────────────────────
+
+    private fun openConnection(url: String, method: String): HttpURLConnection =
+        (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            instanceFollowRedirects = false
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            useCaches = false
+            setRequestProperty(DASH_HEADER_NAME, DASH_HEADER_VALUE)
+        }
+
+    private fun readBodyUtf8(conn: HttpURLConnection, maxBytes: Int = MAX_JSON_RESPONSE_BYTES): String {
+        val stream = try {
+            if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+        } catch (_: Exception) {
+            conn.errorStream
+        } ?: return ""
+        return stream.use { input ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(4096)
+            var remaining = maxBytes
+            while (remaining > 0) {
+                val n = input.read(buf, 0, minOf(buf.size, remaining))
+                if (n <= 0) break
+                out.write(buf, 0, n)
+                remaining -= n
+            }
+            out.toString(Charsets.UTF_8.name())
+        }
+    }
+
+    private fun readHeaderBytes(file: File): ByteArray {
+        if (!file.exists() || file.length() < SQLITE_HEADER_MIN_BYTES) return ByteArray(0)
+        val header = ByteArray(SQLITE_HEADER_MIN_BYTES)
+        var offset = 0
+        FileInputStream(file).use { input ->
+            while (offset < header.size) {
+                val n = input.read(header, offset, header.size - offset)
+                if (n <= 0) break
+                offset += n
+            }
+        }
+        return if (offset == header.size) header else header.copyOf(offset)
+    }
+
+    private fun verifySqliteIntegrityAndCountEvents(file: File): Result<Long?> = try {
+        SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            val checkResult = db.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+                if (!cursor.moveToFirst()) {
+                    "empty integrity_check result"
+                } else {
+                    val first = cursor.getString(0) ?: ""
+                    if (first.equals("ok", ignoreCase = true) && !cursor.moveToNext()) {
+                        null
+                    } else {
+                        first.take(120).ifEmpty { "SQLite integrity_check failed" }
+                    }
+                }
+            }
+            if (checkResult != null) {
+                Result.failure(IllegalStateException("SQLite integrity check failed: $checkResult"))
+            } else {
+                val events = runCatching {
+                    db.rawQuery("SELECT COUNT(*) FROM events", null).use { c ->
+                        if (c.moveToFirst()) c.getLong(0) else null
+                    }
+                }.getOrNull()
+                Result.success(events)
+            }
+        }
+    } catch (t: Throwable) {
+        Result.failure(IllegalStateException("could not verify SQLite database: ${t.message ?: t.javaClass.simpleName}", t))
+    }
+
+    private fun createCleanSnapshot(src: File, dst: File) {
+        if (dst.exists()) dst.delete()
+        val escaped = dst.absolutePath.replace("'", "''")
+        val vacuumOk = try {
+            SQLiteDatabase.openDatabase(src.absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+                db.execSQL("VACUUM INTO '$escaped'")
+            }
+            dst.exists() && dst.length() >= SQLITE_HEADER_MIN_BYTES
+        } catch (t: Throwable) {
+            Diagnostics.log(TAG, "VACUUM INTO fallback (${t.message ?: t.javaClass.simpleName}): checkpoint + copy")
+            if (dst.exists()) dst.delete()
+            false
+        }
+        if (!vacuumOk) {
+            SQLiteDatabase.openDatabase(src.absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+                db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cursor ->
+                    cursor.moveToFirst()
+                }
+            }
+            src.copyTo(dst, overwrite = true)
+        }
+    }
+
+    private fun atomicReplace(src: File, dst: File) {
+        try {
+            Files.move(
+                src.toPath(),
+                dst.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE,
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(src.toPath(), dst.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+
+    private fun pullProfileBestEffort(context: Context, baseUrl: String) {
+        var conn: HttpURLConnection? = null
+        try {
+            conn = openConnection("$baseUrl/api/profile", "GET")
+            if (conn.responseCode !in 200..299) return
+            val body = readBodyUtf8(conn)
+            if (body.isBlank()) return
+            val element = SummaryJson.parseToJsonElement(body)
+            if (element !is JsonObject || element.containsKey("error")) return
+            val profile = SummaryJson.decodeFromString(Profile.serializer(), body)
+            val hasFields = profile.sex != null ||
+                profile.age != null ||
+                profile.heightM != null ||
+                profile.weightKg != null ||
+                profile.ringSize != null
+            if (hasFields) {
+                ProfileStore.save(context, profile)
+                Diagnostics.log(TAG, "profile synced from $baseUrl")
+            }
+        } catch (t: Throwable) {
+            Diagnostics.log(TAG, "best-effort profile fetch skipped: ${t.message ?: t.javaClass.simpleName}")
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun <T> failAndRecord(context: Context, message: String): Result<T> {
+        Diagnostics.log(TAG, message)
+        recordStatus(context, message, succeeded = false)
+        return Result.failure(IllegalStateException(message))
+    }
+
+    private fun isAllowedCleartextHost(host: String): Boolean {
+        if (host == "localhost") return true
+        val ip = parseIpv4(host) ?: return false
+        val a = ip[0]
+        val b = ip[1]
+        val c = ip[2]
+        val d = ip[3]
+        // Tailscale CGNAT 100.64.0.0/10
+        if (a == 100 && b in 64..127) return true
+        // Local loopback 127.0.0.1
+        if (a == 127 && b == 0 && c == 0 && d == 1) return true
+        // Private LAN 192.168.0.0/16
+        if (a == 192 && b == 168) return true
+        return false
+    }
+
+    private fun parseIpv4(host: String): IntArray? {
+        val parts = host.split('.')
+        if (parts.size != 4) return null
+        val out = IntArray(4)
+        for (i in 0 until 4) {
+            val p = parts[i]
+            if (p.isEmpty() || p.length > 3 || !p.all { it.isDigit() }) return null
+            if (p.length > 1 && p[0] == '0') return null
+            val v = p.toIntOrNull() ?: return null
+            if (v !in 0..255) return null
+            out[i] = v
+        }
+        return out
+    }
+}
+
+// Top-level convenience delegates for direct imports and JVM unit tests.
+fun normalizeAndValidateHubUrl(raw: String): String? = ManziSync.normalizeAndValidateHubUrl(raw)
+fun isValidSqliteHeader(bytes: ByteArray): Boolean = ManziSync.isValidSqliteHeader(bytes)
+fun parseRingKeyResponse(json: String): String? = ManziSync.parseRingKeyResponse(json)
+fun parseHubImportResponse(json: String): HubTransferSummary = ManziSync.parseHubImportResponse(json)

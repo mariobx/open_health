@@ -300,7 +300,7 @@ enum class VitalKind {
         get() = when (this) {
             HRV -> "ms"
             HEART_RATE -> "bpm"
-            TEMP -> "°c"
+            TEMP -> "°F"
             OXYGEN -> "%"
         }
 
@@ -317,7 +317,7 @@ enum class VitalKind {
     fun series(s: Summary): List<DatedVital> = when (this) {
         HRV -> s.nightlySeries { it.hrvMs }
         HEART_RATE -> s.nightlySeries { it.rhr }
-        TEMP -> s.nightlySeries { it.skinTemp }
+        TEMP -> s.nightlySeries { it.skinTemp?.let(Units::cToF) }
         OXYGEN -> s.nightlySeries { it.spo2Mean }
     }
 

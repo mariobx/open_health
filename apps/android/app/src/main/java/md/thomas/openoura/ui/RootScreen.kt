@@ -39,6 +39,7 @@ fun RootScreen(
     onOpenDay: (String, Boolean) -> Unit,
     onOpenAllDays: () -> Unit,
     onOpenSleepDebt: () -> Unit,
+    onOpenTrends: () -> Unit,
     onOpenVital: (VitalKind) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -56,6 +57,7 @@ fun RootScreen(
                 progress = vm.modelProgress,
                 syncBusy = syncBusy,
                 recentlySynced = recentlySynced,
+                onOpenTrends = onOpenTrends,
                 onOpenSync = onOpenSync,
                 onOpenProfile = onOpenProfile,
             )
@@ -167,6 +169,7 @@ private fun Header(
     progress: String?,
     syncBusy: Boolean,
     recentlySynced: Boolean,
+    onOpenTrends: () -> Unit,
     onOpenSync: () -> Unit,
     onOpenProfile: () -> Unit,
 ) {
@@ -183,6 +186,14 @@ private fun Header(
             Spacer(Modifier.width(10.dp))
             ObsTag("beta")
             Spacer(Modifier.weight(1f))
+            Text(
+                "trends",
+                modifier = Modifier.clickable(onClick = onOpenTrends),
+                fontFamily = Obs.mono,
+                fontSize = 12.sp,
+                color = colors.ink2,
+            )
+            Spacer(Modifier.width(14.dp))
             Text(
                 "profile",
                 modifier = Modifier.clickable(onClick = onOpenProfile),

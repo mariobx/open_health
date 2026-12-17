@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import md.thomas.openoura.data.NightRow
 import md.thomas.openoura.data.Sleep
 import md.thomas.openoura.data.Summary
+import md.thomas.openoura.data.Units
 import md.thomas.openoura.data.WakingActivityTimeline
 import md.thomas.openoura.data.clockLabel
 import md.thomas.openoura.data.wakingActivityTimeline
@@ -247,9 +248,9 @@ fun ActivityReport(s: Summary, day: String, modifier: Modifier = Modifier) {
         ReadoutRow(
             listOf(
                 fmtSteps(daily?.steps) to "steps",
-                fmt(daily?.activeKcal) to "active kcal",
-                fmt(daily?.totalKcal) to "total kcal",
-                fmtKm(daily?.distanceM) to "distance",
+                fmt(daily?.activeKcal) to "active cal",
+                fmt(daily?.totalKcal) to "total cal",
+                Units.fmtMiles(daily?.distanceM) to "distance",
             )
         )
 
@@ -368,11 +369,6 @@ private fun pct(v: Double?): String = v?.let { "${it.roundToInt()}%" } ?: "—"
 internal fun fmtSteps(steps: Double?): String {
     if (steps == null || !steps.isFinite()) return "—"
     return if (steps >= 10_000) "%.1fk".format(steps / 1000) else "${steps.roundToInt()}"
-}
-
-internal fun fmtKm(metres: Double?): String {
-    if (metres == null || !metres.isFinite()) return "—"
-    return "%.1f km".format(metres / 1000)
 }
 
 /**

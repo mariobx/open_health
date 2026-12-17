@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,19 +31,29 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import md.thomas.openoura.ble.BlePermissions
 import md.thomas.openoura.ble.RingSync
 import md.thomas.openoura.diag.Diagnostics
+import md.thomas.openoura.homelab.ManziSync
+import md.thomas.openoura.homelab.normalizeAndValidateHubUrl
 import md.thomas.openoura.store.RingKeyStore
 import md.thomas.openoura.store.isValidRingKey
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Pairing instructions, the 32-hex ring-key field, the sync control and a copyable
@@ -52,9 +63,16 @@ import md.thomas.openoura.store.isValidRingKey
 fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
     val colors = Obs.colors
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var key by remember { mutableStateOf(RingKeyStore.load(context) ?: "") }
     var showDiagnostics by remember { mutableStateOf(false) }
     var permissionNote by remember { mutableStateOf<String?>(null) }
+    var hubUrl by remember { mutableStateOf(ManziSync.serverUrl(context)) }
+    var hubAutoPush by remember { mutableStateOf(ManziSync.autoPushEnabled(context)) }
+    var hubBusy by remember { mutableStateOf(false) }
+    var hubAction by remember { mutableStateOf<String?>(null) }
+    var hubStatus by remember { mutableStateOf(ManziSync.lastStatus(context)) }
+    var hubLastSyncAtMs by remember { mutableStateOf(ManziSync.lastSyncAtMs(context)) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -71,7 +89,11 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
 
     // A completed sync should refresh what is on screen behind this sheet.
     LaunchedEffect(ring.lastSummary) {
-        if (ring.lastSummary != null) onSynced()
+        if (ring.lastSummary != null) {
+            onSynced()
+            hubStatus = ManziSync.lastStatus(context)
+            hubLastSyncAtMs = ManziSync.lastSyncAtMs(context)
+        }
     }
 
     Sheet("Sync", onBack) {
@@ -141,6 +163,133 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
                     ObsStat("newly inserted", "${report.inserted}")
                     ObsStat("next cursor", "${report.nextCursor}")
                 }
+            }
+
+            Rule("homelab sync (hub)")
+            val validHubUrl = normalizeAndValidateHubUrl(hubUrl)
+            val hubDisabled = hubBusy || ring.busy
+            BasicTextField(
+                value = hubUrl,
+                onValueChange = {
+                    hubUrl = it
+                    ManziSync.setServerUrl(context, it)
+                },
+                singleLine = true,
+                textStyle = TextStyle(fontFamily = Obs.mono, fontSize = 14.sp, color = colors.ink),
+                cursorBrush = SolidColor(colors.ink),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.rule.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+            )
+            Text(
+                if (validHubUrl != null) "Homelab hub URL saved ($validHubUrl)."
+                else "Enter an https:// hub URL (e.g. https://oura.pakbania.nyc).",
+                fontFamily = Obs.mono,
+                fontSize = 11.sp,
+                color = if (validHubUrl != null) colors.muted else colors.bad,
+            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "auto-push after ring sync",
+                    fontFamily = Obs.mono,
+                    fontSize = 12.sp,
+                    color = colors.ink2,
+                )
+                Segmented(
+                    options = listOf("off", "on"),
+                    selectedIndex = if (hubAutoPush) 1 else 0,
+                    onSelect = {
+                        hubAutoPush = it == 1
+                        ManziSync.setAutoPushEnabled(context, hubAutoPush)
+                    },
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.alpha(if (hubDisabled) 0.45f else 1f)) {
+                    ActionRow(if (hubAction == "key") "Importing auth key…" else "Import auth key from Hub") {
+                        if (hubDisabled) return@ActionRow
+                        if (ManziSync.setServerUrl(context, hubUrl) == null) {
+                            hubStatus = "enter a valid hub URL first"
+                            return@ActionRow
+                        }
+                        scope.launch {
+                            hubBusy = true
+                            hubAction = "key"
+                            hubStatus = "fetching ring auth key from hub…"
+                            val res = withContext(Dispatchers.IO) { ManziSync.importKeyFromHub(context) }
+                            res.onSuccess { msg ->
+                                key = RingKeyStore.load(context) ?: key
+                                hubStatus = msg
+                                hubLastSyncAtMs = ManziSync.lastSyncAtMs(context)
+                            }.onFailure { err ->
+                                hubStatus = err.message ?: "failed to import auth key from hub"
+                            }
+                            hubBusy = false
+                            hubAction = null
+                        }
+                    }
+                }
+                Box(Modifier.alpha(if (hubDisabled) 0.45f else 1f)) {
+                    ActionRow(if (hubAction == "pull") "Pulling database…" else "Pull database from Hub") {
+                        if (hubDisabled) return@ActionRow
+                        if (ManziSync.setServerUrl(context, hubUrl) == null) {
+                            hubStatus = "enter a valid hub URL first"
+                            return@ActionRow
+                        }
+                        scope.launch {
+                            hubBusy = true
+                            hubAction = "pull"
+                            hubStatus = "pulling database from hub…"
+                            val res = withContext(Dispatchers.IO) { ManziSync.pullDatabaseFromHub(context) }
+                            res.onSuccess {
+                                hubStatus = ManziSync.lastStatus(context)
+                                hubLastSyncAtMs = ManziSync.lastSyncAtMs(context)
+                                onSynced()
+                            }.onFailure { err ->
+                                hubStatus = err.message ?: "failed to pull database from hub"
+                            }
+                            hubBusy = false
+                            hubAction = null
+                        }
+                    }
+                }
+                Box(Modifier.alpha(if (hubDisabled) 0.45f else 1f)) {
+                    ActionRow(if (hubAction == "push") "Pushing database…" else "Push database to Hub") {
+                        if (hubDisabled) return@ActionRow
+                        if (ManziSync.setServerUrl(context, hubUrl) == null) {
+                            hubStatus = "enter a valid hub URL first"
+                            return@ActionRow
+                        }
+                        scope.launch {
+                            hubBusy = true
+                            hubAction = "push"
+                            hubStatus = "pushing database to hub…"
+                            val res = withContext(Dispatchers.IO) { ManziSync.pushDatabaseToHub(context) }
+                            res.onSuccess {
+                                hubStatus = ManziSync.lastStatus(context)
+                                hubLastSyncAtMs = ManziSync.lastSyncAtMs(context)
+                            }.onFailure { err ->
+                                hubStatus = err.message ?: "failed to push database to hub"
+                            }
+                            hubBusy = false
+                            hubAction = null
+                        }
+                    }
+                }
+            }
+            if (hubStatus.isNotEmpty()) {
+                Text(hubStatus, fontFamily = Obs.mono, fontSize = 12.sp, color = colors.ink2)
+            }
+            hubLastSyncAtMs?.let { ts ->
+                val formatted = remember(ts) {
+                    SimpleDateFormat("MMM d, HH:mm", Locale.US).format(Date(ts))
+                }
+                ObsStat("last hub sync", formatted)
             }
 
             Rule("danger zone")

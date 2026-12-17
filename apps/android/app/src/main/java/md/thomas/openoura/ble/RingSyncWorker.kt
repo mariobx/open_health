@@ -7,10 +7,15 @@ import androidx.work.Data
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import md.thomas.openoura.diag.Diagnostics
 import md.thomas.openoura.diag.Diagnostics.log
+import md.thomas.openoura.homelab.ManziSync
 import uniffi.oura_core.SyncReport
 
 /**
@@ -77,6 +82,31 @@ class RingSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
         }
         statuses.close()
         publisher.join()
+
+        // Best-effort mirror to the Manzi Tailscale hub after a BLE sync that brought in
+        // synced or newly inserted events. Failure (e.g. off Tailscale / hub unreachable)
+        // only logs a concise diagnostic note and never fails or retries the BLE sync.
+        if (
+            report != null &&
+            (report.inserted > 0u || report.eventsSynced > 0u) &&
+            ManziSync.autoPushEnabled(applicationContext)
+        ) {
+            try {
+                val pushed = withContext(Dispatchers.IO) {
+                    ManziSync.pushDatabaseToHub(applicationContext)
+                }
+                pushed.onSuccess { summary ->
+                    val evNote = summary.events?.let { ", $it events" } ?: ""
+                    Diagnostics.log("homelab", "auto-push after BLE sync ok (${summary.bytes} bytes$evNote)")
+                }.onFailure { err ->
+                    Diagnostics.log("homelab", "auto-push after BLE sync skipped: ${err.message ?: err}")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Diagnostics.log("homelab", "auto-push after BLE sync failed: ${t.message ?: t}")
+            }
+        }
 
         // Return success either way: the engine already ran its own in-run retries, and a
         // periodic worker reschedules itself in six hours regardless. Reporting `retry`

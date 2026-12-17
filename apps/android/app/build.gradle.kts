@@ -1,3 +1,6 @@
+import java.io.File
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -14,6 +17,56 @@ val libtorchBuilt = file("../libtorch-android").isDirectory
 // and it will not accept a compiler override, so build-jni-libs.sh materialises a shim NDK
 // there (see README.md). Use it when it exists; on an x86_64 host the real NDK is fine.
 val ndkShim = file("../.ndk-shim")
+
+// Optional release APK signing via env vars or gitignored apps/android/signing.properties.
+// Falls back cleanly when no keystore or credentials are present (e.g. CI).
+val signingProps = Properties().apply {
+    val propsFile = file("../signing.properties")
+    if (propsFile.isFile) {
+        propsFile.inputStream().use { load(it) }
+    }
+}
+fun signingValue(envName: String, vararg propNames: String, default: String = ""): String {
+    System.getenv(envName)?.takeIf { it.isNotBlank() }?.let { return it }
+    for (prop in propNames) {
+        signingProps.getProperty(prop)?.takeIf { it.isNotBlank() }?.let { return it }
+    }
+    return default
+}
+val releaseKeystorePath = signingValue(
+    "OPENHEALTH_KEYSTORE_PATH",
+    "OPENHEALTH_KEYSTORE_PATH",
+    "storeFile",
+    "keystorePath",
+    default = "../openhealth-release.jks",
+)
+val releaseKeystoreFile = File(releaseKeystorePath).let { raw ->
+    when {
+        raw.isAbsolute -> raw
+        file(releaseKeystorePath).isFile -> file(releaseKeystorePath)
+        rootProject.file(releaseKeystorePath).isFile -> rootProject.file(releaseKeystorePath)
+        else -> file(releaseKeystorePath)
+    }
+}
+val releaseStorePassword = signingValue(
+    "OPENHEALTH_KEYSTORE_PASS",
+    "OPENHEALTH_KEYSTORE_PASS",
+    "storePassword",
+)
+val releaseKeyAlias = signingValue(
+    "OPENHEALTH_KEY_ALIAS",
+    "OPENHEALTH_KEY_ALIAS",
+    "keyAlias",
+)
+val releaseKeyPassword = signingValue(
+    "OPENHEALTH_KEY_PASS",
+    "OPENHEALTH_KEY_PASS",
+    "keyPassword",
+    default = releaseStorePassword,
+)
+val hasReleaseSigning = releaseKeystoreFile.isFile &&
+    releaseStorePassword.isNotEmpty() &&
+    releaseKeyAlias.isNotEmpty()
 
 android {
     namespace = "md.thomas.openoura"
@@ -71,8 +124,22 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            if (hasReleaseSigning) {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }

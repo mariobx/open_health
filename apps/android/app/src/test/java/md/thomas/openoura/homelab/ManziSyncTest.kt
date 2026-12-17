@@ -1,0 +1,145 @@
+package md.thomas.openoura.homelab
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Pure JVM unit tests for [ManziSync] URL validation, SQLite header validation,
+ * and hub JSON payload parsing.
+ */
+class ManziSyncTest {
+
+    @Test
+    fun `normalizeAndValidateHubUrl accepts https and local or tailscale http`() {
+        assertEquals(
+            "https://oura.pakbania.nyc",
+            normalizeAndValidateHubUrl("https://oura.pakbania.nyc/"),
+        )
+        assertEquals(
+            "https://oura.pakbania.nyc",
+            normalizeAndValidateHubUrl("  https://OURA.PAKBANIA.NYC///  "),
+        )
+        assertEquals(
+            "https://oura.pakbania.nyc:8443/hub",
+            normalizeAndValidateHubUrl("https://oura.pakbania.nyc:8443/hub/"),
+        )
+        assertEquals(
+            "http://100.84.127.45:8090",
+            normalizeAndValidateHubUrl("http://100.84.127.45:8090"),
+        )
+        assertEquals(
+            "http://100.64.0.1:8090",
+            normalizeAndValidateHubUrl("http://100.64.0.1:8090/"),
+        )
+        assertEquals(
+            "http://100.127.255.254:8090",
+            normalizeAndValidateHubUrl("http://100.127.255.254:8090"),
+        )
+        assertEquals(
+            "http://127.0.0.1:8090",
+            normalizeAndValidateHubUrl("http://127.0.0.1:8090"),
+        )
+        assertEquals(
+            "http://localhost:8090",
+            normalizeAndValidateHubUrl("http://localhost:8090/"),
+        )
+        assertEquals(
+            "http://192.168.1.42:8090",
+            normalizeAndValidateHubUrl("http://192.168.1.42:8090/"),
+        )
+    }
+
+    @Test
+    fun `normalizeAndValidateHubUrl rejects cleartext internet, non-http schemes, and malformed urls`() {
+        assertNull(normalizeAndValidateHubUrl("http://example.com"))
+        assertNull(normalizeAndValidateHubUrl("http://oura.pakbania.nyc"))
+        assertNull(normalizeAndValidateHubUrl("http://8.8.8.8:8090"))
+        // Outside RFC 6598 CGNAT 100.64.0.0/10
+        assertNull(normalizeAndValidateHubUrl("http://100.63.255.254:8090"))
+        assertNull(normalizeAndValidateHubUrl("http://100.128.0.1:8090"))
+        assertNull(normalizeAndValidateHubUrl("ftp://oura.pakbania.nyc"))
+        assertNull(normalizeAndValidateHubUrl("file:///tmp/oura.db"))
+        assertNull(normalizeAndValidateHubUrl(""))
+        assertNull(normalizeAndValidateHubUrl("   "))
+        assertNull(normalizeAndValidateHubUrl("not a url"))
+        assertNull(normalizeAndValidateHubUrl("https://"))
+        assertNull(normalizeAndValidateHubUrl("https://user:pass@oura.pakbania.nyc"))
+        assertNull(normalizeAndValidateHubUrl("https://oura.pakbania.nyc?token=1"))
+        assertNull(normalizeAndValidateHubUrl("https://oura.pakbania.nyc#section"))
+        assertNull(normalizeAndValidateHubUrl("http://127.0.0.1:99999"))
+    }
+
+    @Test
+    fun `isValidSqliteHeader validates magic prefix and minimum 100-byte length`() {
+        val magic = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
+
+        val exactMin = ByteArray(100)
+        magic.copyInto(exactMin)
+        assertTrue(isValidSqliteHeader(exactMin))
+
+        val fullPage = ByteArray(4096)
+        magic.copyInto(fullPage)
+        assertTrue(isValidSqliteHeader(fullPage))
+
+        // Too short even with valid magic
+        val shortBuf = ByteArray(99)
+        magic.copyInto(shortBuf)
+        assertFalse(isValidSqliteHeader(shortBuf))
+        assertFalse(isValidSqliteHeader(ByteArray(0)))
+
+        // Wrong magic (e.g. HTML error response >= 100 bytes)
+        val html = ("<html><body>502 Bad Gateway</body></html>" + " ".repeat(100))
+            .toByteArray(Charsets.US_ASCII)
+        assertFalse(isValidSqliteHeader(html))
+
+        // Corrupted NUL terminator at byte 15
+        val badTerminator = exactMin.copyOf()
+        badTerminator[15] = 'X'.code.toByte()
+        assertFalse(isValidSqliteHeader(badTerminator))
+    }
+
+    @Test
+    fun `parseRingKeyResponse accepts valid 32-hex payloads and rejects invalid ones`() {
+        val syntheticLower = "a1".repeat(16)
+        val syntheticUpper = "B2".repeat(16)
+
+        assertEquals(syntheticLower, parseRingKeyResponse("""{"key":"$syntheticLower"}"""))
+        assertEquals(syntheticUpper, parseRingKeyResponse("""{"ok":true,"key":"  $syntheticUpper  "}"""))
+
+        assertNull(parseRingKeyResponse("""{"ok":false,"key":"$syntheticLower"}"""))
+        assertNull(parseRingKeyResponse("""{"key":"a1b2c3d4"}"""))
+        assertNull(parseRingKeyResponse("""{"key":"${syntheticLower}00"}"""))
+        assertNull(parseRingKeyResponse("""{"key":"${"z".repeat(32)}"}"""))
+        assertNull(parseRingKeyResponse("""{"ok":true}"""))
+        assertNull(parseRingKeyResponse("""{}"""))
+        assertNull(parseRingKeyResponse("not-json"))
+        assertNull(parseRingKeyResponse(""))
+    }
+
+    @Test
+    fun `parseHubImportResponse parses ok, error, message, and malformed payloads`() {
+        val ok = parseHubImportResponse("""{"ok":true,"bytes":2457600,"events":18432,"extra":"ignored"}""")
+        assertTrue(ok.ok)
+        assertEquals(2457600L, ok.bytes)
+        assertEquals(18432L, ok.events)
+        assertNull(ok.error)
+
+        val err = parseHubImportResponse("""{"ok":false,"error":"corrupt sqlite header"}""")
+        assertFalse(err.ok)
+        assertEquals(0L, err.bytes)
+        assertNull(err.events)
+        assertEquals("corrupt sqlite header", err.error)
+
+        val msgErr = parseHubImportResponse("""{"ok":false,"message":"missing header"}""")
+        assertFalse(msgErr.ok)
+        assertEquals("missing header", msgErr.error)
+
+        val malformed = parseHubImportResponse("<html>502</html>")
+        assertFalse(malformed.ok)
+        assertNotNull(malformed.error)
+    }
+}
