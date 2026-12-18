@@ -54,11 +54,11 @@ fun buildRhythmCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
     DomainCardEntry(key = "hr_clock", section = SECTION_CLOCKS) {
         val hrClock = remember(ctx.hourlyHrRaw) { computeHrClockSummary(ctx.hourlyHrRaw) }
         DomainCard(
-            title = "24-Hour Heart Rate",
-            question = "How does your heart rate rise and fall across the 24-hour clock?",
+            title = "24 Hour Heart Rate",
+            question = "How does your heart rate rise and fall across the 24 hour clock?",
             state = hrClock.state,
-            source = "Core.hourlyHr (hourlyHrRaw bins aggregated by clock hour 00 to 23).",
-            method = "Groups observed hourly heart rate bins by clock hour, plotting median beats per minute alongside observed min and max range whiskers without filling missing hours.",
+            source = "Core.hourlyHr (hourly heart rate bins grouped by clock hour 00 to 23).",
+            method = "Groups your recorded hourly heart rate readings by clock hour, showing median bpm with observed min and max range without filling in missing hours.",
             headline = hrClock.peakHour?.let { "Peak ${formatWholeHour(it)}" },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -78,11 +78,11 @@ fun buildRhythmCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
     DomainCardEntry(key = "activity_clock", section = SECTION_CLOCKS) {
         val activityClock = remember(ctx.summary) { computeActivityClockSummary(ctx.summary) }
         DomainCard(
-            title = "24-Hour Activity Clock",
-            question = "At which hours of the day are you typically most active?",
+            title = "24 Hour Activity Clock",
+            question = "Which hours of the day are you usually most active?",
             state = activityClock.state,
-            source = "summary.activityProfile (96 fifteen-minute MET buckets per calendar day).",
-            method = "Averages each day into 24 hourly MET values, then computes the cross-day median and 25th to 75th percentile band for every clock hour.",
+            source = "summary.activityProfile (96 fifteen minute MET buckets per calendar day).",
+            method = "Averages each day into 24 hourly MET values, then plots the median and middle 50% band (25th to 75th percentile) for each clock hour.",
             headline = activityClock.peakHour?.let { "Peak ${formatWholeHour(it)}" },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -103,11 +103,11 @@ fun buildRhythmCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
         val zone = remember { ZoneId.systemDefault() }
         val tempClock = remember(ctx.telemetry.tempsC, zone) { computeCircadianTempProfile(ctx.telemetry.tempsC, zone) }
         DomainCard(
-            title = "24-Hour Skin Temp",
-            question = "When does your finger temperature rise at night and dip by day?",
+            title = "24 Hour Skin Temp",
+            question = "When does your finger temperature warm up at night and dip by day?",
             state = tempClock.state,
-            source = "ctx.telemetry.tempsC (ring tags 70 temp_event and 105 temp_period, converted from °C to °F).",
-            method = "Groups valid finger skin temperature readings (68 to 109.4°F) by local clock hour using equal-weight daily-hour medians, then compares evening and night hours (20:00 to 05:59) against daytime hours (09:00 to 17:59) to capture peripheral vasodilation before sleep.",
+            source = "Raw ring skin temperature (tags 70 temp_event and 105 temp_period, in °F).",
+            method = "Groups valid finger temperature readings (68 to 109.4°F) by local clock hour using equal weight daily medians, then compares evening and night hours (20:00 to 05:59) with daytime hours (09:00 to 17:59) to capture warming before sleep.",
             citation = "Kräuchi 2007",
             headline = tempClock.peakHour?.let { "Peak ${formatWholeHour(it)}" },
         ) {
@@ -131,10 +131,10 @@ fun buildRhythmCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
         val fit = activityCosinor.fit
         DomainCard(
             title = "Activity Cosinor Fit",
-            question = "When does your fitted 24-hour movement wave peak and how strong is it?",
+            question = "When does your daily activity peak, and how strong is the daily swing?",
             state = activityCosinor.state,
-            source = "summary.activityProfile (complete 24-hour calendar days aggregated to 24 hourly MET means).",
-            method = "Fits a single-component 24-hour least-squares cosine wave y(t) = MESOR + A * cos(2*pi*(t - acrophase)/24) to estimate midline level (MESOR), wave amplitude, peak timing (acrophase), and variance explained (R²).",
+            source = "summary.activityProfile (complete 24 hour days averaged into 24 hourly MET values).",
+            method = "Fits a 24 hour cosine wave y(t) = MESOR + A * cos(2*pi*(t - acrophase)/24) to estimate your average daily level (MESOR), swing size (amplitude), peak hour (acrophase), and fit quality (R²).",
             citation = "Refinetti 2007",
             headline = fit?.let { formatClockHm(it.acrophaseHour) },
         ) {
@@ -157,10 +157,10 @@ fun buildRhythmCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
         val fit = hrCosinor.fit
         DomainCard(
             title = "Heart Rate Cosinor",
-            question = "When do your circadian heart rate peak and overnight trough occur?",
+            question = "When does your heart rate peak by day and hit its low overnight?",
             state = hrCosinor.state,
-            source = "Core.hourlyHr (24h median hourly heart rate bins) compared with summary.activityProfile acrophase.",
-            method = "Fits a 24-hour cosine wave by ordinary least squares across observed clock hours (using exact orthogonal cosinor when all 24 hours exist and 3x3 normal equations when 18 to 23 hours span all four 6-hour blocks) to find cardiac acrophase, overnight nadir, amplitude, and phase lag relative to activity peak.",
+            source = "Core.hourlyHr (24h median hourly heart rate bins) paired with summary.activityProfile peak hour.",
+            method = "Fits a 24 hour cosine wave across your observed hourly heart rate averages (needs at least 18 hours spanning all four 6 hour blocks) to find your daytime peak (acrophase), overnight low (nadir), swing size, and lag behind your activity peak.",
             citation = "Refinetti 2007 · Bowman 2021",
             headline = hrCosinor.nadirHour?.let { "Low ${formatClockHm(it)}" },
         ) {
@@ -182,10 +182,10 @@ fun buildRhythmCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
         val biphasic = remember(ctx.summary) { computeBiphasicHarmonic(ctx.summary) }
         DomainCard(
             title = "Biphasic 12h Rhythm",
-            question = "Does your daytime movement follow one peak or split around a midday dip?",
+            question = "Does your daytime movement have one broad peak or dip in the afternoon?",
             state = biphasic.state,
-            source = "summary.activityProfile (complete 24-hour calendar days averaged to 24 hourly MET means).",
-            method = "Fits a two-component orthogonal Fourier model combining a 24-hour circadian wave and a 12-hour ultradian harmonic. Compares the 12h-to-24h amplitude ratio, added variance explained (12h R²), and searches the fitted daytime curve for a local afternoon dip between 11:00 and 17:00.",
+            source = "summary.activityProfile (complete 24 hour days averaged into 24 hourly MET values).",
+            method = "Fits a 24 hour circadian wave plus a 12 hour harmonic (Fourier model) to test whether your day has one peak or splits around an afternoon dip between 11:00 and 17:00. Reports the 12h to 24h amplitude ratio and added variance explained (12h R²).",
             citation = "Cornelissen 2014 · Monk 2005",
             headline = biphasic.middayDipHour?.let { "Dip ${formatClockHm(it)}" }
                 ?: biphasic.patternLabel?.replaceFirstChar { it.uppercaseChar() },
@@ -208,10 +208,10 @@ fun buildRhythmCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
         val phaseMap = remember(ctx.summary, ctx.hourlyHrRaw) { computePhaseAlignment(ctx.summary, ctx.hourlyHrRaw) }
         DomainCard(
             title = "Circadian Phase Map",
-            question = "How are your sleep midpoint, rest trough, and daytime activity peak aligned?",
+            question = "How well do your sleep midpoint, quietest rest, and daily peak line up?",
             state = phaseMap.state,
-            source = "summary.nights (primary sleep start and end times), summary.activityProfile (cosinor peak and L5 rest), and optional Core.hourlyHr nadir.",
-            method = "Computes the forward phase angle on a 24-hour dial from median overnight sleep midpoint to daytime activity acrophase (typically 9.5 to 14.0 hours in entrained adults), plus the signed offset between nocturnal L5 stillness center and sleep midpoint.",
+            source = "summary.nights (primary sleep start and end), summary.activityProfile (cosinor peak and L5 rest), and optional Core.hourlyHr low.",
+            method = "Plots the gap around a 24 hour dial from your median sleep midpoint to your daytime activity peak (typically 9.5 to 14.0 hours on a steady schedule), plus the offset between your quietest 5 hours (L5) and sleep midpoint.",
             citation = "Roenneberg 2012 · Refinetti 2007",
             headline = phaseMap.sleepToActivityAngleH?.let { "${fmt(it, 1)}h angle" },
         ) {
@@ -236,8 +236,8 @@ fun buildRhythmCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
             title = "Active vs Rest Amplitude",
             question = "How sharply do your most active 10 hours stand out from your quietest 5 hours?",
             state = npcra.state,
-            source = "summary.activityProfile (96 fifteen-minute MET bins per complete day).",
-            method = "Averages days into a 96-bin 24-hour template, finds the highest contiguous 10-hour window (M10) and lowest contiguous 5-hour window (L5) wrapping across midnight, and computes Relative Amplitude RA = (M10 - L5) / (M10 + L5) on a 0 to 1 scale.",
+            source = "summary.activityProfile (96 fifteen minute MET bins per complete day).",
+            method = "Averages your days into a 24 hour profile (96 bins), finds your busiest 10 hour stretch (M10) and quietest 5 hour stretch (L5) even across midnight, and scores the contrast as Relative Amplitude RA = (M10 - L5) / (M10 + L5) on a 0 to 1 scale.",
             citation = "Van Someren 1999 · Witting 1990",
             headline = npcra.relativeAmplitude?.let { "RA ${fmt(it, 2)}" },
         ) {
@@ -259,10 +259,10 @@ fun buildRhythmCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
         val stability = remember(ctx.summary) { computeStabilityFragmentation(ctx.summary) }
         DomainCard(
             title = "Stability & Fragmentation",
-            question = "How steady is your rhythm across days and how smooth is it within days?",
+            question = "How steady is your schedule across days, and how smooth is each day?",
             state = stability.state,
-            source = "summary.activityProfile (complete 24-hour days aggregated to 24 hourly MET means).",
-            method = "Computes nonparametric Interdaily Stability (IS, 0 to 1: ratio of hourly-mean variance to total variance, measuring day-to-day lock to the 24-hour cycle) and Intradaily Variability (IV, 0 to 2+: ratio of mean squared hour-to-hour transitions to total variance, measuring rest-activity fragmentation).",
+            source = "summary.activityProfile (complete 24 hour days averaged into 24 hourly MET values).",
+            method = "Computes Interdaily Stability (IS, 0 to 1: how closely your daily pattern repeats from day to day) and Intradaily Variability (IV, 0 to 2+: how choppy hour to hour switches are between rest and activity). Higher IS and lower IV point to a steadier rhythm.",
             citation = "Van Someren 1999",
             headline = stability.interdailyStability?.let { "IS ${fmt(it, 2)}" },
         ) {
@@ -270,8 +270,8 @@ fun buildRhythmCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
                 IsIvGaugeChart(summary = stability)
                 StatRow(
                     listOf(
-                        "is (0-1)" to fmt(stability.interdailyStability, 2),
-                        "iv (0-2)" to fmt(stability.intradailyVariability, 2),
+                        "is (0 to 1)" to fmt(stability.interdailyStability, 2),
+                        "iv (0 to 2)" to fmt(stability.intradailyVariability, 2),
                         "peak switch" to (stability.highestSwitchBlock ?: "--"),
                         "days" to "${stability.daysCount}",
                     )
@@ -284,10 +284,10 @@ fun buildRhythmCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
         val peakDrift = remember(ctx.summary) { computeDailyPeakDrift(ctx.summary) }
         DomainCard(
             title = "Daily Peak Drift",
-            question = "Does your daily movement peak stay locked to one hour or drift across days?",
+            question = "Does your daily movement peak stay near one hour or drift across days?",
             state = peakDrift.state,
-            source = "summary.activityProfile (per-day 24-hour cosinor acrophase across complete days).",
-            method = "Fits a 24-hour cosinor peak hour to each day separately, then applies circular statistics to compute circular mean peak time, resultant vector length R (0 to 1), Batschelet circular standard deviation sqrt(-2 * ln(R)) in hours, and median day-to-day shift.",
+            source = "summary.activityProfile (daily 24 hour cosinor peak hour across complete days).",
+            method = "Finds the peak activity hour for each day, then uses Batschelet circular statistics to compute your average peak time, lock strength R (0 to 1), circular spread sqrt(-2 * ln(R)) in hours, and median day to day shift.",
             citation = "Batschelet 1981 · Refinetti 2007",
             headline = peakDrift.circularSdHours?.let { "±${fmt(it, 1)}h SD" },
         ) {
@@ -318,7 +318,7 @@ fun buildRhythmCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
             question = "Where does your natural sleep clock sit from early lark to late owl?",
             state = chronotype.state,
             source = "summary.nights (primary overnight sleeps of 3+ hours split into Mon to Fri workdays and Sat to Sun free days).",
-            method = "Computes the Munich ChronoType Questionnaire wearable estimate MSFsc: median free-day sleep midpoint minus half of weekend catch-up sleep (SDf - SDweek)/2 whenever weekend sleep exceeds workday sleep.",
+            method = "Estimates your sleep debt corrected chronotype (MSFsc from the Munich ChronoType Questionnaire): your median weekend sleep midpoint minus half of your weekend catch up sleep (SDf - SDweek)/2 whenever weekend sleep runs longer than workday sleep.",
             citation = "Roenneberg 2012",
             headline = chronotype.category?.label,
         ) {
@@ -342,8 +342,8 @@ fun buildRhythmCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
             title = "Social Jetlag",
             question = "How much does your sleep midpoint shift between workdays and weekends?",
             state = socialJetlag.state,
-            source = "summary.nights (primary sleeps waking Mon to Fri vs Sat to Sun via computeSleepChronobiology).",
-            method = "Measures absolute weekend-to-workday midpoint shift |MSF - MSW| (Wittmann 2006) along with signed shift direction and sleep-debt-corrected social jetlag SJLsc based on sleep onset or offset shift (Jankowski 2017).",
+            source = "summary.nights (primary sleeps waking Mon to Fri vs Sat to Sun).",
+            method = "Measures how much your sleep midpoint shifts between workdays and weekends |MSF - MSW| (Wittmann 2006), plus the direction and sleep debt corrected social jetlag SJLsc (Jankowski 2017).",
             citation = "Wittmann 2006 · Jankowski 2017",
             headline = socialJetlag.socialJetlagMin?.let { formatUnsignedMinutes(it) },
         ) {
@@ -375,8 +375,8 @@ fun buildRhythmCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
             title = "Weekly Rhythm",
             question = "How do your steps, miles, sleep, and HRV vary from Monday to Sunday?",
             state = weekly.state,
-            source = "summary.activityDaily (steps and distance in miles) and summary.nights (primary time in bed and HRV) grouped by calendar weekday.",
-            method = "Averages each observed Monday through Sunday bucket independently without imputing missing days as zero, plotting a dashed cross-week reference mean.",
+            source = "summary.activityDaily (steps and miles) and summary.nights (primary time in bed and HRV) grouped by weekday.",
+            method = "Averages each recorded Monday through Sunday bucket without filling missing days with zero, and plots a dashed weekly average line.",
             headline = peakBucket?.let { "${it.shortLabel} peak" },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -414,10 +414,10 @@ fun buildRhythmCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
         val leadRow = contrast.rows.firstOrNull()
         DomainCard(
             title = "Weekday vs Weekend",
-            question = "How do your workdays compare against your weekends across sleep, steps, and HRV?",
+            question = "How do your workdays compare with your weekends across sleep, steps, and HRV?",
             state = contrast.state,
-            source = "summary.nights (primary sleep midpoint, time in bed, HRV) and summary.activityDaily (steps) split into Mon to Fri vs Sat to Sun.",
-            method = "Compares observed Monday through Friday averages (and noon-shifted median sleep midpoint) directly against Saturday and Sunday values for each metric with observations in both groups.",
+            source = "summary.nights (sleep midpoint, time in bed, HRV) and summary.activityDaily (steps) split into Mon to Fri vs Sat to Sun.",
+            method = "Compares recorded Monday through Friday averages (and median sleep midpoint wrapped across midnight) against Saturday and Sunday values for each metric present in both groups.",
             headline = leadRow?.deltaDisplay,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

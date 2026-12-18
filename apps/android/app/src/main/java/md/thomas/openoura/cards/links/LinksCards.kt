@@ -54,8 +54,8 @@ fun StrongestLinksCard(result: StrongestLinksResult, modifier: Modifier = Modifi
         title = "Strongest Links",
         question = "Which pairs of your metrics move together most reliably?",
         state = result.state,
-        source = "summary.nights (wakeYmd, hrv_ms, rhr, in_bed_h, skin_temp, efficiency, start), summary.activity_daily (steps, active_kcal)",
-        method = "Computes Spearman rank correlation rho, Pearson r, and exact Student-t two-sided p-values across 12 candidate pairs with at least 5 paired observations, then adjusts p-values for multiple testing using the Benjamini-Hochberg false discovery rate procedure. Ranks verified pairs (q < 0.10) first, then magnitude of rho.",
+        source = "summary.nights (wakeYmd, hrv_ms, rhr, in_bed_h, skin_temp, efficiency, start) and summary.activity_daily (steps, active_kcal)",
+        method = "Tests 12 metric pairs with at least 5 shared days using Spearman rho, Pearson r, and two sided p values, then adjusts for multiple testing with Benjamini-Hochberg false discovery rate (FDR). Verified links (q < 0.10) rank first, followed by strongest rho.",
         citation = "Benjamini & Hochberg 1995",
         headline = headline,
         modifier = modifier,
@@ -78,10 +78,10 @@ fun CorrelationMatrixCard(result: CorrelationMatrixResult, modifier: Modifier = 
     val headline = result.strongestPair?.let { "${it.rowLabel}/${it.colLabel} ${fmtSigned(it.rho, 2)}" }
     DomainCard(
         title = "Correlation Matrix",
-        question = "How do all eight daily sleep, cardiac, thermal, and movement metrics correlate?",
+        question = "How do your eight daily sleep, heart, temperature, and activity metrics relate?",
         state = result.state,
-        source = "summary.nights (hrv_ms, rhr, in_bed_h, efficiency, skin_temp in °F vs personal median, noon-shifted start) and summary.activity_daily (steps, active_kcal), aligned by wakeYmd",
-        method = "Builds an 8 by 8 symmetric Spearman rank correlation matrix on calendar wake date D. Each cell requires at least 5 paired finite days; metrics without enough observations (such as efficiency without sleep staging) remain unshaded without blocking other pairs.",
+        source = "summary.nights (hrv_ms, rhr, in_bed_h, efficiency, skin_temp in °F vs median, bedtime) and summary.activity_daily (steps, active_kcal) matched by wake date",
+        method = "Builds an 8 by 8 grid of Spearman rank correlations on calendar wake date D. Each cell needs at least 5 shared days; metrics without enough readings (such as efficiency without sleep stages) stay blank without holding back other pairs.",
         citation = "Spearman 1904",
         headline = headline,
         modifier = modifier,
@@ -108,10 +108,10 @@ fun ActivityRecoveryCard(result: ActivityToRecoveryResult, modifier: Modifier = 
         ?: stats.spearmanRho?.let { "rho ${fmtSigned(it, 2)}" }
     DomainCard(
         title = "Activity and Recovery",
-        question = "Does moving more during the day raise or suppress tonight's autonomic recovery?",
+        question = "Does moving more during the day lift or drain tonight's HRV?",
         state = result.state,
         source = "summary.activity_daily (day D steps, active_kcal) paired with summary.nights waking on D+1 (hrv_ms, rhr)",
-        method = "Pairs waking day D movement with the sleep ending on morning D+1 so daytime load precedes that night's autonomic recovery. Fits ordinary least squares regression (ms HRV per ${result.slopeUnitLabel}) alongside Pearson r with a Fisher-z 95% confidence interval and Spearman rho.",
+        method = "Pairs daytime movement on day D with the sleep ending on morning D+1 so daytime load comes before tonight's recovery. Fits a straight trend line (ms HRV per ${result.slopeUnitLabel}) alongside Spearman rho and Pearson r with a 95% Fisher z confidence interval.",
         citation = "Fisher 1921; Plews 2013",
         headline = headline,
         modifier = modifier,
@@ -151,10 +151,10 @@ fun ActivitySleepCard(result: ActivityToSleepResult, modifier: Modifier = Modifi
         ?: stats.spearmanRho?.let { "rho ${fmtSigned(it, 2)}" }
     DomainCard(
         title = "Activity and Sleep",
-        question = "Does higher daytime movement lead to longer or more efficient sleep that night?",
+        question = "Do more active days lead to longer or more efficient sleep that night?",
         state = result.state,
-        source = "summary.activity_daily (day D active_kcal, steps), summary.activity_profile (MET-minutes), paired with summary.nights waking on D+1 (in_bed_h, efficiency)",
-        method = "Aligns daytime D energy output with the sleep starting that evening (wake date D+1). Estimates minutes of sleep change per ${result.slopeUnitLabel} via ordinary least squares, with Pearson r, Fisher-z 95% CI, Spearman rho, and an optional efficiency check when sleep staging is present.",
+        source = "summary.activity_daily (day D active_kcal, steps) and summary.activity_profile (MET-min), paired with summary.nights waking on D+1 (in_bed_h, efficiency)",
+        method = "Matches daytime effort on day D with that evening's sleep (wake date D+1) to estimate how many sleep minutes change per ${result.slopeUnitLabel}. Reports the linear slope, Spearman rho, Pearson r (95% Fisher z CI), and a sleep efficiency check when staging data exists.",
         citation = "Kline 2014; Fisher 1921",
         headline = headline,
         modifier = modifier,
@@ -194,10 +194,10 @@ fun BedtimeRecoveryCard(result: BedtimeToRecoveryResult, modifier: Modifier = Mo
         ?: stats.spearmanRho?.let { "rho ${fmtSigned(it, 2)}" }
     DomainCard(
         title = "Bedtime and Recovery",
-        question = "Does going to bed later lower that night's HRV or cut sleep shorter?",
+        question = "Does going to bed later hurt tonight's HRV or cut sleep shorter?",
         state = result.state,
-        source = "summary.nights (start shifted around noon, hrv_ms, in_bed_h, rhr) on the same primary night",
-        method = "Unwraps sleep onset around noon (hours before 12:00 shift by +24h so 23:30 and 00:30 stay continuous) and regresses nightly HRV, in-bed duration, and resting HR on bedtime hour using ordinary least squares, Spearman rho, and a Fisher-z 95% confidence interval.",
+        source = "summary.nights (bedtime wrapped across midnight, hrv_ms, in_bed_h, rhr) on the same night",
+        method = "Keeps bedtimes continuous across midnight (so 23:30 and 00:30 sit an hour apart) and tracks how HRV, time in bed, and resting HR shift for each hour later you turn in, reporting linear slopes, Spearman rho, and Pearson r (95% Fisher z CI).",
         citation = "Werner 2015; Fisher 1921",
         headline = headline,
         modifier = modifier,
@@ -237,10 +237,10 @@ fun SleepNextActivityCard(result: SleepToNextActivityResult, modifier: Modifier 
         ?: stats.spearmanRho?.let { "rho ${fmtSigned(it, 2)}" }
     DomainCard(
         title = "Sleep and Next Activity",
-        question = "Does sleeping longer lead to more steps and active calories the next day?",
+        question = "Does a longer night of sleep lead to more steps and active calories the next day?",
         state = result.state,
         source = "summary.nights waking on morning D (in_bed_h) paired with summary.activity_daily on day D (steps, active_kcal)",
-        method = "Tests the reverse direction from activity-to-sleep by pairing the primary sleep ending on morning D with movement accumulated during waking day D. Fits ordinary least squares slopes (steps and active cal per extra hour of sleep), Spearman rho, and a Fisher-z 95% confidence interval.",
+        method = "Checks the reverse direction: whether sleeping longer into morning D predicts more steps and active calories over that waking day. Reports linear steps and calorie change per extra hour of sleep, plus Spearman rho and Pearson r (95% Fisher z CI).",
         citation = "Baron 2013; Lambiase 2013",
         headline = headline,
         modifier = modifier,
@@ -280,10 +280,10 @@ fun ThermalCardiacCard(result: ThermalCardiacResult, modifier: Modifier = Modifi
         ?: stats.spearmanRho?.let { "rho ${fmtSigned(it, 2)}" }
     DomainCard(
         title = "Thermal Cardiac Coupling",
-        question = "How much do resting heart rate and HRV shift per degree of skin temperature change?",
+        question = "How much do resting heart rate and HRV shift for each degree of skin temperature change?",
         state = result.state,
-        source = "summary.nights (skin_temp converted to °F deviation vs personal median, rhr, hrv_ms) on the same primary night",
-        method = "Computes nightly skin temperature deviation in °F relative to personal median and regresses nightly RHR (bpm per +1°F) and HRV (ms per +1°F) on deviation. Estimates the van 't Hoff Q10 coefficient from log(RHR) vs temperature in °C and plots Karjalainen's reference fever slope (+4.7 bpm per +1°F, or +8.5 bpm per +1°C).",
+        source = "summary.nights (skin_temp °F offset vs median, rhr, hrv_ms) on the same night",
+        method = "Compares each night's skin temperature offset (°F vs personal median) with that night's resting HR (bpm per +1°F) and HRV (ms per +1°F). Estimates the van 't Hoff Q10 rate factor and overlays Karjalainen's fever reference slope (+4.7 bpm per +1°F, or +8.5 bpm per +1°C).",
         citation = "Karjalainen 1986",
         headline = headline,
         modifier = modifier,
@@ -327,10 +327,10 @@ fun ActivityExperimentCard(result: Nof1ExperimentResult, modifier: Modifier = Mo
     val headline = primary?.let { "${fmtSigned(it.effect.meanDiff, 1)} ${it.unit}" }
     DomainCard(
         title = "Active vs Quiet Days",
-        question = "How does tonight's recovery differ after your higher-step days versus quieter days?",
+        question = "How does tonight's recovery differ after higher step days vs quieter days?",
         state = result.state,
-        source = "summary.activity_daily (day D steps) split at personal median, compared on summary.nights waking D+1 (hrv_ms, rhr)",
-        method = "Splits observed days at your personal median step count without placing tied days in opposite arms (at least 3 days per arm). Computes group means, mean difference, small-sample bias-corrected Hedges' g, and deterministic 1,000-resample percentile bootstrap 95% confidence intervals.",
+        source = "summary.activity_daily (day D steps) split at your median, compared on summary.nights waking D+1 (hrv_ms, rhr)",
+        method = "Splits your days at your personal median step count (keeping tied days in the same group, minimum 3 days each) to compare next night HRV and resting HR. Effect sizes use Hedges' g with 95% bootstrap confidence intervals across 1,000 resamples.",
         citation = "Hedges 1981; Efron 1993",
         headline = headline,
         modifier = modifier,
@@ -355,10 +355,10 @@ fun BedtimeExperimentCard(result: Nof1ExperimentResult, modifier: Modifier = Mod
     val headline = primary?.let { "${fmtSigned(it.effect.meanDiff, 1)} ${it.unit}" }
     DomainCard(
         title = "Early vs Late Bedtime",
-        question = "Do earlier bedtimes produce better HRV, resting HR, and sleep length than later nights?",
+        question = "Do earlier bedtimes bring better HRV, resting HR, and sleep length than late nights?",
         state = result.state,
-        source = "summary.nights (noon-shifted start time) split at personal median, compared on hrv_ms, rhr, and in_bed_h",
-        method = "Splits primary nights at your personal median noon-shifted bedtime (at least 3 nights per arm) and compares Early minus Late group means with bias-corrected Hedges' g and deterministic 1,000-resample bootstrap 95% confidence intervals.",
+        source = "summary.nights (bedtime wrapped across midnight) split at your median, compared on hrv_ms, rhr, and in_bed_h",
+        method = "Divides nights at your median bedtime (at least 3 nights per side) and subtracts Late from Early averages. Reports raw differences alongside Hedges' g and 1,000 resample 95% bootstrap intervals so you can see whether the gap is real or noise.",
         citation = "Hedges 1981; Efron 1993",
         headline = headline,
         modifier = modifier,
@@ -386,10 +386,10 @@ fun SleepThresholdExperimentCard(result: Nof1ExperimentResult, modifier: Modifie
     }
     DomainCard(
         title = "Short vs Full Sleep",
-        question = "How do nights under 7 hours compare with 7+ hour nights on next-day steps and vitals?",
+        question = "How do nights under 7 hours compare with 7+ hour nights on next day steps and vitals?",
         state = result.state,
         source = "summary.nights (in_bed_h split at 7.0 h, hrv_ms, rhr) paired with summary.activity_daily on wake date D (steps, active_kcal)",
-        method = "Groups mornings into Full (>= 7.0 h) versus Short (< 7.0 h) nights per the AASM/SRS adult sleep threshold, requiring at least 3 nights in each arm. Reports Full minus Short differences with bias-corrected Hedges' g and 1,000-resample bootstrap 95% confidence intervals.",
+        method = "Uses the 7 hour AASM/SRS adult sleep benchmark to separate Full (>= 7.0 h) from Short (< 7.0 h) nights (at least 3 nights per group), showing Full minus Short gaps with Hedges' g and 95% bootstrap confidence intervals (1,000 resamples).",
         citation = "Watson 2015; Hedges 1981; Efron 1993",
         headline = headline,
         modifier = modifier,
@@ -415,10 +415,10 @@ fun LiveHrMotionCard(result: LiveCouplingResult, modifier: Modifier = Modifier) 
         ?: stats.spearmanRho?.let { "rho ${fmtSigned(it, 2)}" }
     DomainCard(
         title = "Live HR and Motion",
-        question = "How sharply does your heart rate respond to movement in real time today?",
+        question = "How sharply does your heart rate rise with movement today?",
         state = result.state,
-        source = "Raw events tag 128/96 (hr_bpm, ibi_ms) paired in 5-min bins with tag 80 (met) or tag 71 (motion_seconds); falls back to hourlyHrRaw + summary.activity_profile",
-        method = "Aligns concurrent heart rate and motion samples in 5-minute buckets via RingClock timestamps (no full nights required). Fits ordinary least squares cardiac-to-movement slope (${result.slopeUnitLabel}) alongside Pearson r with Fisher-z 95% CI and Spearman rho.",
+        source = "Raw ring heart rate (tag 128/96) paired in 5 minute bins with MET (tag 80) or motion (tag 71), falling back to hourly HR and activity profiles",
+        method = "Matches heart rate and movement readings in 5 minute RingClock windows so this works from day 1 without full nights. Fits your heart rate response slope (${result.slopeUnitLabel}) with Pearson r (95% Fisher z CI) and Spearman rho.",
         citation = "Brage 2004; Fisher 1921",
         headline = headline,
         modifier = modifier,
@@ -460,8 +460,8 @@ fun LiveHrTempCard(result: LiveCouplingResult, modifier: Modifier = Modifier) {
         title = "Live HR and Temp",
         question = "How does your live heart rate track finger skin temperature changes?",
         state = result.state,
-        source = "Raw events tag 128/96 (hr_bpm, ibi_ms) paired in 5-min bins with tag 70/105 (temps_c converted to °F); falls back to latest night series hr and temp lanes",
-        method = "Pairs median heart rate and median finger skin temperature (°F) within matching 5-minute windows. Cooler skin paired with higher heart rate reflects peripheral vasoconstriction during sympathetic drive, while warmer skin with lower heart rate tracks peripheral vasodilation.",
+        source = "Raw ring heart rate (tag 128/96) paired in 5 minute bins with skin temperature (tag 70/105 in °F), falling back to the latest night series",
+        method = "Pairs median heart rate and finger skin temperature (°F) in matching 5 minute windows. Cooler fingers with a higher pulse point to narrowed blood vessels under stress (vasoconstriction), while warmer fingers with a lower pulse point to relaxed circulation (vasodilation).",
         citation = "Kistler 1998; Fisher 1921",
         headline = headline,
         modifier = modifier,
@@ -498,10 +498,10 @@ fun LagExplorerCard(result: LagExplorerResult, modifier: Modifier = Modifier) {
     val headline = "${result.readyPairCount}/${result.pairs.size} ready"
     DomainCard(
         title = "Lag Explorer",
-        question = "Do cross-metric effects show up the same evening or carry over to the next day?",
+        question = "Do effects between habits and recovery show up the same evening or carry over to the next day?",
         state = result.state,
         source = "summary.activity_daily (steps, active_kcal) and summary.nights (hrv_ms, rhr, in_bed_h) aligned across wake dates D, D+1, and D+2",
-        method = "Computes Spearman rank correlation rho at immediate Lag 0 (day D activity vs night D+1, or morning D sleep vs day D steps) beside carry-over Lag 1 (day D activity vs night D+2, or morning D sleep vs day D+1 steps) across four core pairs, each requiring at least 5 paired observations.",
+        method = "Compares immediate Lag 0 Spearman correlations (same evening or same morning) against carryover Lag 1 (one day later) across four core pairs, requiring at least 5 shared days each.",
         citation = "Box 1970; Kline 2014",
         headline = headline,
         modifier = modifier,

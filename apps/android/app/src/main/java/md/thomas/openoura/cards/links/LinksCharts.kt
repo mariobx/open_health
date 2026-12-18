@@ -755,7 +755,7 @@ fun LagComparisonChart(
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             LegendSwatch(colors.ink, "Lag 0 (immediate)")
-            LegendSwatch(colors.chart.copy(alpha = 0.45f), "Lag 1 (carry-over)")
+            LegendSwatch(colors.chart.copy(alpha = 0.45f), "Lag 1 (carryover)")
         }
 
         for (item in result.pairs) {

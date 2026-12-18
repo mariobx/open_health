@@ -174,7 +174,7 @@ fun DnaScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             val addRes = withContext(Dispatchers.IO) { DnaRepository.fetchPgsScore(context, normalized) }
             addRes.onSuccess { msg ->
                 pgsInput = ""
-                pgsStatus = "$msg. Re-scoring genome..."
+                pgsStatus = "$msg. Rescoring genome..."
                 pgsStatusIsError = false
                 loading = true
                 val reportRes = withContext(Dispatchers.IO) { DnaRepository.fetchFullReport(context) }
@@ -184,7 +184,7 @@ fun DnaScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     pgsStatus = "$msg · scored"
                     pgsStatusIsError = false
                 }.onFailure { err ->
-                    pgsStatus = "$msg (re-score failed: ${err.message ?: "error"})"
+                    pgsStatus = "$msg (rescore failed: ${err.message ?: "error"})"
                     pgsStatusIsError = true
                 }
                 loading = false
@@ -255,7 +255,7 @@ fun DnaScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         loading && report == null -> "fetching genome report from hub..."
                         loading -> "refreshing from hub..."
                         formattedCacheStamp != null -> "offline cache · $formattedCacheStamp"
-                        else -> "self-hosted homelab genetics"
+                        else -> "self hosted homelab genetics"
                     }
                     Text(
                         text = statusLine,
@@ -290,7 +290,7 @@ fun DnaScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         ) {
                             ObsTag("DNA LAB")
                             if (loading) {
-                                EmptyNote("Scoring traits and polygenic models on your homelab hub...")
+                                EmptyNote("Scoring your traits and polygenic models on your hub...")
                             } else if (errorMessage != null) {
                                 Text(
                                     text = errorMessage ?: "",
@@ -298,7 +298,7 @@ fun DnaScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                                     fontSize = 12.sp,
                                     color = colors.bad,
                                 )
-                                EmptyNote("Verify your Manzi hub URL and Basic Auth credentials in Sync, then retry.")
+                                EmptyNote("Check your Manzi hub URL and login in Sync, then try again.")
                                 ActionRow("Retry DNA fetch from Hub") { refreshFromHub() }
                             } else {
                                 EmptyNote("No cached DNA report on this device yet.")
@@ -580,7 +580,7 @@ private fun SnpLookupCard(
     ) {
         ObsTag("LIVE 595K SNP LOOKUP")
         Text(
-            text = "Query any rsID or chromosome coordinate (chr:pos) directly across your full VCF on your homelab hub.",
+            text = "Look up any rsID or chromosome position (chr:pos) in your full genome file on your hub.",
             fontFamily = Obs.prose,
             fontSize = 12.sp,
             lineHeight = 16.sp,
@@ -658,7 +658,7 @@ private fun SnpLookupCard(
             } else {
                 val v = result.variant
                 val geno = when {
-                    v.noCall -> "no-call"
+                    v.noCall -> "no call"
                     v.alleles.isNotEmpty() -> v.alleles.joinToString("")
                     else -> "--"
                 }
@@ -735,7 +735,7 @@ private fun SnpLookupCard(
         }
 
         Text(
-            text = "All lookups stay between your phone and your self-hosted hub. Zero genome data is sent to third parties.",
+            text = "All lookups stay between your phone and your self hosted hub. No genome data is sent to third parties.",
             fontFamily = Obs.prose,
             fontSize = 11.sp,
             color = colors.muted,
@@ -874,7 +874,7 @@ private fun TraitCard(
     val mag = DnaRepository.normalizeMagnitude(trait.interp?.magnitude)
     val genoDisplay = when {
         !trait.found -> "--"
-        trait.noCall -> "no-call"
+        trait.noCall -> "no call"
         !trait.genotype.isNullOrBlank() -> trait.genotype
         else -> "--"
     }
@@ -924,7 +924,7 @@ private fun TraitCard(
                 if (isMatched) {
                     DnaMagnitudePill(magnitude = mag)
                 } else {
-                    DnaMonoBadge(text = if (trait.noCall) "no-call" else "missing", accent = colors.muted)
+                    DnaMonoBadge(text = if (trait.noCall) "no call" else "missing", accent = colors.muted)
                 }
             }
         }
@@ -1036,7 +1036,7 @@ private fun PgsFetcherCard(
             )
         }
         Text(
-            text = "Downloads public EBI PGS Catalog weights onto your hub and re-scores locally. Zero DNA leaves your server.",
+            text = "Downloads public EBI PGS Catalog weights onto your hub and rescores locally. No DNA leaves your server.",
             fontFamily = Obs.prose,
             fontSize = 12.sp,
             color = colors.muted,

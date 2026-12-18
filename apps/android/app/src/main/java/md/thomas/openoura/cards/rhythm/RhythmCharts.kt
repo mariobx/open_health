@@ -166,7 +166,7 @@ fun CircadianTempClockChart(
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ClockLegendDot(colors.ink, "median °F")
-            ClockLegendDot(colors.deep.copy(alpha = 0.45f), "night 20-06h")
+            ClockLegendDot(colors.deep.copy(alpha = 0.45f), "night 20 to 06h")
         }
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -413,7 +413,7 @@ fun BiphasicHarmonicChart(
 ) {
     val colors = Obs.colors
     if (summary.observedHourly.size != 24 || summary.fittedCombinedCurve96.isEmpty()) {
-        EmptyNote("Need at least 3 full activity days for harmonic decomposition.", modifier)
+        EmptyNote("Need at least 3 full activity days for a 12 hour rhythm fit.", modifier)
         return
     }
 
@@ -804,7 +804,7 @@ fun IsIvGaugeChart(
             val maxStep = max(summary.blockTransitions.maxOf { it.meanHourlyStepMet }, 1e-6)
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
-                    text = "HOURLY TRANSITION INTENSITY BY 6H BLOCK",
+                    text = "ACTIVITY CHANGES BY 6H BLOCK",
                     fontFamily = Obs.mono,
                     fontSize = 9.sp,
                     letterSpacing = 0.8.sp,
@@ -1119,7 +1119,7 @@ fun ChronotypeSpectrumChart(
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             AxisTick("Early (<03:00)", align = TextAlign.Start)
-            AxisTick("Mid (04-05)", align = TextAlign.Center)
+            AxisTick("Mid (04 to 05)", align = TextAlign.Center)
             AxisTick("Late (>06:00)", align = TextAlign.End)
         }
     }
@@ -1235,8 +1235,8 @@ fun WeekdayWeekendContrastChart(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text("METRIC", Modifier.weight(1.3f), fontFamily = Obs.mono, fontSize = 9.sp, letterSpacing = 0.8.sp, color = colors.muted)
-            Text("MON-FRI", Modifier.weight(0.9f), fontFamily = Obs.mono, fontSize = 9.sp, letterSpacing = 0.8.sp, color = colors.muted, textAlign = TextAlign.End)
-            Text("SAT-SUN", Modifier.weight(0.9f), fontFamily = Obs.mono, fontSize = 9.sp, letterSpacing = 0.8.sp, color = colors.deep, textAlign = TextAlign.End)
+            Text("WEEKDAY", Modifier.weight(0.9f), fontFamily = Obs.mono, fontSize = 9.sp, letterSpacing = 0.8.sp, color = colors.muted, textAlign = TextAlign.End)
+            Text("WEEKEND", Modifier.weight(0.9f), fontFamily = Obs.mono, fontSize = 9.sp, letterSpacing = 0.8.sp, color = colors.deep, textAlign = TextAlign.End)
             Text("SHIFT", Modifier.weight(0.9f), fontFamily = Obs.mono, fontSize = 9.sp, letterSpacing = 0.8.sp, color = colors.muted, textAlign = TextAlign.End)
         }
 

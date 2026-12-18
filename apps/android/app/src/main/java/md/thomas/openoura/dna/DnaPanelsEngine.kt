@@ -601,37 +601,37 @@ object DnaPanelsEngine {
                 "*2/*2",
                 "Poor metabolizer",
                 "watch",
-                "Two loss-of-function *2 alleles reduce clopidogrel activation and slow PPI/SSRI clearance.",
+                "Two reduced activity *2 alleles weaken clopidogrel activation and slow PPI and SSRI clearance.",
             )
             c2 == 1 && c17 == 1 -> Quad(
                 "*2/*17 (unphased)",
                 "Intermediate metabolizer (provisional)",
                 "watch",
-                "CPIC classifies *2/*17 as provisional intermediate metabolizer; clopidogrel activation may be reduced.",
+                "CPIC treats *2/*17 as a provisional intermediate metabolizer; clopidogrel activation may be lower.",
             )
             c2 == 1 -> Quad(
                 "*1/*2$partialSuffix",
                 "Intermediate metabolizer",
                 "watch",
-                "One loss-of-function *2 allele lowers CYP2C19 activity for clopidogrel and several PPIs/SSRIs.",
+                "One reduced activity *2 allele lowers CYP2C19 activity for clopidogrel and several PPIs and SSRIs.",
             )
             c17 == 2 -> Quad(
                 "*17/*17$partialSuffix",
                 "Ultrarapid metabolizer",
                 "watch",
-                "Two increased-function *17 alleles speed clearance of PPIs, escitalopram, and voriconazole.",
+                "Two higher activity *17 alleles speed up clearance of PPIs, escitalopram, and voriconazole.",
             )
             c17 == 1 -> Quad(
                 "*1/*17$partialSuffix",
                 "Rapid metabolizer",
                 "neutral",
-                "One increased-function *17 allele modestly speeds clearance of CYP2C19 substrates.",
+                "One higher activity *17 allele modestly speeds up clearance of CYP2C19 medications.",
             )
             else -> Quad(
                 "*1/*1$partialSuffix",
                 "Normal metabolizer (tested sites)",
                 if (partialSuffix.isEmpty()) "good" else "neutral",
-                "No *2 or *17 alleles detected at tested positions; rarer alleles such as *3 are not tested here.",
+                "No *2 or *17 variants found at tested sites; rarer alleles such as *3 are not tested here.",
             )
         }
 
@@ -692,13 +692,13 @@ object DnaPanelsEngine {
                 "*3/*3 (AS 0.0)",
                 "Poor metabolizer",
                 "watch",
-                "Markedly reduced CYP2C9 activity slows S-warfarin, phenytoin, and NSAID clearance.",
+                "Very low CYP2C9 activity slows S-warfarin, phenytoin, and NSAID clearance.",
             )
             c2 == 1 && c3 == 1 -> Quad(
                 "*2/*3 (AS 0.5)",
                 "Poor metabolizer",
                 "watch",
-                "Compound decreased and no-function alleles markedly slow CYP2C9 substrate clearance.",
+                "Combined reduced and inactive *2/*3 alleles strongly slow CYP2C9 medication clearance.",
             )
             c3 == 1 -> Quad(
                 "*1/*3 (AS 1.0)$partialSuffix",
@@ -710,7 +710,7 @@ object DnaPanelsEngine {
                 "*2/*2 (AS 1.0)$partialSuffix",
                 "Intermediate metabolizer",
                 "watch",
-                "Two decreased-function *2 alleles slow warfarin and NSAID metabolism.",
+                "Two reduced activity *2 alleles slow warfarin and NSAID clearance.",
             )
             c2 == 1 -> Quad(
                 "*1/*2 (AS 1.5)$partialSuffix",
@@ -722,7 +722,7 @@ object DnaPanelsEngine {
                 "*1/*1 (AS 2.0)$partialSuffix",
                 "Normal metabolizer (tested sites)",
                 if (partialSuffix.isEmpty()) "good" else "neutral",
-                "No *2 or *3 alleles detected at tested positions.",
+                "No *2 or *3 variants found at tested sites.",
             )
         }
 
@@ -784,7 +784,7 @@ object DnaPanelsEngine {
                     dip,
                     "Slow acetylator",
                     "watch",
-                    "Two slow-acetylator alleles slow clearance of isoniazid, hydralazine, and sulfonamides.",
+                    "Two slow acetylator alleles slow clearance of isoniazid, hydralazine, and sulfonamides.",
                 )
             }
             totalSlow == 1 -> {
@@ -793,14 +793,14 @@ object DnaPanelsEngine {
                     dip,
                     "Intermediate acetylator",
                     "neutral",
-                    "One slow-acetylator allele at *5 or *6; intermediate phase II acetylation rate.",
+                    "One slow acetylator allele at *5 or *6, giving an intermediate acetylation rate.",
                 )
             }
             else -> Quad(
                 "*4/*4$partialSuffix",
                 "Rapid acetylator (tested sites)",
                 if (partialSuffix.isEmpty()) "good" else "neutral",
-                "No *5 or *6 slow-acetylator alleles detected at tested positions.",
+                "No *5 or *6 slow acetylator alleles found at tested sites.",
             )
         }
 
@@ -823,7 +823,7 @@ object DnaPanelsEngine {
         val phenotype = if (matched) {
             trait.interp?.label?.takeIf { it.isNotBlank() } ?: "Called"
         } else if (trait.noCall) {
-            "No-call"
+            "No call"
         } else {
             "Not on chip"
         }
@@ -867,7 +867,7 @@ object DnaPanelsEngine {
                 status = HfeStatus.HOMOZYGOUS_C282Y,
                 label = "Homozygous C282Y",
                 magnitude = "watch",
-                summary = "Two C282Y copies carry the main genetic predisposition for hereditary hemochromatosis. Confirm iron status with serum ferritin and transferrin saturation labs.$partialNote",
+                summary = "Two C282Y copies carry the main genetic link to hereditary iron overload (hemochromatosis). Confirm with ferritin and transferrin saturation blood tests.$partialNote",
                 c282yGenotype = g282,
                 h63dGenotype = g63,
                 c282yCopies = c282y,
@@ -877,7 +877,7 @@ object DnaPanelsEngine {
                 status = HfeStatus.COMPOUND_HETEROZYGOUS,
                 label = "Compound heterozygous (C282Y + H63D)",
                 magnitude = "watch",
-                summary = "One copy each of C282Y and H63D moderately raises iron absorption tendency. Periodic ferritin labs help check iron stores before taking iron supplements.",
+                summary = "One copy each of C282Y and H63D moderately raises iron absorption. Check ferritin blood tests before taking iron supplements.",
                 c282yGenotype = g282,
                 h63dGenotype = g63,
                 c282yCopies = c282y,
@@ -887,7 +887,7 @@ object DnaPanelsEngine {
                 status = HfeStatus.HOMOZYGOUS_H63D,
                 label = "Homozygous H63D",
                 magnitude = "watch",
-                summary = "Two H63D copies modestly increase transferrin saturation, though clinical overload is uncommon alone.$partialNote",
+                summary = "Two H63D copies modestly raise iron saturation, though overload rarely happens from this alone.$partialNote",
                 c282yGenotype = g282,
                 h63dGenotype = g63,
                 c282yCopies = c282y,
@@ -897,7 +897,7 @@ object DnaPanelsEngine {
                 status = HfeStatus.C282Y_CARRIER,
                 label = "C282Y carrier",
                 magnitude = "neutral",
-                summary = "Single C282Y carrier without H63D rarely develops iron overload on its own.$partialNote",
+                summary = "One C282Y copy without H63D rarely causes iron overload on its own.$partialNote",
                 c282yGenotype = g282,
                 h63dGenotype = g63,
                 c282yCopies = c282y,
@@ -907,7 +907,7 @@ object DnaPanelsEngine {
                 status = HfeStatus.H63D_CARRIER,
                 label = "H63D carrier",
                 magnitude = "neutral",
-                summary = "Single H63D carrier has minimal standalone effect on iron stores.$partialNote",
+                summary = "One H63D copy has little standalone effect on iron stores.$partialNote",
                 c282yGenotype = g282,
                 h63dGenotype = g63,
                 c282yCopies = c282y,
@@ -917,7 +917,7 @@ object DnaPanelsEngine {
                 status = HfeStatus.NORMAL,
                 label = "No C282Y or H63D variant",
                 magnitude = if (partialNote.isEmpty()) "good" else "neutral",
-                summary = "Typical intestinal HFE iron signaling at tested loci.$partialNote",
+                summary = "Typical HFE iron regulation at tested sites.$partialNote",
                 c282yGenotype = g282,
                 h63dGenotype = g63,
                 c282yCopies = 0,
@@ -958,7 +958,7 @@ object DnaPanelsEngine {
         val subgroups = buildSubgroups(
             traits = tableTraits,
             specs = listOf(
-                "One-Carbon & Methylation" to listOf("rs1801133", "rs1801131", "rs1801394", "rs602662", "rs7946"),
+                "Folate & Methylation" to listOf("rs1801133", "rs1801131", "rs1801394", "rs602662", "rs7946"),
                 "Vitamin D & Vitamin A" to listOf("rs2282679", "rs7041", "rs2228570", "rs1544410", "rs7501331", "rs12934922"),
                 "Caffeine & Alcohol" to listOf("rs762551", "rs671", "rs1229984"),
                 "Iron & Nutrient Absorption" to listOf("rs1800562", "rs1799945", "rs855791", "rs4988235", "rs174547"),
@@ -999,7 +999,7 @@ object DnaPanelsEngine {
         val subgroups = buildSubgroups(
             traits = athleticTraits,
             specs = listOf(
-                "Power & Fiber Architecture" to listOf("rs1815739", "rs4343", "rs17602729"),
+                "Power & Muscle Fibers" to listOf("rs1815739", "rs4343", "rs17602729"),
                 "Aerobic & Oxygen Delivery" to listOf(
                     "rs8192678",
                     "rs4253778",
@@ -1150,7 +1150,7 @@ object DnaPanelsEngine {
                 "Lipids & Lp(a)" to listOf("rs10455872", "rs3798220", "rs11591147", "rs646776", "rs708272", "rs662799", "rs429358", "rs7412"),
                 "Vascular & Blood Pressure" to listOf("rs1333049", "rs10757278", "rs699", "rs5186"),
                 "Clotting Factors" to listOf("rs6025", "rs1799963"),
-                "Glycemic & Weight" to listOf("rs7903146", "rs9939609"),
+                "Blood Sugar & Weight" to listOf("rs7903146", "rs9939609"),
             ),
             overflowTitle = "Other Cardio Markers",
         )
@@ -1184,21 +1184,21 @@ object DnaPanelsEngine {
                 label = "Warrior (Val/Val)",
                 genotype = g,
                 position = 0.15f,
-                summary = "Faster catechol-O-methyltransferase breakdown clears prefrontal dopamine quickly, favoring steadiness under acute pressure.",
+                summary = "Faster COMT enzyme activity clears prefrontal dopamine quickly, supporting steadiness under acute pressure.",
             )
             "AG" -> ComtSynthesis(
                 style = ComtStyle.BALANCED,
                 label = "Balanced (Val/Met)",
                 genotype = g,
                 position = 0.50f,
-                summary = "Intermediate catecholamine clearance balances baseline prefrontal dopamine and stress resilience.",
+                summary = "Balanced COMT enzyme activity sits in the middle between steady focus and stress resilience.",
             )
             "AA" -> ComtSynthesis(
                 style = ComtStyle.WORRIER,
                 label = "Worrier (Met/Met)",
                 genotype = g,
                 position = 0.85f,
-                summary = "Slower dopamine breakdown supports higher baseline prefrontal focus alongside stronger reactivity to acute stress.",
+                summary = "Slower COMT enzyme activity keeps more dopamine active in the prefrontal cortex, supporting baseline focus with stronger reactivity to acute stress.",
             )
             else -> null
         }
@@ -1250,8 +1250,8 @@ object DnaPanelsEngine {
             traits = immuneTraits,
             specs = listOf(
                 "Antioxidant Defense" to listOf("rs4880", "rs1695", "rs1800566"),
-                "Cytokine & CRP Tone" to listOf("rs1800629", "rs1205", "rs1800896"),
-                "Mucosal Immunity & Blood" to listOf("rs601338", "rs2187668", "rs8176746"),
+                "Inflammation Signals" to listOf("rs1800629", "rs1205", "rs1800896"),
+                "Gut Immunity & Blood" to listOf("rs601338", "rs2187668", "rs8176746"),
             ),
             overflowTitle = "Other Immune Markers",
         )
@@ -1300,21 +1300,21 @@ object DnaPanelsEngine {
                 tasterAlleles = tasterAlleles,
                 maxAlleles = maxAlleles,
                 genotypeDetail = detail,
-                summary = "High PTC/PROP sensitivity makes cruciferous greens, tonic water, and dark roasts taste sharply bitter.",
+                summary = "High sensitivity to bitter compounds makes broccoli, kale, tonic water, and dark coffee taste sharply bitter.",
             )
             ratio >= 0.35 -> BitterTasteSynthesis(
                 label = "Intermediate taster (PAV/AVI)",
                 tasterAlleles = tasterAlleles,
                 maxAlleles = maxAlleles,
                 genotypeDetail = detail,
-                summary = "Moderate bitter perception across TAS2R38 positions.",
+                summary = "Moderate sensitivity to bitter compounds across your TAS2R38 markers.",
             )
             else -> BitterTasteSynthesis(
                 label = "Bitter non-taster (AVI)",
                 tasterAlleles = tasterAlleles,
                 maxAlleles = maxAlleles,
                 genotypeDetail = detail,
-                summary = "Low sensitivity to PTC/PROP thiourea bitterness in brassicas and dark greens.",
+                summary = "Low sensitivity to bitter compounds (PTC/PROP) in broccoli, cabbage, and dark greens.",
             )
         }
     }
@@ -1335,21 +1335,21 @@ object DnaPanelsEngine {
                 rVariantCopies = copies,
                 magnitude = "watch",
                 genotypeDetail = detail,
-                summary = "Two or more classic MC1R R alleles strongly link to fair skin, freckling, red hair tendency, and higher UV sunburn sensitivity.",
+                summary = "Two or more MC1R R variants strongly link to fair skin, freckles, red hair tendency, and higher sunburn sensitivity.",
             )
             copies == 1 -> Mc1rSynthesis(
                 label = "Single MC1R R carrier",
                 rVariantCopies = 1,
                 magnitude = "neutral",
                 genotypeDetail = detail,
-                summary = "One classic R allele at R151C or R160W often correlates with fairer skin or freckling.",
+                summary = "One MC1R R variant at R151C or R160W often links to fairer skin or freckles.",
             )
             else -> Mc1rSynthesis(
                 label = "No tested MC1R R variant",
                 rVariantCopies = 0,
                 magnitude = "neutral",
                 genotypeDetail = detail,
-                summary = "Neither R151C nor R160W variant detected.",
+                summary = "Neither R151C nor R160W variant found.",
             )
         }
     }
@@ -1386,7 +1386,7 @@ object DnaPanelsEngine {
         val subgroups = buildSubgroups(
             traits = tableTraits,
             specs = listOf(
-                "Taste & Olfaction" to listOf("rs713598", "rs1726866", "rs72921001", "rs4481887"),
+                "Taste & Smell" to listOf("rs713598", "rs1726866", "rs72921001", "rs4481887"),
                 "Pigmentation & UV" to listOf("rs12913832", "rs1805007", "rs1805008", "rs12203592", "rs4911414", "rs16891982", "rs1426654", "rs1126809"),
                 "Physical & Reflex" to listOf("rs17822931", "rs10427255", "rs3827760", "rs2180439", "rs7559271"),
             ),

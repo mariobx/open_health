@@ -378,7 +378,7 @@ private fun CompactTraitLine(trait: DnaTraitResult) {
                     append(lbl)
                 } else if (!matched) {
                     if (isNotEmpty()) append(" · ")
-                    append(if (trait.noCall) "no-call" else "not on chip")
+                    append(if (trait.noCall) "no call" else "not on chip")
                 }
             }
             if (sub.isNotEmpty()) {
@@ -408,10 +408,10 @@ fun GenomeCoverageCard(model: DnaPanelsEngine.CoverageSummary) {
 
     DomainCard(
         title = "Genome Call Quality",
-        question = "How much of the catalog panel and score set was called cleanly on your chip?",
+        question = "How cleanly did your DNA file read the catalog markers and score sets?",
         state = model.state,
         source = "DnaReport.file, build, traits[*].(found, noCall, category), scores[*].(matched, total)",
-        method = "Counts called sites (found and not no-call), explicit no-calls, and absent loci overall and per category, plus mean SNP coverage across evaluated scores.",
+        method = "Counts called sites, explicit no calls, and missing markers overall and by category, plus average SNP coverage across evaluated scores.",
         citation = "Sherry et al. 2001",
         headline = "$callPctInt%",
     ) {
@@ -450,7 +450,7 @@ fun GenomeCoverageCard(model: DnaPanelsEngine.CoverageSummary) {
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             LegendDot(colors.good, "Called ${model.matchedTraits}")
-            LegendDot(colors.wake, "No-call ${model.noCallTraits}")
+            LegendDot(colors.wake, "No call ${model.noCallTraits}")
             LegendDot(colors.muted.copy(alpha = 0.5f), "Missing ${model.missingTraits}")
         }
 
@@ -526,10 +526,10 @@ fun CategoryMatrixCard(
 
     DomainCard(
         title = "Category Balance",
-        question = "How do favorable, neutral, and watch variants distribute across all 8 domains?",
+        question = "How do favorable, neutral, and watch variants split across all 8 categories?",
         state = model.state,
         source = "DnaInsights.categoryCounts across sleep, athletic, nutrition, cardio, neuro, pharma, traits, immune",
-        method = "Groups matched catalog variants by category and tallies normalized good, neutral, and watch annotations.",
+        method = "Groups matched catalog variants by category and counts good, neutral, and watch results.",
         citation = "SNPedia / ClinVar",
         headline = "${model.watchCount} watch",
     ) {
@@ -660,10 +660,10 @@ fun PgxPanelCard(model: DnaPanelsEngine.PgxPanelModel) {
 
     DomainCard(
         title = "Pharmacogenomics Panel",
-        question = "Which drug-metabolizing enzymes and transporters carry altered alleles?",
+        question = "How do your genes affect how your body processes common medications?",
         state = model.state,
         source = "DnaReport.traits where category == pharma (CYP2C19, CYP2C9, VKORC1, SLCO1B1, DPYD, TPMT, UGT1A1, CYP3A5, NAT2, OPRM1, ABCB1)",
-        method = "Groups pharmacogene markers by enzyme pathway and synthesizes unphased CPIC star-allele diplotypes for CYP2C19 (*2/*17), CYP2C9 (*2/*3 activity score), and NAT2 (*5/*6).",
+        method = "Groups medication gene markers by enzyme pathway and builds unphased CPIC star allele pairs for CYP2C19 (*2/*17), CYP2C9 (*2/*3 activity score), and NAT2 (*5/*6).",
         citation = "CPIC (Lee 2022, Johnson 2017)",
         headline = headline,
     ) {
@@ -676,7 +676,7 @@ fun PgxPanelCard(model: DnaPanelsEngine.PgxPanelModel) {
                 .padding(10.dp),
         ) {
             Text(
-                text = "Educational pharmacogenetics only. Never change medication or dosing based on consumer array data; discuss clinical PGx confirmation with a clinician or pharmacist.",
+                text = "Educational pharmacogenetics only. Never change medication or dosing based on consumer DNA data; confirm any clinical PGx findings with a doctor or pharmacist.",
                 fontFamily = Obs.prose,
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
@@ -783,10 +783,10 @@ fun NutrigenomicsPanelCard(model: DnaPanelsEngine.NutrigenomicsPanelModel) {
 
     DomainCard(
         title = "Nutrigenomics & Methylation",
-        question = "How do your one-carbon, vitamin D, caffeine, iron, and nutrient pathways score?",
+        question = "How do your genes affect folate, vitamin D, caffeine, iron, and other nutrients?",
         state = model.state,
         source = "DnaReport.traits (nutrition), MTHFR rs1801133+rs1801131, HFE rs1800562+rs1799945, scores (methylation-folate, vitamin-d-pathway, caffeine-sensitivity)",
-        method = "Combines compound MTHFR and HFE diplotype checks with illustrative composite gauges and grouped nutrient-metabolism markers.",
+        method = "Combines MTHFR and HFE pair checks with summary gauges and grouped nutrient processing markers.",
         citation = "Liew 2015 · Jiang 2018 · Feder 1996",
         headline = headline,
     ) {
@@ -843,10 +843,10 @@ fun AthleticPanelCard(model: DnaPanelsEngine.AthleticPanelModel) {
 
     DomainCard(
         title = "Athletic & Recovery",
-        question = "Do your athletic variants lean toward power, endurance, or connective-tissue caution?",
+        question = "Do your athletic genes lean toward power, endurance, or tendon caution?",
         state = model.state,
         source = "DnaReport.traits (athletic: ACTN3, ACE, PPARGC1A, PPARA, COL5A1, COL1A1, IL6, MCT1, VEGFA, NOS3, ADRB2, AMPD1, GABPB1) + endurance-vs-power score",
-        method = "Places your endurance-vs-power composite (or allele balance across ACTN3, ACE, PPARGC1A, PPARA) on a spectrum and separates fiber, aerobic, and tendon/recovery loci.",
+        method = "Places your endurance vs power score (or allele mix across ACTN3, ACE, PPARGC1A, and PPARA) on a spectrum and groups muscle fiber, aerobic, and tendon recovery markers.",
         citation = "Ma et al. 2013",
         headline = shortHeadline,
     ) {
@@ -892,10 +892,10 @@ fun SleepPanelCard(model: DnaPanelsEngine.SleepPanelModel) {
 
     DomainCard(
         title = "Sleep & Circadian",
-        question = "What do your clock, sleep-depth, and caffeine-arousal variants suggest?",
+        question = "What do your body clock, sleep depth, and caffeine alertness genes suggest?",
         state = model.state,
         source = "DnaReport.traits (sleep: RGS16, CLOCK, PER2, PER3, ADA, ADORA2A, MTNR1B, ABCC9, PAX8, HCRTR2) + sleep-chronotype-morning score",
-        method = "Maps your morningness composite (or clock allele count across RGS16, CLOCK, PER2, PER3) alongside sleep homeostasis and melatonin/caffeine timing variants.",
+        method = "Maps your morningness score (or clock alleles across RGS16, CLOCK, PER2, and PER3) alongside sleep depth, melatonin, and caffeine timing markers.",
         citation = "Jones et al. 2019 · Lane et al. 2016",
         headline = shortHeadline,
     ) {
@@ -928,10 +928,10 @@ fun CardioPanelCard(model: DnaPanelsEngine.CardioPanelModel) {
 
     DomainCard(
         title = "Cardiometabolic & ApoE",
-        question = "What is your APOE haplotype alongside lipid, vascular, clotting, and glucose loci?",
+        question = "What do your APOE status and heart, cholesterol, clotting, and blood sugar genes show?",
         state = model.state,
         source = "DnaReport.traits (cardio + TCF7L2 + FTO), APOE rs429358+rs7412, scores (cardiometabolic-lipids, t2d-illustrative)",
-        method = "Resolves the unphased APOE diplotype from rs429358 and rs7412, pairs lipid and diabetes composites, and groups Lp(a), 9p21, blood pressure, and thrombophilia markers.",
+        method = "Resolves your unphased APOE pair from rs429358 and rs7412, pairs lipid and blood sugar scores, and groups Lp(a), 9p21, blood pressure, and clotting markers.",
         citation = "Bennet 2007 · Clarke 2009 · Helgadottir 2007",
         headline = headline,
     ) {
@@ -953,7 +953,7 @@ fun CardioPanelCard(model: DnaPanelsEngine.CardioPanelModel) {
                     .padding(10.dp),
             ) {
                 Text(
-                    text = "A clotting-factor watch variant (Factor V Leiden or Prothrombin G20210A) was detected. Share clinical confirmation with your doctor before surgery or long-haul travel.",
+                    text = "A clotting factor watch variant (Factor V Leiden or Prothrombin G20210A) was detected. Share lab confirmation with your doctor before surgery or long flights.",
                     fontFamily = Obs.prose,
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
@@ -993,10 +993,10 @@ fun NeuroPanelCard(model: DnaPanelsEngine.NeuroPanelModel) {
 
     DomainCard(
         title = "Neuro & Stress Response",
-        question = "How do your catecholamine, endocannabinoid, plasticity, and aging variants line up?",
+        question = "How do your stress response, dopamine, learning, and aging genes line up?",
         state = model.state,
         source = "DnaReport.traits (neuro: COMT, BDNF, OXTR, DRD2/ANKK1, HTR2A, FAAH, KIBRA, SNAP25, FOXO3, TERT, CHRNA5)",
-        method = "Places COMT Val158Met (rs4680) on the catecholamine clearance spectrum and groups stress-signaling and neuroplasticity markers.",
+        method = "Places COMT Val158Met (rs4680) on the dopamine clearance spectrum and groups stress signaling and brain plasticity markers.",
         citation = "Meyer-Lindenberg 2006 · Egan 2003 · Hariri 2009",
         headline = headline,
     ) {
@@ -1051,10 +1051,10 @@ fun ImmunePanelCard(model: DnaPanelsEngine.ImmunePanelModel) {
 
     DomainCard(
         title = "Immune & Oxidative",
-        question = "How are your antioxidant defense, cytokine, and mucosal immunity loci configured?",
+        question = "What do your antioxidant, inflammation, and gut immunity genes show?",
         state = model.state,
         source = "DnaReport.traits (immune: SOD2, GSTP1, NQO1, TNF, CRP, IL10, FUT2, HLA-DQ2.5, ABO) + oxidative-recovery score",
-        method = "Pairs the oxidative-recovery composite with mitochondrial redox enzymes, inflammatory cytokine promoters, and mucosal immunity markers.",
+        method = "Pairs your oxidative recovery score with antioxidant enzymes, inflammation signals, and gut immunity markers.",
         citation = "Carlsson 2009 · Silva 2020 · WTCCC 2007",
         headline = headline,
     ) {
@@ -1077,10 +1077,10 @@ fun SensoryTraitsCard(model: DnaPanelsEngine.SensoryTraitsPanelModel) {
 
     DomainCard(
         title = "Sensory & Physical Traits",
-        question = "What taste, smell, pigmentation, hair, and reflex traits are encoded?",
+        question = "Which taste, smell, skin, hair, and reflex traits show up in your DNA?",
         state = model.state,
         source = "DnaReport.traits (traits + TAS2R38 rs713598/rs1726866 + OR6A2 rs72921001)",
-        method = "Synthesizes two-SNP TAS2R38 bitter taste perception and MC1R red-hair/UV carrier burden alongside classic Mendelian sensory and pigmentation loci.",
+        method = "Combines two SNP TAS2R38 bitter taste markers and MC1R red hair and UV sensitivity carriers alongside classic single gene sensory and pigmentation traits.",
         citation = "Kim 2003 · Yoshiura 2006 · Eiberg 2008",
         headline = "${model.matchedTraits}/${model.totalTraits}",
     ) {
@@ -1122,10 +1122,10 @@ fun CompositeScoresCard(
 
     DomainCard(
         title = "Composite & PGS Gauges",
-        question = "Where do your 8 illustrative composites and any fetched EBI PGS Catalog scores land?",
+        question = "Where do your 8 summary scores and any EBI Polygenic Score Catalog results land?",
         state = model.state,
         source = "DnaReport.scores[*].(id, source, value, metric, fraction, matched, total, ambiguous, mismatched, band, contributors)",
-        method = "Plots band-scaled illustrative composites along their theoretical 2*|weight| span and displays raw weighted sums plus matched/total SNP coverage for EBI PGS Catalog models.",
+        method = "Plots your 8 summary scores along their possible weight range and displays raw weighted sums plus matched/total SNP coverage for any fetched EBI PGS Catalog scores.",
         citation = "Lambert et al. 2021",
         headline = "$totalCount scores",
     ) {
@@ -1140,7 +1140,7 @@ fun CompositeScoresCard(
 
         if (model.illustrativeScores.isNotEmpty()) {
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.rule))
-            ObsTag("ILLUSTRATIVE MULTI-SNP COMPOSITES")
+            ObsTag("ILLUSTRATIVE MULTI SNP COMPOSITES")
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (sc in model.illustrativeScores) {
                     val key = "${sc.source}:${sc.id}"
@@ -1157,7 +1157,7 @@ fun CompositeScoresCard(
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.rule))
             ObsTag("EBI PGS CATALOG MODELS")
             Text(
-                text = "Raw PGS sums have no absolute percentile without an ancestry-matched reference cohort; bars below show matched SNP coverage.",
+                text = "Raw PGS sums have no population percentile without an ancestry matched reference group; bars below show matched SNP coverage.",
                 fontFamily = Obs.prose,
                 fontSize = 11.sp,
                 color = colors.muted,
@@ -1210,7 +1210,7 @@ private fun FullScoreGaugeBlock(
                     score.id.takeIf { it.isNotBlank() },
                     score.category.takeIf { it.isNotBlank() }?.let(DnaPanelsEngine::displayCategoryName),
                     score.genomeBuild,
-                    if (score.logScaled) "ln-scaled" else score.weightType,
+                    if (score.logScaled) "ln scaled" else score.weightType,
                 ).joinToString(" · ")
                 if (meta.isNotEmpty()) {
                     Text(meta, fontFamily = Obs.mono, fontSize = 10.sp, color = colors.muted)
