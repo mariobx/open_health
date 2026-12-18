@@ -9,8 +9,8 @@ import org.junit.Test
 class CitationRegistryTest {
 
     @Test
-    fun registryContainsAll119UniqueStudiesWithValidHttpsUrls() {
-        assertEquals(119, CitationRegistry.all.size)
+    fun registryContainsAll138UniqueStudiesWithValidHttpsUrls() {
+        assertEquals(138, CitationRegistry.all.size)
         val keys = CitationRegistry.all.map { it.key }
         assertEquals(keys.size, keys.distinct().size)
 
@@ -156,6 +156,26 @@ class CitationRegistryTest {
             "Watson 2015; Hedges 1981; Efron 1993",
             "Werner 2015; Fisher 1921",
             "Wittmann 2006 · Jankowski 2017",
+            // New visual widgets (1-8 from B3 + 9-14 from B4)
+            "Plews 2013 · Kellmann 2018",
+            "Verkuil 2016 · Kistler 1998 · Shaffer & Ginsberg 2017",
+            "Impellizzeri 2019 · Gabbett 2016 · Bourdon 2017",
+            "Feng 2023 · Bowman 2021 · Van Someren 1999",
+            "Windred 2024 · Phillips 2017",
+            "Dijk 2009 · Ohayon 2004 · Carskadon 2011",
+            "Bianchi 2010 · Swihart 2008",
+            "Sadeh 2011 · Cole 1992",
+            "Shaffer & Ginsberg 2017 · Herzig 2018",
+            "Boudreau 2013 · Herzig 2018 · Trinder 2001",
+            "Coyle & González-Alonso 2001 · Spathis 2022",
+            "Spathis 2022 · Gonzales 2023 · Coyle & González-Alonso 2001",
+            "Saint-Maurice 2020 · Tudor-Locke 2011",
+            "Saint-Maurice 2020 · Rowlands 2019 · Bull 2020",
+            "Kräuchi 2007 · Harding 2019",
+            "Lavie 1986 · Nikbakhtian 2021",
+            "Nikbakhtian 2021 · Lavie 1986 · Werner 2015",
+            "Jones et al. 2019 · Dashti 2019 · Gonzales 2023 · Feng 2023",
+            "Jones et al. 2019 · Dashti 2019 · Ma et al. 2013 · Meyer-Lindenberg 2006",
         )
         for (raw in appCitationStrings) {
             val unresolved = CitationRegistry.unresolvedTokens(raw)
@@ -186,6 +206,18 @@ class CitationRegistryTest {
         val fao = CitationRegistry.resolveAll("FAO/WHO/UNU 2004")
         assertEquals(1, fao.size)
         assertEquals(CitationSourceKind.PDF, fao.first().kind)
+
+        val coyleAscii = CitationRegistry.lookup("Coyle & Gonzalez-Alonso 2001")
+        assertNotNull(coyleAscii)
+        assertEquals("Coyle & González-Alonso 2001", coyleAscii!!.key)
+
+        val coyleShort = CitationRegistry.lookup("coyle 2001")
+        assertNotNull(coyleShort)
+        assertEquals("Coyle & González-Alonso 2001", coyleShort!!.key)
+
+        val shafferShort = CitationRegistry.lookup("shaffer 2017")
+        assertNotNull(shafferShort)
+        assertEquals("Shaffer & Ginsberg 2017", shafferShort!!.key)
     }
 
     @Test
@@ -201,6 +233,14 @@ class CitationRegistryTest {
             "Ostchega 2011",
             "Benjamini & Hochberg 1995",
             "Lomb 1976",
+            "Bianchi 2010",
+            "Dashti 2019",
+            "Feng 2023",
+            "Gonzales 2023",
+            "Harding 2019",
+            "Herzig 2018",
+            "Shaffer & Ginsberg 2017",
+            "Spathis 2022",
         )
         for (k in directPdfKeys) {
             val ref = CitationRegistry.lookup(k)

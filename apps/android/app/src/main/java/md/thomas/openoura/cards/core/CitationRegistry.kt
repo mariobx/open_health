@@ -146,6 +146,14 @@ object CitationRegistry {
             wikiUrl = "https://en.wikipedia.org/wiki/Apnea%E2%80%93hypopnea_index",
         ),
         CitationRef(
+            key = "Bianchi 2010",
+            title = "Obstructive sleep apnea alters sleep stage transition dynamics",
+            year = 2010,
+            url = "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0011356&type=printable",
+            kind = CitationSourceKind.PDF,
+            wikiUrl = "https://en.wikipedia.org/wiki/Sleep_cycle",
+        ),
+        CitationRef(
             key = "Boer 1984",
             title = "Estimated lean body mass as an index for normalization of body fluid volumes in humans",
             year = 1984,
@@ -266,12 +274,36 @@ object CitationRegistry {
             wikiUrl = null,
         ),
         CitationRef(
+            key = "Cole 1992",
+            title = "Automatic sleep/wake identification from wrist activity",
+            year = 1992,
+            url = "https://pubmed.ncbi.nlm.nih.gov/1455130/",
+            kind = CitationSourceKind.PUBMED,
+            wikiUrl = "https://en.wikipedia.org/wiki/Actigraphy",
+        ),
+        CitationRef(
             key = "Cornelissen 2014",
             title = "Cosinor-based rhythmometry",
             year = 2014,
             url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC3991883/",
             kind = CitationSourceKind.PMC,
             wikiUrl = null,
+        ),
+        CitationRef(
+            key = "Coyle & González-Alonso 2001",
+            title = "Cardiovascular drift during prolonged exercise: new perspectives",
+            year = 2001,
+            url = "https://pubmed.ncbi.nlm.nih.gov/11337829/",
+            kind = CitationSourceKind.PUBMED,
+            wikiUrl = "https://en.wikipedia.org/wiki/Cardiovascular_drift",
+        ),
+        CitationRef(
+            key = "Dashti 2019",
+            title = "Genome-wide association study identifies genetic loci for self-reported habitual sleep duration supported by accelerometer-derived estimates",
+            year = 2019,
+            url = "https://www.nature.com/articles/s41467-019-08917-4.pdf",
+            kind = CitationSourceKind.PDF,
+            wikiUrl = "https://en.wikipedia.org/wiki/Sleep",
         ),
         CitationRef(
             key = "Deurenberg 1991",
@@ -296,6 +328,14 @@ object CitationRegistry {
             url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC5961729/",
             kind = CitationSourceKind.PMC,
             wikiUrl = "https://en.wikipedia.org/wiki/Sedentary_lifestyle",
+        ),
+        CitationRef(
+            key = "Dijk 2009",
+            title = "Regulation and functional correlates of slow wave sleep",
+            year = 2009,
+            url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC2824213/",
+            kind = CitationSourceKind.PMC,
+            wikiUrl = "https://en.wikipedia.org/wiki/Slow-wave_sleep",
         ),
         CitationRef(
             key = "Efron 1993",
@@ -338,6 +378,14 @@ object CitationRegistry {
             wikiUrl = "https://en.wikipedia.org/wiki/HFE_(gene)",
         ),
         CitationRef(
+            key = "Feng 2023",
+            title = "Associations of timing of physical activity with all-cause and cause-specific mortality in a prospective cohort study",
+            year = 2023,
+            url = "https://www.nature.com/articles/s41467-023-36546-5.pdf",
+            kind = CitationSourceKind.PDF,
+            wikiUrl = "https://en.wikipedia.org/wiki/Circadian_rhythm",
+        ),
+        CitationRef(
             key = "Fischer 2021",
             title = "Measuring sleep regularity: theoretical properties and practical usage of existing metrics",
             year = 2021,
@@ -378,6 +426,14 @@ object CitationRegistry {
             wikiUrl = "https://en.wikipedia.org/wiki/Sports_injury",
         ),
         CitationRef(
+            key = "Gonzales 2023",
+            title = "Resting heart rate is a population-level biomarker of cardiorespiratory fitness: The Fenland Study",
+            year = 2023,
+            url = "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0285272&type=printable",
+            kind = CitationSourceKind.PDF,
+            wikiUrl = "https://en.wikipedia.org/wiki/Cardiorespiratory_fitness",
+        ),
+        CitationRef(
             key = "Gries & Brooks 1996",
             title = "Normal oxyhemoglobin saturation during sleep. How low does it go?",
             year = 1996,
@@ -392,6 +448,14 @@ object CitationRegistry {
             url = "https://www.frontiersin.org/journals/physiology/articles/10.3389/fphys.2020.550572/pdf",
             kind = CitationSourceKind.PDF,
             wikiUrl = "https://en.wikipedia.org/wiki/Detrended_fluctuation_analysis",
+        ),
+        CitationRef(
+            key = "Harding 2019",
+            title = "The Temperature Dependence of Sleep",
+            year = 2019,
+            url = "https://www.frontiersin.org/journals/neuroscience/articles/10.3389/fnins.2019.00336/pdf",
+            kind = CitationSourceKind.PDF,
+            wikiUrl = "https://en.wikipedia.org/wiki/Thermoregulation",
         ),
         CitationRef(
             key = "Hariri 2009",
@@ -418,6 +482,14 @@ object CitationRegistry {
             wikiUrl = null,
         ),
         CitationRef(
+            key = "Herzig 2018",
+            title = "Reproducibility of Heart Rate Variability Is Parameter and Sleep Stage Dependent",
+            year = 2018,
+            url = "https://www.frontiersin.org/journals/physiology/articles/10.3389/fphys.2017.01100/pdf",
+            kind = CitationSourceKind.PDF,
+            wikiUrl = "https://en.wikipedia.org/wiki/Heart_rate_variability",
+        ),
+        CitationRef(
             key = "Hirshkowitz 2015",
             title = "National Sleep Foundation's sleep time duration recommendations: methodology and results summary",
             year = 2015,
@@ -432,6 +504,14 @@ object CitationRegistry {
             url = "https://en.wikipedia.org/wiki/Allan_variance",
             kind = CitationSourceKind.WIKIPEDIA,
             wikiUrl = null,
+        ),
+        CitationRef(
+            key = "Impellizzeri 2019",
+            title = "Internal and External Training Load: 15 Years On",
+            year = 2019,
+            url = "https://pubmed.ncbi.nlm.nih.gov/30614348/",
+            kind = CitationSourceKind.PUBMED,
+            wikiUrl = "https://en.wikipedia.org/wiki/Sports_science",
         ),
         CitationRef(
             key = "IPAQ 2003",
@@ -496,6 +576,14 @@ object CitationRegistry {
             url = "https://pubmed.ncbi.nlm.nih.gov/13470504/",
             kind = CitationSourceKind.PUBMED,
             wikiUrl = "https://en.wikipedia.org/wiki/Heart_rate#Karvonen_method",
+        ),
+        CitationRef(
+            key = "Kellmann 2018",
+            title = "Recovery and Performance in Sport: Consensus Statement",
+            year = 2018,
+            url = "https://pubmed.ncbi.nlm.nih.gov/29345524/",
+            kind = CitationSourceKind.PUBMED,
+            wikiUrl = "https://en.wikipedia.org/wiki/Athletic_training",
         ),
         CitationRef(
             key = "Kim 2003",
@@ -568,6 +656,14 @@ object CitationRegistry {
             url = "https://www.nature.com/articles/ncomms10889.pdf",
             kind = CitationSourceKind.PDF,
             wikiUrl = "https://en.wikipedia.org/wiki/Chronotype",
+        ),
+        CitationRef(
+            key = "Lavie 1986",
+            title = "Ultrashort sleep-waking schedule. III. 'Gates' and 'forbidden zones' for sleep",
+            year = 1986,
+            url = "https://pubmed.ncbi.nlm.nih.gov/2420557/",
+            kind = CitationSourceKind.PUBMED,
+            wikiUrl = "https://en.wikipedia.org/wiki/Circadian_rhythm",
         ),
         CitationRef(
             key = "Lee 2022",
@@ -706,6 +802,14 @@ object CitationRegistry {
             wikiUrl = "https://en.wikipedia.org/wiki/Respiratory_rate",
         ),
         CitationRef(
+            key = "Nikbakhtian 2021",
+            title = "Accelerometer-derived sleep onset timing and cardiovascular disease incidence: a UK Biobank cohort study",
+            year = 2021,
+            url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC9708010/",
+            kind = CitationSourceKind.PMC,
+            wikiUrl = "https://en.wikipedia.org/wiki/Circadian_rhythm",
+        ),
+        CitationRef(
             key = "O'Brien 1988",
             title = "Dippers and non-dippers",
             year = 1988,
@@ -818,6 +922,30 @@ object CitationRegistry {
             wikiUrl = "https://en.wikipedia.org/wiki/Actigraphy",
         ),
         CitationRef(
+            key = "Sadeh 2011",
+            title = "The role and validity of actigraphy in sleep medicine: an update",
+            year = 2011,
+            url = "https://pubmed.ncbi.nlm.nih.gov/21237680/",
+            kind = CitationSourceKind.PUBMED,
+            wikiUrl = "https://en.wikipedia.org/wiki/Actigraphy",
+        ),
+        CitationRef(
+            key = "Saint-Maurice 2020",
+            title = "Association of Daily Step Count and Step Intensity With Mortality Among US Adults",
+            year = 2020,
+            url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC7093766/",
+            kind = CitationSourceKind.PMC,
+            wikiUrl = "https://en.wikipedia.org/wiki/Pedometer",
+        ),
+        CitationRef(
+            key = "Shaffer & Ginsberg 2017",
+            title = "An Overview of Heart Rate Variability Metrics and Norms",
+            year = 2017,
+            url = "https://www.frontiersin.org/journals/public-health/articles/10.3389/fpubh.2017.00258/pdf",
+            kind = CitationSourceKind.PDF,
+            wikiUrl = "https://en.wikipedia.org/wiki/Heart_rate_variability",
+        ),
+        CitationRef(
             key = "Sherry et al. 2001",
             title = "dbSNP: the NCBI database of genetic variation",
             year = 2001,
@@ -840,6 +968,14 @@ object CitationRegistry {
             url = "https://en.wikipedia.org/wiki/SNPedia",
             kind = CitationSourceKind.WIKIPEDIA,
             wikiUrl = null,
+        ),
+        CitationRef(
+            key = "Spathis 2022",
+            title = "Longitudinal cardio-respiratory fitness prediction through wearables in free-living environments",
+            year = 2022,
+            url = "https://www.nature.com/articles/s41746-022-00719-1.pdf",
+            kind = CitationSourceKind.PDF,
+            wikiUrl = "https://en.wikipedia.org/wiki/Cardiorespiratory_fitness",
         ),
         CitationRef(
             key = "Spearman 1904",
@@ -930,6 +1066,14 @@ object CitationRegistry {
             wikiUrl = "https://en.wikipedia.org/wiki/Circadian_rhythm",
         ),
         CitationRef(
+            key = "Verkuil 2016",
+            title = "Prolonged Non-metabolic Heart Rate Variability Reduction as a Physiological Marker of Psychological Stress in Daily Life",
+            year = 2016,
+            url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC5054058/",
+            kind = CitationSourceKind.PMC,
+            wikiUrl = "https://en.wikipedia.org/wiki/Psychological_stress",
+        ),
+        CitationRef(
             key = "Watson 1980",
             title = "Total body water volumes for adult males and females estimated from simple anthropometric measurements",
             year = 1980,
@@ -968,6 +1112,14 @@ object CitationRegistry {
             url = "https://en.wikipedia.org/wiki/Sports_science",
             kind = CitationSourceKind.WIKIPEDIA,
             wikiUrl = null,
+        ),
+        CitationRef(
+            key = "Windred 2024",
+            title = "Sleep regularity is a stronger predictor of mortality risk than sleep duration: A prospective cohort study",
+            year = 2024,
+            url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC10782501/",
+            kind = CitationSourceKind.PMC,
+            wikiUrl = "https://en.wikipedia.org/wiki/Sleep_hygiene",
         ),
         CitationRef(
             key = "Witting 1990",
@@ -1022,6 +1174,8 @@ object CitationRegistry {
             "lambert 2021" to "Lambert et al. 2021",
             "ma 2013" to "Ma et al. 2013",
             "mifflin 1990" to "Mifflin-St Jeor 1990",
+            "coyle 2001" to "Coyle & González-Alonso 2001",
+            "shaffer 2017" to "Shaffer & Ginsberg 2017",
         )
         for ((alias, target) in aliases) {
             val found = all.firstOrNull { it.key == target }
