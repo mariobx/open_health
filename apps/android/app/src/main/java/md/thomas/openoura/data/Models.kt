@@ -60,6 +60,19 @@ data class NightSeries(
 )
 
 @Serializable
+data class NightMetrics(
+    @SerialName("asleep_min") val asleepMin: Double? = null,
+    @SerialName("sol_min") val solMin: Double? = null,
+    @SerialName("rem_latency_min") val remLatencyMin: Double? = null,
+    @SerialName("waso_min") val wasoMin: Double? = null,
+    val awakenings: Int? = null,
+    val cycles: Int? = null,
+    @SerialName("frag_index") val fragIndex: Double? = null,
+    @SerialName("deep_first_half_pct") val deepFirstHalfPct: Double? = null,
+    @SerialName("rem_first_half_pct") val remFirstHalfPct: Double? = null,
+)
+
+@Serializable
 data class NightRow(
     val date: String? = null,
     val ymd: String? = null,
@@ -75,6 +88,7 @@ data class NightRow(
     val rhr: Double? = null,
     @SerialName("skin_temp") val skinTemp: Double? = null,
     @SerialName("spo2_mean") val spo2Mean: Double? = null,
+    @SerialName("breath_rate") val breathRate: Double? = null,
     // model-derived (present once the hypnogram runner is wired): per-30s stage codes
     // 1=deep 2=light 3=rem 4=wake, the stage percentages, and efficiency.
     @SerialName("deep_pct") val deepPct: Double? = null,
@@ -84,6 +98,7 @@ data class NightRow(
     val efficiency: Double? = null,
     val stages: List<Int>? = null,
     val series: NightSeries? = null,
+    val metrics: NightMetrics? = null,
 ) {
     val id: String get() = (date ?: "") + (start ?: "")
     val hasHypnogram: Boolean get() = (stages?.size ?: 0) > 1
@@ -176,6 +191,8 @@ data class IllnessBiomarker(
     val upper: Double,
     val indicatesSymptoms: Boolean,
     val reason: String? = null, // "ELEVATED" | "DECREASED" | null
+    val label: String? = null,
+    val z: Double? = null,
 ) {
     val id: String get() = type
 }
@@ -190,6 +207,7 @@ data class IllnessResult(
     val date: String,
     val daysWithData: Int,
     val biomarkers: List<IllnessBiomarker>,
+    val basis: String? = null,
 )
 
 @Serializable
@@ -206,6 +224,8 @@ data class Summary(
     val cardio: Cardio? = null,
     val fitness: Fitness? = null,
     @SerialName("sleep_debt") val sleepDebt: SleepDebtSummary? = null,
+    /** Model-free Symptom Radar emitted directly by Rust `oura-summary`. */
+    val symptoms: IllnessResult? = null,
     val error: String? = null,
     // Filled on-device, not present in the FFI JSON. They round-trip through the local
     // summary cache, which is why they are @Serializable rather than excluded outright.
@@ -213,6 +233,8 @@ data class Summary(
     val workouts: List<WorkoutSession> = emptyList(),
     val modelErrors: List<String> = emptyList(),
 ) {
+    /** Active Symptom Radar: prefers on-device model when present, else Rust model-free symptoms. */
+    val activeSymptoms: IllnessResult? get() = illness ?: symptoms
     /** recent days (newest first) that have a movement profile. */
     val activeDays: List<String> get() = activityProfile.keys.sortedDescending()
 
