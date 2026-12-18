@@ -190,10 +190,10 @@ fun sliceArchitectureStream(
 }
 
 private fun extractNormalizedStagePoint(wakeDate: LocalDate, night: NightRow): SleepStreamPoint? {
-    var deep = night.deepPct?.takeIf { it.isFinite() && it >= 0.0 }
-    var rem = night.remPct?.takeIf { it.isFinite() && it >= 0.0 }
-    var light = night.lightPct?.takeIf { it.isFinite() && it >= 0.0 }
-    var wake = night.wakePct?.takeIf { it.isFinite() && it >= 0.0 }
+    var deep = night.deepPct?.takeIf { it.isFinite() && it in 0.0..100.0 }
+    var rem = night.remPct?.takeIf { it.isFinite() && it in 0.0..100.0 }
+    var light = night.lightPct?.takeIf { it.isFinite() && it in 0.0..100.0 }
+    var wake = night.wakePct?.takeIf { it.isFinite() && it in 0.0..100.0 }
 
     val hasPctFields = deep != null && rem != null && light != null && (deep + rem + light) > 0.5
     if (!hasPctFields) {
@@ -558,7 +558,7 @@ fun computeOvernightRestlessness(summary: Summary): OvernightRestlessnessResult 
     val qualifying = ArrayList<Pair<LocalDate, NightRow>>()
 
     for ((wakeDate, night) in primaries) {
-        val motion = night.series?.motion?.filter { it.isFinite() && it >= 0.0 } ?: continue
+        val motion = night.series?.motion?.filter { it.isFinite() && it in 0.0..3600.0 } ?: continue
         if (motion.size < RESTLESSNESS_MIN_EPOCHS) continue
         qualifying.add(wakeDate to night)
     }
@@ -590,7 +590,7 @@ fun computeOvernightRestlessness(summary: Summary): OvernightRestlessnessResult 
     }
 
     val (latestDate, latestNight) = qualifying.last()
-    val rawMotion = latestNight.series!!.motion.filter { it.isFinite() && it >= 0.0 }
+    val rawMotion = latestNight.series!!.motion.filter { it.isFinite() && it in 0.0..3600.0 }
     val n = rawMotion.size
 
     val startHour = parseClockHour(latestNight.start) ?: 23.0
@@ -651,8 +651,8 @@ fun computeOvernightRestlessness(summary: Summary): OvernightRestlessnessResult 
 
     val stillnessPct = (quietCount.toDouble() / n.toDouble()) * 100.0
     val longestStillMin = maxQuietRun * dtMin
-    val quarterPcts = if (totalMotionSum > 1e-9) {
-        quarterSums.map { (it / totalMotionSum) * 100.0 }
+    val quarterPcts = if (totalMotionSum.isFinite() && totalMotionSum > 1e-9) {
+        quarterSums.map { ((it / totalMotionSum) * 100.0).let { p -> if (p.isFinite()) p else 0.0 } }
     } else {
         listOf(0.0, 0.0, 0.0, 0.0)
     }
@@ -662,7 +662,7 @@ fun computeOvernightRestlessness(summary: Summary): OvernightRestlessnessResult 
     // Strictly causal 14-night prior stillness baseline (when >= 5 total qualifying nights exist)
     val priorStillness = if (qualifying.size >= 5) {
         qualifying.dropLast(1).takeLast(14).mapNotNull { (_, priorNight) ->
-            val pm = priorNight.series?.motion?.filter { it.isFinite() && it >= 0.0 }
+            val pm = priorNight.series?.motion?.filter { it.isFinite() && it in 0.0..3600.0 }
             if (pm == null || pm.size < RESTLESSNESS_MIN_EPOCHS) null else computeStillnessPct(pm)
         }
     } else {
@@ -746,6 +746,7 @@ private fun classifyMotionTier(
 }
 
 private fun formatHourOffsetHm(startHour: Double, offsetMin: Double): String {
-    val totalMin = (((startHour * 60.0 + offsetMin).roundToInt()) % 1440 + 1440) % 1440
+    if (!startHour.isFinite() || !offsetMin.isFinite()) return "--:--"
+    val totalMin = Math.floorMod(Math.round(startHour * 60.0 + offsetMin), 1440L).toInt()
     return "%02d:%02d".format(totalMin / 60, totalMin % 60)
 }

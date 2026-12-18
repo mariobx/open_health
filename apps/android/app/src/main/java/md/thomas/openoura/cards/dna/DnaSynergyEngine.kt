@@ -369,8 +369,9 @@ private fun buildStressHrvTrack(
     recentNights: List<NightRow>,
 ): DnaSynergyTrack {
     val comt = dna.neuro.comt
+    val comtPos = comt?.position?.toDouble()?.takeIf { it.isFinite() }
     val dnaPos: Double? = when {
-        comt != null -> (1.0 - comt.position.toDouble()).coerceIn(0.08, 0.92) // Val/Val Warrior (0.15) -> 0.85 Steady
+        comtPos != null -> (1.0 - comtPos).coerceIn(0.08, 0.92) // Val/Val Warrior (0.15) -> 0.85 Steady
         dna.neuro.matchedTraits > 0 -> {
             val total = dna.neuro.matchedTraits.toDouble()
             val neutral = (dna.neuro.matchedTraits - dna.neuro.goodCount - dna.neuro.watchCount).coerceAtLeast(0)
@@ -555,7 +556,9 @@ private fun primaryNightsOrdered(summary: Summary): List<Pair<LocalDate, NightRo
         val wakeStr = summary.wakeYmd(night) ?: night.ymd ?: continue
         val wakeDate = parseStoredLocalDay(wakeStr) ?: continue
         val prev = best[wakeDate]
-        if (prev == null || (night.inBedH ?: 0.0) > (prev.inBedH ?: 0.0)) {
+        val curDur = night.inBedH?.takeIf { it.isFinite() && it >= 0.0 } ?: -1.0
+        val prevDur = prev?.inBedH?.takeIf { it.isFinite() && it >= 0.0 } ?: -1.0
+        if (prev == null || curDur > prevDur) {
             best[wakeDate] = night
         }
     }

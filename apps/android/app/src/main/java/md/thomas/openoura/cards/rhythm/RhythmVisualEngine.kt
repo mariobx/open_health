@@ -8,9 +8,10 @@ import kotlinx.serialization.json.doubleOrNull
 import md.thomas.openoura.aggregations.decodeHourlyHr
 import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.CardState
+import md.thomas.openoura.cards.core.isValidEpochSec
+import md.thomas.openoura.cards.core.safeInstantOfEpochSecond
 import md.thomas.openoura.data.Summary
 import java.time.DayOfWeek
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.TextStyle
@@ -89,7 +90,7 @@ fun computePolarEnergyRose(
     ctx: CardContext,
     zone: ZoneId = ZoneId.systemDefault(),
 ): PolarEnergyRoseResult {
-    val nowZdt = Instant.ofEpochSecond(ctx.nowUnix).atZone(zone)
+    val nowZdt = safeInstantOfEpochSecond(ctx.nowUnix).atZone(zone)
     val todayDate = nowZdt.toLocalDate()
     val nowHour = nowZdt.hour + nowZdt.minute / 60.0
 
@@ -98,12 +99,14 @@ fun computePolarEnergyRose(
     for (ev in ctx.events) {
         if (ev.tag != RHYTHM_TAG_ACTIVITY_INFO) continue
         val baseUnix = ctx.unixOf(ev) ?: continue
-        if (baseUnix <= 0L) continue
+        if (!isValidEpochSec(baseUnix)) continue
         val metArr = ev.json?.get("met") as? JsonArray ?: continue
         metArr.forEachIndexed { idx, elem ->
             val v = (elem as? JsonPrimitive)?.doubleOrNull ?: return@forEachIndexed
             if (!v.isFinite() || v !in 0.5..25.0) return@forEachIndexed
-            val zdt = Instant.ofEpochSecond(baseUnix + idx.toLong() * 60L).atZone(zone)
+            val sampleUnix = baseUnix + idx.toLong() * 60L
+            if (!isValidEpochSec(sampleUnix)) return@forEachIndexed
+            val zdt = safeInstantOfEpochSecond(sampleUnix).atZone(zone)
             val arr = tag80ByDayHour.getOrPut(zdt.toLocalDate()) { Array(HOURS_PER_DAY) { ArrayList() } }
             arr[zdt.hour].add(max(0.0, v - 1.0).coerceAtMost(20.0))
         }
@@ -162,8 +165,8 @@ fun computePolarEnergyRose(
         if (ev.tag != RHYTHM_TAG_GREEN_IBI_QUALITY && ev.tag != RHYTHM_TAG_IBI_EVENT) continue
         val json = ev.json ?: continue
         val baseUnix = ctx.unixOf(ev) ?: continue
-        if (baseUnix <= 0L) continue
-        val zdt = Instant.ofEpochSecond(baseUnix).atZone(zone)
+        if (!isValidEpochSec(baseUnix)) continue
+        val zdt = safeInstantOfEpochSecond(baseUnix).atZone(zone)
         val hrs = extractRhythmJsonDoubles(json, "hr_bpm", "bpm", "hr").filter { it in 30.0..220.0 }
         val ibis = if (hrs.isEmpty()) {
             extractRhythmJsonDoubles(json, "ibi_ms", "ibi", "ibis")
@@ -191,7 +194,7 @@ fun computePolarEnergyRose(
                 ?: continue
             globalHrByHour[bin.hour].add(bpm)
             val d = parseIsoDate(bin.ymd)
-                ?: bin.unix.takeIf { it > 0L }?.let { Instant.ofEpochSecond(it).atZone(zone).toLocalDate() }
+                ?: bin.unix.takeIf(::isValidEpochSec)?.let { safeInstantOfEpochSecond(it).atZone(zone).toLocalDate() }
             if (d != null) {
                 val arr = hrByDayHour.getOrPut(d) { Array(HOURS_PER_DAY) { ArrayList() } }
                 arr[bin.hour].add(bpm)
@@ -769,5 +772,5 @@ private fun extractRhythmJsonDoubles(json: JsonObject, vararg keys: String): Lis
 
 internal fun formatStepsCompact(steps: Double?): String {
     if (steps == null || !steps.isFinite()) return "n/a"
-    return "%,d".format(Locale.US, steps.roundToInt())
+    return "%,d".format(Locale.US, Math.round(steps))
 }

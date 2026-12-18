@@ -38,7 +38,9 @@ private fun primaryNightsSorted(summary: Summary): List<Pair<LocalDate, NightRow
         val wakeStr = summary.wakeYmd(night) ?: night.ymd ?: continue
         val wakeDate = parseStoredLocalDay(wakeStr) ?: continue
         val prev = byDay[wakeDate]
-        if (prev == null || (night.inBedH ?: 0.0) > (prev.inBedH ?: 0.0)) {
+        val curDur = night.inBedH?.takeIf { it.isFinite() && it >= 0.0 } ?: -1.0
+        val prevDur = prev?.inBedH?.takeIf { it.isFinite() && it >= 0.0 } ?: -1.0
+        if (prev == null || curDur > prevDur) {
             byDay[wakeDate] = night
         }
     }
@@ -486,24 +488,30 @@ private fun buildSweetSpotMetricModel(
         val sumW: Double,
     )
 
+    // Pre-sort once by Y so every grid step evaluates weightedQuartiles in O(N) instead of O(N log N).
+    val pairsByY = rawPairs.sortedBy { it.third }
     val evals = ArrayList<RawArchEval>()
+    val weightedY = DoubleArray(pairsByY.size)
+    val weightedW = DoubleArray(pairsByY.size)
     var t = gridLo
     while (t <= gridHi + 1e-6) {
         var sumW = 0.0
         var sumWY = 0.0
-        val weightedVals = ArrayList<Pair<Double, Double>>(rawPairs.size)
-        for ((_, hi, yi) in rawPairs) {
+        var count = 0
+        for ((_, hi, yi) in pairsByY) {
             val z = (t - hi) / SWEET_SPOT_KERNEL_SIGMA_H
             val w = exp(-0.5 * z * z)
             if (w > 1e-9) {
                 sumW += w
                 sumWY += w * yi
-                weightedVals.add(yi to w)
+                weightedY[count] = yi
+                weightedW[count] = w
+                count++
             }
         }
         if (sumW > 1e-6) {
             val yHat = sumWY / sumW
-            val (q25, q75) = weightedQuartiles(weightedVals, sumW, yHat)
+            val (q25, q75) = weightedQuartilesSorted(weightedY, weightedW, count, sumW, yHat)
             evals.add(RawArchEval(t, yHat, q25, q75, sumW))
         }
         t += SWEET_SPOT_GRID_STEP_H
@@ -622,27 +630,29 @@ private fun buildSweetSpotMetricModel(
     )
 }
 
-private fun weightedQuartiles(
-    weightedVals: List<Pair<Double, Double>>,
+private fun weightedQuartilesSorted(
+    sortedY: DoubleArray,
+    weights: DoubleArray,
+    count: Int,
     totalWeight: Double,
     fallback: Double,
 ): Pair<Double, Double> {
-    if (weightedVals.isEmpty() || totalWeight <= 1e-9) return fallback to fallback
-    val sorted = weightedVals.sortedBy { it.first }
+    if (count <= 0 || totalWeight <= 1e-9) return fallback to fallback
     fun quantile(p: Double): Double {
         val target = p * totalWeight
         var cum = 0.0
-        for (i in sorted.indices) {
-            val (v, w) = sorted[i]
+        for (i in 0 until count) {
+            val v = sortedY[i]
+            val w = weights[i]
             val prevCum = cum
             cum += w
             if (cum >= target) {
                 if (i == 0 || w <= 1e-12) return v
                 val frac = ((target - prevCum) / w).coerceIn(0.0, 1.0)
-                return sorted[i - 1].first + frac * (v - sorted[i - 1].first)
+                return sortedY[i - 1] + frac * (v - sortedY[i - 1])
             }
         }
-        return sorted.last().first
+        return sortedY[count - 1]
     }
     val q25 = quantile(0.25)
     val q75 = quantile(0.75)

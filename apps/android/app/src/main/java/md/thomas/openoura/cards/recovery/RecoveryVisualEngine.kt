@@ -8,10 +8,11 @@ import kotlinx.serialization.json.doubleOrNull
 import md.thomas.openoura.aggregations.decodeHourlyHr
 import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.CardState
+import md.thomas.openoura.cards.core.isValidEpochSec
+import md.thomas.openoura.cards.core.safeInstantOfEpochSecond
 import md.thomas.openoura.data.Summary
 import md.thomas.openoura.data.Units
 import md.thomas.openoura.trends.parseStoredLocalDay
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.TreeMap
@@ -284,8 +285,8 @@ fun computeBiometricRadar(summary: Summary): BiometricRadarResult {
             val balancedZ = (if (rawZ <= 1.5) rawZ else 1.5 - 1.2 * (rawZ - 1.5)).coerceIn(-3.0, 2.2)
             val r = mapZToRadial(balancedZ)
             val unitLabel = if (useSteps) "steps" else "cal"
-            val todayStr = "${actVal.roundToInt()} $unitLabel"
-            val baseStr = "${baseAct.roundToInt()} $unitLabel"
+            val todayStr = "${Math.round(actVal)} $unitLabel"
+            val baseStr = "${Math.round(baseAct)} $unitLabel"
             axes.add(
                 BiometricRadarAxis(
                     kind = RadarAxisKind.ACTIVITY,
@@ -393,7 +394,7 @@ fun computeDaytimeRestorativeRibbon(
     ctx: CardContext,
     zone: ZoneId = ZoneId.systemDefault(),
 ): DaytimeRestorativeResult {
-    val today = Instant.ofEpochSecond(ctx.nowUnix).atZone(zone).toLocalDate()
+    val today = safeInstantOfEpochSecond(ctx.nowUnix).atZone(zone).toLocalDate()
     val hourlyPayload = decodeHourlyHr(ctx.hourlyHrRaw)
 
     // Pass 1: Collect dated slots from raw ring events (Day-1 live path).
@@ -406,10 +407,10 @@ fun computeDaytimeRestorativeRibbon(
     for (ev in ctx.events) {
         val json = ev.json ?: continue
         val baseUnix = ctx.unixOf(ev) ?: continue
-        if (baseUnix <= 0L) continue
+        if (!isValidEpochSec(baseUnix)) continue
         when (ev.tag) {
             TAG_GREEN_IBI_QUALITY, TAG_IBI_EVENT -> {
-                val zdt = Instant.ofEpochSecond(baseUnix).atZone(zone)
+                val zdt = safeInstantOfEpochSecond(baseUnix).atZone(zone)
                 val s = slotFor(zdt.toLocalDate(), zdt.hour * 4 + zdt.minute / 15)
                 val hrs = extractJsonDoubles(json, "hr_bpm", "bpm", "hr")
                 val ibis = extractJsonDoubles(json, "ibi_ms", "ibi", "ibis")
@@ -431,7 +432,7 @@ fun computeDaytimeRestorativeRibbon(
                 val readings = extractJsonDoubles(json, "temps_c", "temp_c", "temp", "temperature")
                     .filter { it in MIN_PHYSIO_TEMP_C..MAX_PHYSIO_TEMP_C }
                 val skinC = readings.maxOrNull() ?: continue
-                val zdt = Instant.ofEpochSecond(baseUnix).atZone(zone)
+                val zdt = safeInstantOfEpochSecond(baseUnix).atZone(zone)
                 slotFor(zdt.toLocalDate(), zdt.hour * 4 + zdt.minute / 15).tempSamples.add(skinC)
             }
 
@@ -439,7 +440,9 @@ fun computeDaytimeRestorativeRibbon(
                 val readings = extractJsonDoubles(json, "temps_c", "temp_c", "temp", "temperature")
                 readings.forEachIndexed { idx, c ->
                     if (c in MIN_PHYSIO_TEMP_C..MAX_PHYSIO_TEMP_C) {
-                        val zdt = Instant.ofEpochSecond(baseUnix + idx.toLong()).atZone(zone)
+                        val sampleUnix = baseUnix + idx.toLong()
+                        if (!isValidEpochSec(sampleUnix)) return@forEachIndexed
+                        val zdt = safeInstantOfEpochSecond(sampleUnix).atZone(zone)
                         slotFor(zdt.toLocalDate(), zdt.hour * 4 + zdt.minute / 15).tempSamples.add(c)
                     }
                 }
@@ -450,7 +453,9 @@ fun computeDaytimeRestorativeRibbon(
                 metArr.forEachIndexed { idx, elem ->
                     val met = (elem as? JsonPrimitive)?.doubleOrNull ?: return@forEachIndexed
                     if (!met.isFinite() || met !in MIN_VALID_MET..MAX_VALID_MET) return@forEachIndexed
-                    val zdt = Instant.ofEpochSecond(baseUnix + idx.toLong() * 60L).atZone(zone)
+                    val sampleUnix = baseUnix + idx.toLong() * 60L
+                    if (!isValidEpochSec(sampleUnix)) return@forEachIndexed
+                    val zdt = safeInstantOfEpochSecond(sampleUnix).atZone(zone)
                     slotFor(zdt.toLocalDate(), zdt.hour * 4 + zdt.minute / 15).metSamples.add(met)
                 }
             }
@@ -459,7 +464,7 @@ fun computeDaytimeRestorativeRibbon(
                 val motSec = ev.num("motion_seconds")?.takeIf { it.isFinite() && it >= 0.0 }
                 val lowInt = ev.num("low_intensity")?.takeIf { it.isFinite() && it >= 0.0 }
                 val proxy = motSec ?: lowInt?.let { it * 10.0 } ?: continue
-                val zdt = Instant.ofEpochSecond(baseUnix).atZone(zone)
+                val zdt = safeInstantOfEpochSecond(baseUnix).atZone(zone)
                 slotFor(zdt.toLocalDate(), zdt.hour * 4 + zdt.minute / 15).motionSecSamples.add(proxy)
             }
         }
@@ -467,8 +472,8 @@ fun computeDaytimeRestorativeRibbon(
 
     // Merge telemetry temps as a gentle fallback when raw events did not include tag 70 directly.
     for ((unixSec, tempC) in ctx.telemetry.tempsC) {
-        if (unixSec <= 0L || !tempC.isFinite() || tempC !in MIN_PHYSIO_TEMP_C..MAX_PHYSIO_TEMP_C) continue
-        val zdt = Instant.ofEpochSecond(unixSec).atZone(zone)
+        if (!isValidEpochSec(unixSec) || !tempC.isFinite() || tempC !in MIN_PHYSIO_TEMP_C..MAX_PHYSIO_TEMP_C) continue
+        val zdt = safeInstantOfEpochSecond(unixSec).atZone(zone)
         val dayMap = rawDaySlots[zdt.toLocalDate()] ?: continue
         val slot = zdt.hour * 4 + zdt.minute / 15
         val existing = dayMap[slot]
@@ -488,7 +493,7 @@ fun computeDaytimeRestorativeRibbon(
                     .let { if (it.isEmpty()) null else it.average() }
                 ?: continue
             val day = parseStoredLocalDay(bin.ymd)
-                ?: bin.unix.takeIf { it > 0L }?.let { Instant.ofEpochSecond(it).atZone(zone).toLocalDate() }
+                ?: bin.unix.takeIf(::isValidEpochSec)?.let { safeInstantOfEpochSecond(it).atZone(zone).toLocalDate() }
                 ?: continue
             val hourMap = hourlyHrByDay.getOrPut(day) { HashMap() }
             hourMap.getOrPut(bin.hour) { ArrayList() }.add(bpm)
@@ -976,14 +981,17 @@ private fun quantileLinear(values: List<Double>, p: Double): Double? {
     val idx = p.coerceIn(0.0, 1.0) * (sorted.size - 1)
     val lo = floor(idx).toInt().coerceIn(0, sorted.lastIndex)
     val hi = min(lo + 1, sorted.lastIndex)
-    return sorted[lo] + (idx - lo) * (sorted[hi] - sorted[lo])
+    if (lo == hi) return sorted[lo]
+    val frac = idx - lo
+    val interp = sorted[lo] * (1.0 - frac) + sorted[hi] * frac
+    return if (interp.isFinite()) interp else sorted[lo]
 }
 
 internal fun formatHoursCompact(hours: Double): String {
     if (!hours.isFinite() || hours <= 0.0) return "n/a"
-    val totalMin = (hours * 60.0).roundToInt()
-    val h = totalMin / 60
-    val m = totalMin % 60
+    val totalMin = Math.round(hours * 60.0)
+    val h = totalMin / 60L
+    val m = totalMin % 60L
     return "${h}h ${"%02d".format(m)}m"
 }
 

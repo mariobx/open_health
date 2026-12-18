@@ -3,11 +3,11 @@ package md.thomas.openoura.cards.activity
 import md.thomas.openoura.aggregations.formatClockHour
 import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.CardState
+import md.thomas.openoura.cards.core.safeInstantOfEpochSecond
 import md.thomas.openoura.data.Summary
 import md.thomas.openoura.data.wakingActivityTimeline
 import md.thomas.openoura.trends.linearQuantile
 import md.thomas.openoura.trends.parseStoredLocalDay
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.ceil
@@ -84,7 +84,7 @@ fun computeIntradayPaceCone(
     zone: ZoneId = ZoneId.systemDefault(),
 ): IntradayPaceConeSummary {
     val summary = ctx.summary
-    val zdtNow = Instant.ofEpochSecond(ctx.nowUnix).atZone(zone)
+    val zdtNow = safeInstantOfEpochSecond(ctx.nowUnix).atZone(zone)
     val todayLocal = zdtNow.toLocalDate()
     val nowLocalTime = zdtNow.toLocalTime()
 
@@ -156,7 +156,7 @@ fun computeIntradayPaceCone(
             if (!v.isFinite() || v < 0.0) continue
             val slotHour = (i.toDouble() / dayProfile.size.toDouble()) * 24.0
             val slot = floor(slotHour * 4.0).toInt().coerceIn(0, SLOTS_PER_DAY - 1)
-            profileSlotNetMetMin[slot] += v * bucketMin
+            profileSlotNetMetMin[slot] += v.coerceAtMost(50.0) * bucketMin
         }
         val limitSlot = if (isToday) {
             floor((nowLocalTime.hour + nowLocalTime.minute / 60.0) * 4.0).toInt().coerceIn(wakeSlot, bedSlot)
@@ -218,7 +218,7 @@ fun computeIntradayPaceCone(
             val slot = floor((i.toDouble() / bins.size.toDouble()) * SLOTS_PER_DAY.toDouble())
                 .toInt()
                 .coerceIn(0, SLOTS_PER_DAY - 1)
-            daySlots[slot] += v * bucketMin
+            daySlots[slot] += v.coerceAtMost(50.0) * bucketMin
         }
         val cum = DoubleArray(slotCount)
         var acc = 0.0

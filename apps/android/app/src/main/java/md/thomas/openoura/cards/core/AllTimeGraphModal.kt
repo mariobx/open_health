@@ -140,9 +140,9 @@ object SummaryAllTimeSeries {
     fun sleepEfficiency(summary: Summary): AllTimeSeriesData? {
         val byDay = linkedMapOf<String, Pair<Double, Double>>()
         for (night in summary.nights) {
-            val day = night.end?.take(10) ?: night.start?.take(10) ?: continue
+            val day = summary.wakeYmd(night) ?: night.ymd ?: continue
             val eff = night.efficiency?.takeIf { it.isFinite() && it in 1.0..100.0 } ?: continue
-            val weight = night.inBedH?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+            val weight = night.inBedH?.takeIf { it.isFinite() && it >= 0.0 } ?: -1.0
             val prev = byDay[day]
             if (prev == null || weight > prev.first) {
                 byDay[day] = weight to eff
@@ -163,9 +163,9 @@ object SummaryAllTimeSeries {
     fun breathRate(summary: Summary): AllTimeSeriesData? {
         val byDay = linkedMapOf<String, Pair<Double, Double>>()
         for (night in summary.nights) {
-            val day = night.end?.take(10) ?: night.start?.take(10) ?: continue
+            val day = summary.wakeYmd(night) ?: night.ymd ?: continue
             val br = night.breathRate?.takeIf { it.isFinite() && it in 5.0..40.0 } ?: continue
-            val weight = night.inBedH?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+            val weight = night.inBedH?.takeIf { it.isFinite() && it >= 0.0 } ?: -1.0
             val prev = byDay[day]
             if (prev == null || weight > prev.first) {
                 byDay[day] = weight to br
@@ -205,14 +205,24 @@ object AllTimeGraphEngine {
         val sortedValues = visible.map { it.value }.sorted()
         val minVal = sortedValues.first()
         val maxVal = sortedValues.last()
-        val meanVal = sortedValues.sum() / sortedValues.size.toDouble()
+        val medianVal = percentile(sortedValues, 0.50)
+        val rawMean = sortedValues.sum() / sortedValues.size.toDouble()
+        val meanVal = if (rawMean.isFinite()) rawMean else {
+            // Overflow-safe mean for extreme finite magnitudes (e.g. -1e308..+1e308)
+            val n = sortedValues.size.toDouble()
+            var m = 0.0
+            for (v in sortedValues) {
+                m += v / n
+            }
+            if (m.isFinite()) m else medianVal
+        }
 
         return AllTimeWindowStats(
             visible = visible,
             min = minVal,
             max = maxVal,
             mean = meanVal,
-            median = percentile(sortedValues, 0.50),
+            median = medianVal,
             p25 = percentile(sortedValues, 0.25),
             p75 = percentile(sortedValues, 0.75),
             startDay = visible.first().day,
@@ -237,7 +247,7 @@ object AllTimeGraphEngine {
         if (clean.size <= budget) return clean
         if (budget == 2) return listOf(clean.first(), clean.last())
         if (budget == 3) {
-            val mean = clean.sumOf { it.value } / clean.size.toDouble()
+            val mean = clean.sumOf { it.value / clean.size.toDouble() }
             var extremeIdx = 1
             var extremeDist = -1.0
             for (i in 1 until clean.size - 1) {
@@ -301,7 +311,7 @@ object AllTimeGraphEngine {
         val parsed = clean.map { parseIsoDateOrNull(it.day) }
         if (parsed.all { it != null }) {
             val endDate = parsed.last()!!
-            val cutoff = endDate.minusDays((days - 1).toLong())
+            val cutoff = runCatching { endDate.minusDays((days - 1).toLong()) }.getOrNull() ?: return clean
             val window = ArrayList<AllTimePoint>(clean.size.coerceAtMost(days + 8))
             for (i in clean.indices) {
                 if (!parsed[i]!!.isBefore(cutoff)) {
@@ -328,7 +338,8 @@ object AllTimeGraphEngine {
         val hi = ceil(idx).toInt().coerceIn(0, sorted.lastIndex)
         if (lo == hi) return sorted[lo]
         val frac = idx - lo
-        return sorted[lo] + (sorted[hi] - sorted[lo]) * frac
+        val interp = sorted[lo] * (1.0 - frac) + sorted[hi] * frac
+        return if (interp.isFinite()) interp else sorted[lo]
     }
 }
 
@@ -728,14 +739,19 @@ private fun AllTimeInteractiveCanvas(
         val plotH = max(1f, size.height - padY * 2f)
 
         val rawSpan = stats.max - stats.min
-        val isConstant = rawSpan <= 1e-9
+        val isConstant = !rawSpan.isFinite() || rawSpan <= 1e-9
         val domainPad = if (isConstant) max(abs(stats.min) * 0.1, 1.0) else rawSpan * 0.14
         val domainMin = stats.min - domainPad
         val domainMax = stats.max + domainPad
-        val domainSpan = max(domainMax - domainMin, 1e-6)
+        val rawDomainSpan = domainMax - domainMin
+        val domainSpan = if (rawDomainSpan.isFinite()) max(rawDomainSpan, 1e-6) else 1.0
 
         fun yFor(v: Double): Float {
-            val norm = if (isConstant) 0.5 else ((v - domainMin) / domainSpan).coerceIn(0.0, 1.0)
+            val norm = if (isConstant || !rawDomainSpan.isFinite()) {
+                0.5
+            } else {
+                ((v - domainMin) / domainSpan).let { if (it.isFinite()) it.coerceIn(0.0, 1.0) else 0.5 }
+            }
             return padY + plotH * (1f - norm.toFloat())
         }
 
@@ -942,7 +958,7 @@ private fun SummaryStatTile(
 private fun inferDisplayDecimals(stats: AllTimeWindowStats?): Int {
     if (stats == null) return 0
     val hasFractional = stats.visible.any { v ->
-        val rounded = v.value.roundToInt().toDouble()
+        val rounded = Math.round(v.value).toDouble()
         abs(v.value - rounded) > 1e-4
     }
     val span = stats.max - stats.min

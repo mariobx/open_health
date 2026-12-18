@@ -5,6 +5,8 @@ import md.thomas.openoura.aggregations.HourlyHrPayload
 import md.thomas.openoura.aggregations.decodeHourlyHr
 import md.thomas.openoura.cards.body.computeLiveSkinTemp
 import md.thomas.openoura.cards.core.CardContext
+import md.thomas.openoura.cards.core.isValidEpochSec
+import md.thomas.openoura.cards.core.safeInstantOfEpochSecond
 import md.thomas.openoura.cards.heart.TimedHrSample
 import md.thomas.openoura.cards.heart.extractQualityHrSamples
 import md.thomas.openoura.cards.recovery.DayTypeRecommendation
@@ -21,7 +23,6 @@ import md.thomas.openoura.data.Units
 import md.thomas.openoura.data.VitalKind
 import md.thomas.openoura.data.WakingActivityTimeline
 import md.thomas.openoura.data.wakingActivityTimeline
-import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -64,7 +65,7 @@ fun buildRingDarkSnapshot(
         summary
     }
 
-    val nowZdt = Instant.ofEpochSecond(ctx.nowUnix).atZone(zone)
+    val nowZdt = safeInstantOfEpochSecond(ctx.nowUnix).atZone(zone)
     val todayYmd = nowZdt.toLocalDate().toString()
     val safeNowHour = nowHour.coerceIn(0, 23)
     val effectiveNowTime = LocalTime.of(safeNowHour, nowZdt.minute)
@@ -185,8 +186,8 @@ private fun collectAvailableDays(
     if (set.isEmpty()) {
         for (sample in hrSamples) {
             val ts = sample.unixSec ?: continue
-            if (ts <= 0L) continue
-            val ymd = Instant.ofEpochSecond(ts).atZone(zone).toLocalDate().toString()
+            if (!isValidEpochSec(ts)) continue
+            val ymd = safeInstantOfEpochSecond(ts).atZone(zone).toLocalDate().toString()
             set.add(ymd)
         }
     }
@@ -1220,8 +1221,8 @@ private fun buildDaytimeTimeline(
     if (targetDay != null) {
         for (sample in hrSamples) {
             val ts = sample.unixSec ?: continue
-            if (ts <= 0L || !sample.bpm.isFinite() || sample.bpm !in 25.0..240.0) continue
-            val zdt = Instant.ofEpochSecond(ts).atZone(zone)
+            if (!isValidEpochSec(ts) || !sample.bpm.isFinite() || sample.bpm !in 25.0..240.0) continue
+            val zdt = safeInstantOfEpochSecond(ts).atZone(zone)
             if (zdt.toLocalDate().toString() == targetDay) {
                 val hf = zdt.hour + zdt.minute / 60.0 + zdt.second / 3600.0
                 dayTimedSamples.add(hf to sample.bpm)
@@ -1247,8 +1248,11 @@ private fun buildDaytimeTimeline(
     }
     if (targetDay != null) {
         val eveningSleep = summary.nights
-            .filter { n -> n.ymd == targetDay && (n.inBedH ?: 0.0) >= 3.0 }
-            .maxByOrNull { it.inBedH ?: 0.0 }
+            .filter { n ->
+                val dur = n.inBedH?.takeIf { it.isFinite() && it >= 0.0 } ?: -1.0
+                n.ymd == targetDay && dur >= 3.0
+            }
+            .maxByOrNull { it.inBedH?.takeIf { h -> h.isFinite() && h >= 0.0 } ?: -1.0 }
         val evStart = parseHmHour(eveningSleep?.start)
         if (evStart != null && evStart >= 12.0) {
             sleepWindows.add(evStart to 24.0)
@@ -1366,8 +1370,8 @@ private fun buildDaytimeTimeline(
         v != null && v.isFinite() && v in 25.0..240.0
     }
     val latestBpm = chosenLive?.first ?: pointBpms.lastOrNull() ?: fallbackTelemetryBpms.lastOrNull()
-    val latestClockLabel = chosenLive?.second?.takeIf { it > 0L }?.let { unix ->
-        val zdt = Instant.ofEpochSecond(unix).atZone(zone)
+    val latestClockLabel = chosenLive?.second?.takeIf(::isValidEpochSec)?.let { unix ->
+        val zdt = safeInstantOfEpochSecond(unix).atZone(zone)
         String.format(Locale.US, "%02d:%02d", zdt.hour, zdt.minute)
     } ?: points.lastOrNull { it.bpm != null }?.clockLabel
 
@@ -1799,7 +1803,8 @@ private fun computeBedtimeDiffFromMedianMin(summary: Summary, night: NightRow?, 
     val priorStarts = summary.nights
         .asSequence()
         .filter { n ->
-            if ((n.inBedH ?: 0.0) < 3.0) return@filter false
+            val dur = n.inBedH?.takeIf { it.isFinite() && it >= 0.0 } ?: -1.0
+            if (dur < 3.0) return@filter false
             val wake = summary.wakeYmd(n) ?: n.ymd ?: return@filter false
             day == null || wake < day
         }
@@ -1893,21 +1898,21 @@ private fun interpolateNightClock(startHm: String?, endHm: String?, fraction: Do
 
 internal fun formatClockFromHours(hourFrac: Double): String {
     if (!hourFrac.isFinite()) return "00:00"
-    val totalMin = ((hourFrac * 60.0).roundToInt() % 1440 + 1440) % 1440
+    val totalMin = Math.floorMod(Math.round(hourFrac * 60.0), 1440L).toInt()
     return String.format(Locale.US, "%02d:%02d", totalMin / 60, totalMin % 60)
 }
 
 internal fun formatHoursShort(hours: Double): String {
     if (!hours.isFinite() || hours <= 0.0) return "N/A"
-    val totalMin = (hours * 60.0).roundToInt()
-    return "${totalMin / 60}h ${String.format(Locale.US, "%02d", totalMin % 60)}m"
+    val totalMin = Math.round(hours * 60.0)
+    return "${totalMin / 60L}h ${String.format(Locale.US, "%02d", totalMin % 60L)}m"
 }
 
 internal fun formatMinutesShort(minutes: Double): String {
     if (!minutes.isFinite() || minutes < 0.0) return "N/A"
-    val total = minutes.roundToInt()
-    return if (total >= 60) {
-        "${total / 60}h ${String.format(Locale.US, "%02d", total % 60)}m"
+    val total = Math.round(minutes)
+    return if (total >= 60L) {
+        "${total / 60L}h ${String.format(Locale.US, "%02d", total % 60L)}m"
     } else {
         "${total}m"
     }
@@ -1915,13 +1920,13 @@ internal fun formatMinutesShort(minutes: Double): String {
 
 internal fun formatStepsCount(steps: Double): String {
     if (!steps.isFinite() || steps < 0.0) return "N/A"
-    return String.format(Locale.US, "%,d", steps.roundToInt())
+    return String.format(Locale.US, "%,d", Math.round(steps))
 }
 
 private fun formatFixed(value: Double, decimals: Int): String {
     if (!value.isFinite()) return "N/A"
     return if (decimals > 0) String.format(Locale.US, "%.${decimals}f", value)
-    else "${value.roundToInt()}"
+    else "${Math.round(value)}"
 }
 
 private fun formatTempF(celsius: Double): String =
@@ -1938,7 +1943,7 @@ private fun medianOf(values: List<Double>): Double? {
     val finite = values.filter { it.isFinite() }.sorted()
     if (finite.isEmpty()) return null
     val mid = finite.size / 2
-    return if (finite.size % 2 == 0) (finite[mid - 1] + finite[mid]) / 2.0 else finite[mid]
+    return if (finite.size % 2 == 0) finite[mid - 1] * 0.5 + finite[mid] * 0.5 else finite[mid]
 }
 
 private fun quantileR7(sorted: List<Double>, p: Double): Double? {
@@ -1947,7 +1952,10 @@ private fun quantileR7(sorted: List<Double>, p: Double): Double? {
     val idx = p.coerceIn(0.0, 1.0) * (sorted.size - 1)
     val lo = floor(idx).toInt().coerceIn(0, sorted.lastIndex)
     val hi = ceil(idx).toInt().coerceIn(0, sorted.lastIndex)
-    return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo)
+    if (lo == hi) return sorted[lo]
+    val frac = idx - lo
+    val interp = sorted[lo] * (1.0 - frac) + sorted[hi] * frac
+    return if (interp.isFinite()) interp else sorted[lo]
 }
 
 private fun lerpDouble(x: Double, x0: Double, x1: Double, y0: Double, y1: Double): Double {

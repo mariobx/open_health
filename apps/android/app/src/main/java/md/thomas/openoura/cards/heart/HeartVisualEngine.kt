@@ -11,13 +11,15 @@ import md.thomas.openoura.aggregations.parseClockHour
 import md.thomas.openoura.aggregations.wrapClockHour
 import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.CardState
+import md.thomas.openoura.cards.core.MAX_VALID_EPOCH_SEC
+import md.thomas.openoura.cards.core.isValidEpochSec
+import md.thomas.openoura.cards.core.safeInstantOfEpochSecond
 import md.thomas.openoura.data.EventStore
 import md.thomas.openoura.data.NightRow
 import md.thomas.openoura.data.Summary
 import md.thomas.openoura.trends.exactMedian
 import md.thomas.openoura.trends.linearQuantile
 import md.thomas.openoura.trends.parseStoredLocalDay
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -366,8 +368,8 @@ fun computeAerobicEfficiency(
         val wakingHr = wakingHrByDay[day] ?: continue
         val rhr = resolveCausalRhr(day, rhrByDay, globalRhrFallback) ?: continue
         val excessHr = max(AEROBIC_MIN_EXCESS_BPM, wakingHr - rhr)
-        val steps = stat.steps?.takeIf { it.isFinite() && it >= AEROBIC_MIN_STEPS }
-        val kcal = stat.activeKcal?.takeIf { it.isFinite() && it >= AEROBIC_MIN_ACTIVE_KCAL }
+        val steps = stat.steps?.takeIf { it.isFinite() && it in AEROBIC_MIN_STEPS..1_000_000.0 }
+        val kcal = stat.activeKcal?.takeIf { it.isFinite() && it in AEROBIC_MIN_ACTIVE_KCAL..50_000.0 }
         if (steps == null && kcal == null) continue
         allDays[day] = RawDayPair(
             date = day,
@@ -417,7 +419,8 @@ fun computeAerobicEfficiency(
         .map { it.second }
     val baseline30d = exactMedian(if (recent30Ceis.size >= 3) recent30Ceis else rawCeiList)
         ?.takeIf { it.isFinite() && it > 1e-6 }
-        ?: rawCeiList.average().coerceAtLeast(1e-6)
+        ?: rawCeiList.average().takeIf { it.isFinite() }?.coerceAtLeast(1e-6)
+        ?: 1.0
 
     val points = ArrayList<AerobicEfficiencyPoint>(selected.size)
     var ema = rawCeiList.first()
@@ -425,7 +428,7 @@ fun computeAerobicEfficiency(
         val pair = selected[i]
         val cei = rawCeiList[i]
         ema = if (i == 0) cei else (AEROBIC_EMA_ALPHA * cei + (1.0 - AEROBIC_EMA_ALPHA) * ema)
-        val deltaPct = ((cei - baseline30d) / baseline30d) * 100.0
+        val deltaPct = (((cei - baseline30d) / baseline30d) * 100.0).let { if (it.isFinite()) it else 0.0 }
         points.add(
             AerobicEfficiencyPoint(
                 date = pair.date.toString(),
@@ -444,7 +447,7 @@ fun computeAerobicEfficiency(
 
     val recent7 = points.takeLast(min(7, points.size))
     val recent7dMedian = exactMedian(recent7.map { it.cei })
-    val deltaVs30dPct = recent7dMedian?.let { ((it - baseline30d) / baseline30d) * 100.0 }
+    val deltaVs30dPct = recent7dMedian?.let { (((it - baseline30d) / baseline30d) * 100.0).takeIf { d -> d.isFinite() } }
 
     val cutoff28 = latestDate.minusDays(27)
     val recent28Pairs = selected.zip(rawCeiList).filter { (pair, _) -> !pair.date.isBefore(cutoff28) }
@@ -453,7 +456,7 @@ fun computeAerobicEfficiency(
         val xs = recent28Pairs.map { ChronoUnit.DAYS.between(anchor, it.first.date).toDouble() }
         val ys = recent28Pairs.map { it.second }
         simpleOlsSlope(xs, ys)?.let { slopePerDay ->
-            (slopePerDay * 30.0 / baseline30d) * 100.0
+            ((slopePerDay * 30.0 / baseline30d) * 100.0).takeIf { it.isFinite() }
         }
     } else {
         null
@@ -502,9 +505,10 @@ private fun extractDailyWakingHr(
             val json = ev.json ?: continue
             val unixSec = ringClock?.let {
                 runCatching { it.unixSeconds(ev.ds, ev.cu) }.getOrNull()
-            }?.takeIf { it.isFinite() && it > 0.0 }?.toLong() ?: ev.cu
-            if (unixSec <= 0L) continue
-            val zdt = Instant.ofEpochSecond(unixSec).atZone(zone)
+            }?.takeIf { it.isFinite() && it >= 1.0 && it <= MAX_VALID_EPOCH_SEC.toDouble() }?.toLong()
+                ?: ev.cu.takeIf(::isValidEpochSec)
+                ?: continue
+            val zdt = safeInstantOfEpochSecond(unixSec).atZone(zone)
             if (zdt.hour !in 7..22) continue
             val day = zdt.toLocalDate()
             val hourMap = byDayHour.getOrPut(day) { HashMap() }
@@ -566,7 +570,7 @@ private fun extractWakingActiveMetByDay(summary: Summary): Map<LocalDate, Double
         if (profile.size < 24) continue
         val startIdx = ((7.0 / 24.0) * profile.size).toInt().coerceIn(0, profile.lastIndex)
         val endIdx = ((22.0 / 24.0) * profile.size).toInt().coerceIn(startIdx, profile.lastIndex)
-        val vals = (startIdx..endIdx).map { profile[it] }.filter { it.isFinite() && it >= 0.0 }
+        val vals = (startIdx..endIdx).map { profile[it] }.filter { it.isFinite() && it in 0.0..50.0 }
         if (vals.isNotEmpty()) {
             out[day] = vals.average()
         }
