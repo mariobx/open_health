@@ -59,7 +59,7 @@ private class Lane(val label: String, val unit: String, val signal: SignalLane?,
 @Composable
 fun Polysomnograph(night: NightRow, modifier: Modifier = Modifier) {
     val colors = Obs.colors
-    val lanes = remember(night) { buildLanes(night, colors.chart) }
+    val lanes = remember(night, colors.chart) { buildLanes(night, colors.chart) }
     if (lanes.isEmpty()) return
 
     val win = remember(night) { nightWindow(night) }

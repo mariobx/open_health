@@ -1,0 +1,197 @@
+package md.thomas.openoura.cards.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import kotlin.math.sin
+
+class AllTimeGraphEngineTest {
+
+    private fun generateDailySeries(
+        days: Int,
+        startDate: LocalDate = LocalDate.of(2017, 1, 1),
+        valueAt: (Int) -> Double = { i -> 50.0 + i.toDouble() },
+    ): List<AllTimePoint> = (0 until days).map { i ->
+        AllTimePoint(
+            day = startDate.plusDays(i.toLong()).toString(),
+            value = valueAt(i),
+        )
+    }
+
+    @Test
+    fun `empty and non-finite inputs return null stats and empty render list`() {
+        assertNull(AllTimeGraphEngine.slice(emptyList(), AllTimeRange.ALL))
+        assertTrue(AllTimeGraphEngine.downsampleForRender(emptyList()).isEmpty())
+
+        val invalid = listOf(
+            AllTimePoint("2026-12-14", Double.NaN),
+            AllTimePoint("2026-12-15", Double.POSITIVE_INFINITY),
+            AllTimePoint("2026-12-16", Double.NEGATIVE_INFINITY),
+            AllTimePoint("   ", 60.0),
+        )
+        assertNull(AllTimeGraphEngine.slice(invalid, AllTimeRange.ALL))
+        assertTrue(AllTimeGraphEngine.downsampleForRender(invalid).isEmpty())
+    }
+
+    @Test
+    fun `filters NaN and infinite points while keeping valid entries`() {
+        val mixed = listOf(
+            AllTimePoint("2026-12-14", 50.0),
+            AllTimePoint("2026-12-15", Double.NaN),
+            AllTimePoint("2026-12-16", 60.0),
+            AllTimePoint("2026-12-17", Double.POSITIVE_INFINITY),
+            AllTimePoint("2026-12-18", 70.0),
+        )
+        val stats = AllTimeGraphEngine.slice(mixed, AllTimeRange.ALL)
+        assertNotNull(stats)
+        stats!!
+        assertEquals(3, stats.visible.size)
+        assertEquals(3, stats.totalRecordedDays)
+        assertEquals(50.0, stats.min, 1e-9)
+        assertEquals(70.0, stats.max, 1e-9)
+        assertEquals(60.0, stats.mean, 1e-9)
+        assertEquals(60.0, stats.median, 1e-9)
+        assertEquals(55.0, stats.p25, 1e-9)
+        assertEquals(65.0, stats.p75, 1e-9)
+    }
+
+    @Test
+    fun `single-day series computes exact finite stats without error`() {
+        val one = listOf(AllTimePoint("2026-12-17", 62.5, "resting"))
+        val stats = AllTimeGraphEngine.slice(one, AllTimeRange.D7)
+        assertNotNull(stats)
+        stats!!
+        assertEquals(1, stats.visible.size)
+        assertEquals(1, stats.totalRecordedDays)
+        assertEquals("2026-12-17", stats.startDay)
+        assertEquals("2026-12-17", stats.endDay)
+        assertEquals(62.5, stats.min, 1e-9)
+        assertEquals(62.5, stats.max, 1e-9)
+        assertEquals(62.5, stats.mean, 1e-9)
+        assertEquals(62.5, stats.median, 1e-9)
+        assertEquals(62.5, stats.p25, 1e-9)
+        assertEquals(62.5, stats.p75, 1e-9)
+        assertEquals(one, AllTimeGraphEngine.downsampleForRender(one))
+    }
+
+    @Test
+    fun `constant series with min equal to max stays finite across slicing and downsampling`() {
+        val constant = generateDailySeries(days = 400) { 98.6 }
+        val stats = AllTimeGraphEngine.slice(constant, AllTimeRange.ALL)!!
+        assertEquals(400, stats.visible.size)
+        assertEquals(98.6, stats.min, 1e-9)
+        assertEquals(98.6, stats.max, 1e-9)
+        assertEquals(98.6, stats.mean, 1e-9)
+        assertEquals(98.6, stats.median, 1e-9)
+        assertEquals(98.6, stats.p25, 1e-9)
+        assertEquals(98.6, stats.p75, 1e-9)
+
+        val downsampled = AllTimeGraphEngine.downsampleForRender(stats.visible, maxBuckets = 100)
+        assertTrue(downsampled.size <= 100)
+        assertTrue(downsampled.all { it.value.isFinite() && it.value == 98.6 })
+        assertEquals(constant.first().day, downsampled.first().day)
+        assertEquals(constant.last().day, downsampled.last().day)
+    }
+
+    @Test
+    fun `30-day series slices D7, D30, D90, Y1, and ALL accurately`() {
+        val series = generateDailySeries(days = 30, startDate = LocalDate.of(2026, 11, 18)) { i -> (i + 1).toDouble() }
+
+        val d7 = AllTimeGraphEngine.slice(series, AllTimeRange.D7)!!
+        assertEquals(7, d7.visible.size)
+        assertEquals(30, d7.totalRecordedDays)
+        assertEquals(24.0, d7.min, 1e-9)
+        assertEquals(30.0, d7.max, 1e-9)
+        assertEquals(27.0, d7.median, 1e-9)
+
+        val d30 = AllTimeGraphEngine.slice(series, AllTimeRange.D30)!!
+        assertEquals(30, d30.visible.size)
+        assertEquals(1.0, d30.min, 1e-9)
+        assertEquals(30.0, d30.max, 1e-9)
+        assertEquals(15.5, d30.mean, 1e-9)
+        assertEquals(15.5, d30.median, 1e-9)
+
+        assertEquals(30, AllTimeGraphEngine.slice(series, AllTimeRange.D90)!!.visible.size)
+        assertEquals(30, AllTimeGraphEngine.slice(series, AllTimeRange.Y1)!!.visible.size)
+        assertEquals(30, AllTimeGraphEngine.slice(series, AllTimeRange.ALL)!!.visible.size)
+    }
+
+    @Test
+    fun `1-year shuffled series sorts chronologically and slices exact windows`() {
+        val ordered = generateDailySeries(days = 365, startDate = LocalDate.of(2025, 12, 18)) { i -> 40.0 + (i % 50) }
+        val shuffled = ordered.reversed()
+
+        assertEquals(7, AllTimeGraphEngine.slice(shuffled, AllTimeRange.D7)!!.visible.size)
+        assertEquals(30, AllTimeGraphEngine.slice(shuffled, AllTimeRange.D30)!!.visible.size)
+        assertEquals(90, AllTimeGraphEngine.slice(shuffled, AllTimeRange.D90)!!.visible.size)
+
+        val y1 = AllTimeGraphEngine.slice(shuffled, AllTimeRange.Y1)!!
+        assertEquals(365, y1.visible.size)
+        assertEquals("2025-12-18", y1.startDay)
+        assertEquals("2026-12-17", y1.endDay)
+        assertEquals(365, y1.totalRecordedDays)
+    }
+
+    @Test
+    fun `10-year 3650-day series slices cleanly and downsampling preserves global extrema and order`() {
+        val peakIndex = 1423
+        val valleyIndex = 2891
+        val tenYears = generateDailySeries(days = 3650, startDate = LocalDate.of(2016, 12, 20)) { i ->
+            when (i) {
+                peakIndex -> 148.5
+                valleyIndex -> 19.2
+                else -> 60.0 + 12.0 * sin(i / 17.0)
+            }
+        }
+
+        val allStats = AllTimeGraphEngine.slice(tenYears, AllTimeRange.ALL)!!
+        assertEquals(3650, allStats.visible.size)
+        assertEquals(3650, allStats.totalRecordedDays)
+        assertEquals(19.2, allStats.min, 1e-9)
+        assertEquals(148.5, allStats.max, 1e-9)
+
+        val y1Stats = AllTimeGraphEngine.slice(tenYears, AllTimeRange.Y1)!!
+        assertEquals(365, y1Stats.visible.size)
+        assertEquals(3650, y1Stats.totalRecordedDays)
+
+        val downsampled = AllTimeGraphEngine.downsampleForRender(allStats.visible, maxBuckets = 240)
+        assertTrue("Expected <= 240 points, got ${downsampled.size}", downsampled.size <= 240)
+        assertTrue("Expected > 200 points for 10y series, got ${downsampled.size}", downsampled.size >= 200)
+        assertTrue(downsampled.all { it.value.isFinite() })
+
+        // Chronological order strictly preserved.
+        for (i in 1 until downsampled.size) {
+            assertTrue(
+                "Out of order at $i: ${downsampled[i - 1].day} vs ${downsampled[i].day}",
+                downsampled[i - 1].day <= downsampled[i].day,
+            )
+        }
+
+        // Exact endpoints and exact global min/max spike & valley preserved.
+        assertEquals(tenYears.first(), downsampled.first())
+        assertEquals(tenYears.last(), downsampled.last())
+        assertTrue("Global peak missing from downsampled output", downsampled.any { it == tenYears[peakIndex] })
+        assertTrue("Global valley missing from downsampled output", downsampled.any { it == tenYears[valleyIndex] })
+    }
+
+    @Test
+    fun `calendar gap slicing honors actual date window instead of raw point count`() {
+        val gapped = listOf(
+            AllTimePoint("2025-01-01", 45.0),
+            AllTimePoint("2026-12-15", 58.0),
+            AllTimePoint("2026-12-17", 61.0),
+        )
+        val d7 = AllTimeGraphEngine.slice(gapped, AllTimeRange.D7)!!
+        assertEquals(2, d7.visible.size)
+        assertEquals("2026-12-15", d7.startDay)
+        assertEquals("2026-12-17", d7.endDay)
+        assertEquals(3, d7.totalRecordedDays)
+
+        val all = AllTimeGraphEngine.slice(gapped, AllTimeRange.ALL)!!
+        assertEquals(3, all.visible.size)
+        assertEquals("2025-01-01", all.startDay)
+    }
+}

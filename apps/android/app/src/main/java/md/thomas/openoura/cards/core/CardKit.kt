@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -113,20 +115,41 @@ fun DomainScreen(
 
 const val ALL_SECTION = "All"
 
+/**
+ * CompositionLocal hook for opening study citations (defaults to opening external HTTPS URLs,
+ * and allows an in-app PDF or paper viewer to intercept citations cleanly).
+ */
+val LocalCitationOpener = staticCompositionLocalOf<((Context, CitationRef) -> Unit)> {
+    { ctx, ref -> openExternalHttpsUrl(ctx, ref.url) }
+}
+
 @Composable
 private fun SectionChip(text: String, active: Boolean, onClick: () -> Unit) {
     val colors = Obs.colors
+    val isRingDark = Obs.isRingDark
+    val shape = RoundedCornerShape(if (isRingDark) 10.dp else 6.dp)
+    val bg = when {
+        active && isRingDark -> colors.accentAction
+        active -> colors.ink
+        isRingDark -> colors.surfaceElevated
+        else -> colors.paper
+    }
+    val borderColor = when {
+        active && isRingDark -> colors.accentAction
+        active -> colors.ink
+        else -> colors.rule
+    }
     Text(
         text = text,
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (active) colors.ink else colors.paper)
-            .border(BorderStroke(1.dp, if (active) colors.ink else colors.rule), RoundedCornerShape(6.dp))
+            .clip(shape)
+            .background(bg)
+            .border(BorderStroke(1.dp, borderColor), shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         fontFamily = Obs.mono,
         fontSize = 12.sp,
-        fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+        fontWeight = if (active) (if (isRingDark) FontWeight.SemiBold else FontWeight.Medium) else FontWeight.Normal,
         color = if (active) colors.paper else colors.ink2,
     )
 }
@@ -159,12 +182,18 @@ fun DomainCard(
     citation: String? = null,
     citations: List<CitationRef> = emptyList(),
     headline: String? = null,
+    allTimeSeries: AllTimeSeriesData? = null,
     content: @Composable () -> Unit,
 ) {
     val colors = Obs.colors
+    val isRingDark = Obs.isRingDark
     var aboutOpen by remember { mutableStateOf(false) }
+    var allTimeOpen by remember { mutableStateOf(false) }
     val resolvedCitations = remember(citation, citations) {
         (CitationRegistry.resolveAll(citation) + citations).distinctBy { it.key }
+    }
+    val hasAllTime = remember(allTimeSeries, state) {
+        state is CardState.Ready && allTimeSeries != null && allTimeSeries.points.any { it.value.isFinite() }
     }
 
     Column(
@@ -179,20 +208,61 @@ fun DomainCard(
                 Text(title, fontFamily = Obs.serif, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = colors.ink)
                 Text(question, fontFamily = Obs.prose, fontSize = 12.sp, lineHeight = 16.sp, color = colors.ink2)
             }
-            if (headline != null && state is CardState.Ready) {
-                Text(
-                    headline,
+            if ((headline != null && state is CardState.Ready) || hasAllTime) {
+                Column(
                     modifier = Modifier.padding(start = 10.dp),
-                    fontFamily = Obs.mono,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.ink,
-                )
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (headline != null && state is CardState.Ready) {
+                        Text(
+                            headline,
+                            fontFamily = Obs.mono,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.ink,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                        )
+                    }
+                    if (hasAllTime) {
+                        val pillShape = RoundedCornerShape(if (isRingDark) 8.dp else 6.dp)
+                        Text(
+                            text = "↗ All time",
+                            modifier = Modifier
+                                .clip(pillShape)
+                                .background(if (isRingDark) colors.surfaceElevated else colors.paper)
+                                .border(
+                                    BorderStroke(0.8.dp, if (isRingDark) colors.borderGlow else colors.rule),
+                                    pillShape,
+                                )
+                                .clickable(role = Role.Button) { allTimeOpen = true }
+                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                            fontFamily = Obs.mono,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.link,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
             }
         }
 
         when (state) {
-            is CardState.Ready -> content()
+            is CardState.Ready -> {
+                if (hasAllTime) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = { allTimeOpen = true }),
+                    ) {
+                        content()
+                    }
+                } else {
+                    content()
+                }
+            }
             is CardState.NeedsData -> NeedsDataNote(state)
         }
 
@@ -227,6 +297,13 @@ fun DomainCard(
             }
         }
     }
+
+    if (allTimeOpen && allTimeSeries != null) {
+        AllTimeGraphDialog(
+            data = allTimeSeries,
+            onDismiss = { allTimeOpen = false },
+        )
+    }
 }
 
 /**
@@ -252,6 +329,7 @@ fun CitationBadgeRow(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val citationOpener = LocalCitationOpener.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -262,7 +340,7 @@ fun CitationBadgeRow(
         for (ref in refs) {
             CitationBadgeChip(
                 ref = ref,
-                onClick = { openExternalHttpsUrl(context, ref.url) },
+                onClick = { citationOpener(context, ref) },
             )
         }
     }
@@ -274,13 +352,20 @@ private fun CitationBadgeChip(
     onClick: () -> Unit,
 ) {
     val colors = Obs.colors
-    val shape = RoundedCornerShape(5.dp)
+    val isRingDark = Obs.isRingDark
+    val shape = RoundedCornerShape(if (isRingDark) 6.dp else 5.dp)
     val accent = citationAccentColor(ref.kind)
     Row(
         modifier = Modifier
             .clip(shape)
-            .background(accent.copy(alpha = 0.06f))
-            .border(BorderStroke(0.75.dp, colors.rule), shape)
+            .background(accent.copy(alpha = if (isRingDark) 0.15f else 0.06f))
+            .border(
+                BorderStroke(
+                    if (isRingDark) 0.8.dp else 0.75.dp,
+                    if (isRingDark) accent.copy(alpha = 0.35f) else colors.rule,
+                ),
+                shape,
+            )
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 7.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -313,7 +398,9 @@ private fun CitationBadgeChip(
 @Composable
 private fun CitationReferenceList(refs: List<CitationRef>) {
     val colors = Obs.colors
+    val isRingDark = Obs.isRingDark
     val context = LocalContext.current
+    val citationOpener = LocalCitationOpener.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             "REFERENCES",
@@ -326,9 +413,9 @@ private fun CitationReferenceList(refs: List<CitationRef>) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(colors.ink.copy(alpha = 0.025f))
-                    .border(BorderStroke(0.5.dp, colors.rule), RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape(if (isRingDark) 8.dp else 6.dp))
+                    .background(if (isRingDark) colors.surfaceElevated else colors.ink.copy(alpha = 0.025f))
+                    .border(BorderStroke(0.5.dp, colors.rule), RoundedCornerShape(if (isRingDark) 8.dp else 6.dp))
                     .padding(horizontal = 10.dp, vertical = 7.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
@@ -349,8 +436,8 @@ private fun CitationReferenceList(refs: List<CitationRef>) {
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
-                            .background(accent.copy(alpha = 0.08f))
-                            .clickable(role = Role.Button) { openExternalHttpsUrl(context, ref.url) }
+                            .background(accent.copy(alpha = if (isRingDark) 0.16f else 0.08f))
+                            .clickable(role = Role.Button) { citationOpener(context, ref) }
                             .padding(horizontal = 6.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -542,6 +629,7 @@ private fun AboutLine(label: String, text: String) {
 @Composable
 private fun NeedsDataNote(state: CardState.NeedsData) {
     val colors = Obs.colors
+    val isRingDark = Obs.isRingDark
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             "Needs ${state.remaining} more ${state.what} (${state.have}/${state.need}).",
@@ -554,7 +642,7 @@ private fun NeedsDataNote(state: CardState.NeedsData) {
                 .fillMaxWidth()
                 .height(4.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(colors.rule),
+                .background(if (isRingDark) colors.surfaceElevated else colors.rule),
         ) {
             Box(
                 Modifier
@@ -574,7 +662,14 @@ fun StatRow(items: List<Pair<String, String>>, modifier: Modifier = Modifier) {
         for ((label, value) in items) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(label.uppercase(), fontFamily = Obs.mono, fontSize = 10.sp, letterSpacing = 0.6.sp, color = colors.muted)
-                Text(value, fontFamily = Obs.mono, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = colors.ink)
+                Text(
+                    value,
+                    fontFamily = Obs.mono,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.ink,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                )
             }
         }
     }

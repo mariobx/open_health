@@ -1,34 +1,49 @@
 package md.thomas.openoura.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import md.thomas.openoura.store.AppUiMode
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 // thomas.md Quiet Ink: warm paper, serif titles, sans UI, mono numbers.
 // Color is semantic, not decorative: gray when nothing is going on, green when
 // something is genuinely good, orange/red when there is a problem.
 //
-// Port of apps/ios/OuraApp/Theme.swift — the hex values are shared verbatim, so a
-// palette change belongs in both files.
+// Ring Dark extends this system with an obsidian OLED palette, lifted dark surfaces,
+// top-lit sheen borders, and luminous physiological accents switchable at runtime.
 
 @Immutable
 data class ObsColors(
@@ -50,6 +65,20 @@ data class ObsColors(
     val light: Color,
     val rem: Color,
     val wake: Color,
+    // Ring Dark surface and semantic accent extensions (defaulted for Classic compatibility).
+    val surface: Color = paper,
+    val surfaceElevated: Color = paper,
+    val navGlass: Color = paper,
+    val accentSleep: Color = light,
+    val accentReadiness: Color = good,
+    val accentActivity: Color = bad,
+    val accentStress: Color = alert,
+    val accentRestorative: Color = rem,
+    val accentAction: Color = ink,
+    val heroTop: Color = paper,
+    val heroBottom: Color = paper,
+    val borderGlow: Color = rule,
+    val borderGlowBottom: Color = rule,
 ) {
     fun stage(s: Int): Color = when (s) {
         1 -> deep
@@ -109,11 +138,48 @@ private val DarkColors = ObsColors(
     wake = Color(0xFFEDA100),
 )
 
+private val RingDarkColors = ObsColors(
+    paper = Color(0xFF080B12),
+    ink = Color(0xFFF3F6FC),
+    ink2 = Color(0xFFBAC4D8),
+    muted = Color(0xFF7E8BA3),
+    link = Color(0xFF7DB2FF),
+    rule = Color(0xFF222C40),
+    chart = Color(0xFF60A5FA),
+    good = Color(0xFF34D399),
+    bad = Color(0xFFF59E0B),
+    alert = Color(0xFFF43F5E),
+    deep = Color(0xFF4F7DF3),
+    light = Color(0xFF82B8FF),
+    rem = Color(0xFF2DD4BF),
+    wake = Color(0xFFFBBF24),
+    surface = Color(0xFF111622),
+    surfaceElevated = Color(0xFF161D2C),
+    navGlass = Color(0xFF0B101B),
+    accentSleep = Color(0xFF6FA8FF),
+    accentReadiness = Color(0xFF34D399),
+    accentActivity = Color(0xFFFB923C),
+    accentStress = Color(0xFFF472B6),
+    accentRestorative = Color(0xFFA78BFA),
+    accentAction = Color(0xFF4B8BFF),
+    heroTop = Color(0xFF0F182D),
+    heroBottom = Color(0xFF080B12),
+    borderGlow = Color(0xFF2E3D5C),
+    borderGlowBottom = Color(0xFF192235),
+)
+
 val LocalObsColors = staticCompositionLocalOf { LightColors }
+val LocalUiMode = staticCompositionLocalOf { AppUiMode.CLASSIC }
 
 object Obs {
     val colors: ObsColors
         @Composable @ReadOnlyComposable get() = LocalObsColors.current
+
+    val uiMode: AppUiMode
+        @Composable @ReadOnlyComposable get() = LocalUiMode.current
+
+    val isRingDark: Boolean
+        @Composable @ReadOnlyComposable get() = LocalUiMode.current == AppUiMode.RING_DARK
 
     // iOS uses New York (system serif) and SF Mono. Android has neither, so we take
     // the platform's closest equivalents rather than shipping lookalike webfonts.
@@ -122,21 +188,117 @@ object Obs {
     val prose = FontFamily.SansSerif
 
     val cardRadius = 10.dp
+    val ringDarkCardRadius = 16.dp
     val cardPadding = 18.dp
 }
 
 @Composable
-fun OpenOuraTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalObsColors provides if (dark) DarkColors else LightColors, content = content)
+fun OpenOuraTheme(
+    uiMode: AppUiMode = AppUiMode.CLASSIC,
+    dark: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit,
+) {
+    val palette = when {
+        uiMode == AppUiMode.RING_DARK -> RingDarkColors
+        dark -> DarkColors
+        else -> LightColors
+    }
+    CompositionLocalProvider(
+        LocalObsColors provides palette,
+        LocalUiMode provides uiMode,
+        content = content,
+    )
 }
 
-/** `.obsCard()` from Theme.swift: paper fill, 1px hairline, 10dp radius. */
+/**
+ * Shared card frame: Quiet Ink flat paper in Classic mode, and lifted obsidian surface
+ * with 16dp corners and a subtle vertical sheen border in Ring Dark mode.
+ */
 @Composable
 fun Modifier.obsCard(padding: Dp = Obs.cardPadding, radius: Dp = Obs.cardRadius): Modifier {
     val c = Obs.colors
-    val shape = RoundedCornerShape(radius)
-    return this
-        .background(c.paper, shape)
-        .border(BorderStroke(1.dp, c.rule), shape)
-        .padding(padding)
+    val isRingDark = Obs.isRingDark
+    val effectiveRadius = if (isRingDark && radius == Obs.cardRadius) Obs.ringDarkCardRadius else radius
+    val shape = RoundedCornerShape(effectiveRadius)
+    return if (isRingDark) {
+        this
+            .background(c.surface, shape)
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(listOf(c.borderGlow, c.borderGlowBottom)),
+                shape = shape,
+            )
+            .padding(padding)
+    } else {
+        this
+            .background(c.paper, shape)
+            .border(BorderStroke(1.dp, c.rule), shape)
+            .padding(padding)
+    }
+}
+
+/** Compact one-tap chip switching between Classic Quiet Ink and Ring Dark OLED modes. */
+@Composable
+fun UiModeToggleChip(
+    mode: AppUiMode,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = Obs.colors
+    val isRingDark = mode == AppUiMode.RING_DARK
+    val shape = RoundedCornerShape(if (isRingDark) 16.dp else 6.dp)
+    val bg = if (isRingDark) colors.surfaceElevated else colors.paper
+    val borderColor = if (isRingDark) colors.borderGlow else colors.rule
+    val glyphColor = if (isRingDark) colors.wake else Color(0xFF4B8BFF)
+    val label = if (isRingDark) "Classic" else "Ring"
+
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(bg)
+            .border(BorderStroke(1.dp, borderColor), shape)
+            .clickable(role = Role.Button, onClick = onToggle)
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Canvas(modifier = Modifier.size(11.dp)) {
+            val strokePx = 1.35.dp.toPx()
+            val c = Offset(size.width / 2f, size.height / 2f)
+            if (isRingDark) {
+                // Minimal sun glyph inviting a switch to Classic mode.
+                val coreR = size.minDimension * 0.23f
+                drawCircle(glyphColor, radius = coreR, center = c, style = Stroke(strokePx))
+                val innerR = size.minDimension * 0.36f
+                val outerR = size.minDimension * 0.48f
+                for (i in 0 until 8) {
+                    val angle = i * (PI / 4.0)
+                    val dx = cos(angle).toFloat()
+                    val dy = sin(angle).toFloat()
+                    drawLine(
+                        color = glyphColor,
+                        start = Offset(c.x + dx * innerR, c.y + dy * innerR),
+                        end = Offset(c.x + dx * outerR, c.y + dy * outerR),
+                        strokeWidth = 1.05.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
+            } else {
+                // Glowing ring glyph inviting a switch to Ring Dark OLED mode.
+                val r = size.minDimension * 0.38f
+                drawCircle(glyphColor.copy(alpha = 0.25f), radius = r + strokePx * 0.7f, center = c)
+                drawCircle(glyphColor, radius = r, center = c, style = Stroke(strokePx))
+            }
+        }
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = label,
+            fontFamily = Obs.mono,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (isRingDark) colors.ink else colors.ink2,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
 }
