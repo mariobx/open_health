@@ -1,7 +1,11 @@
 package md.thomas.openoura.cards.core
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,9 +19,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,7 +34,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import md.thomas.openoura.ui.Obs
@@ -117,7 +132,11 @@ private fun SectionChip(text: String, active: Boolean, onClick: () -> Unit) {
 }
 
 /**
- * The single card frame used by every Data tab card.
+ * The single card frame used by every Data tab and Dashboard card.
+ *
+ * Passing [citation] (or explicit [citations]) automatically resolves verified study references
+ * through [CitationRegistry] and renders tappable PDF, arXiv, PMC, Wikipedia, and PubMed badges
+ * in the footer plus full bibliography rows inside the collapsible details drawer.
  *
  * @param title Short name of the card (2 to 4 words).
  * @param question The one question this card answers, in plain English.
@@ -125,7 +144,8 @@ private fun SectionChip(text: String, active: Boolean, onClick: () -> Unit) {
  *   note instead, so a card never renders a chart from too little data.
  * @param source Where the numbers come from (fields, ring tags), shown in the about panel.
  * @param method How it is computed, shown in the about panel.
- * @param citation Optional published method reference (author year).
+ * @param citation Optional published method reference string (e.g. `"Plews 2013 · Buchheit 2014"`).
+ * @param citations Optional explicit verified [CitationRef] entries merged with [citation].
  * @param headline Optional big number shown top right when ready, e.g. "62 bpm".
  */
 @Composable
@@ -137,11 +157,16 @@ fun DomainCard(
     method: String,
     modifier: Modifier = Modifier,
     citation: String? = null,
+    citations: List<CitationRef> = emptyList(),
     headline: String? = null,
     content: @Composable () -> Unit,
 ) {
     val colors = Obs.colors
     var aboutOpen by remember { mutableStateOf(false) }
+    val resolvedCitations = remember(citation, citations) {
+        (CitationRegistry.resolveAll(citation) + citations).distinctBy { it.key }
+    }
+
     Column(
         modifier
             .fillMaxWidth()
@@ -171,22 +196,337 @@ fun DomainCard(
             is CardState.NeedsData -> NeedsDataNote(state)
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                if (aboutOpen) "hide details" else "how this works",
-                modifier = Modifier.clickable { aboutOpen = !aboutOpen },
-                fontFamily = Obs.mono,
-                fontSize = 11.sp,
-                color = colors.link,
-            )
-            citation?.let { ObsTag(it) }
-        }
-        if (aboutOpen) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                AboutLine("source", source)
-                AboutLine("method", method)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    if (aboutOpen) "hide details" else "how this works",
+                    modifier = Modifier.clickable { aboutOpen = !aboutOpen },
+                    fontFamily = Obs.mono,
+                    fontSize = 11.sp,
+                    color = colors.link,
+                )
+                if (resolvedCitations.isEmpty() && citation != null) {
+                    ObsTag(citation)
+                }
+            }
+            if (resolvedCitations.isNotEmpty()) {
+                CitationBadgeRow(refs = resolvedCitations)
             }
         }
+
+        if (aboutOpen) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AboutLine("source", source)
+                AboutLine("method", method)
+                if (resolvedCitations.isNotEmpty()) {
+                    CitationReferenceList(refs = resolvedCitations)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Horizontal row of tappable source badges (PDF, arXiv, PMC, Wikipedia `W`, PubMed `PM`).
+ * Reusable anywhere a citation string or list of [CitationRef]s is shown.
+ */
+@Composable
+fun CitationBadgeRow(
+    citationText: String?,
+    modifier: Modifier = Modifier,
+) {
+    val refs = remember(citationText) { CitationRegistry.resolveAll(citationText) }
+    if (refs.isEmpty()) {
+        if (!citationText.isNullOrBlank()) ObsTag(citationText, modifier = modifier)
+    } else {
+        CitationBadgeRow(refs = refs, modifier = modifier)
+    }
+}
+
+@Composable
+fun CitationBadgeRow(
+    refs: List<CitationRef>,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (ref in refs) {
+            CitationBadgeChip(
+                ref = ref,
+                onClick = { openExternalHttpsUrl(context, ref.url) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun CitationBadgeChip(
+    ref: CitationRef,
+    onClick: () -> Unit,
+) {
+    val colors = Obs.colors
+    val shape = RoundedCornerShape(5.dp)
+    val accent = citationAccentColor(ref.kind)
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(accent.copy(alpha = 0.06f))
+            .border(BorderStroke(0.75.dp, colors.rule), shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 7.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        CitationSourceGlyph(kind = ref.kind, tint = accent)
+        Text(
+            text = ref.key,
+            fontFamily = Obs.mono,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            color = colors.ink2,
+            maxLines = 1,
+            softWrap = false,
+        )
+        if (ref.kind == CitationSourceKind.PDF || ref.kind == CitationSourceKind.ARXIV || ref.kind == CitationSourceKind.PMC) {
+            Text(
+                text = ref.kind.shortLabel,
+                fontFamily = Obs.mono,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = accent,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CitationReferenceList(refs: List<CitationRef>) {
+    val colors = Obs.colors
+    val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            "REFERENCES",
+            fontFamily = Obs.mono,
+            fontSize = 10.sp,
+            letterSpacing = 0.8.sp,
+            color = colors.muted,
+        )
+        for (ref in refs) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(colors.ink.copy(alpha = 0.025f))
+                    .border(BorderStroke(0.5.dp, colors.rule), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text(
+                    text = ref.title,
+                    fontFamily = Obs.prose,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = colors.ink,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val accent = citationAccentColor(ref.kind)
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(accent.copy(alpha = 0.08f))
+                            .clickable(role = Role.Button) { openExternalHttpsUrl(context, ref.url) }
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        CitationSourceGlyph(kind = ref.kind, tint = accent)
+                        Text(
+                            text = "${ref.kind.badgeHint} ↗",
+                            fontFamily = Obs.mono,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = accent,
+                        )
+                    }
+                    ref.wikiUrl?.let { wiki ->
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .border(BorderStroke(0.6.dp, colors.rule), RoundedCornerShape(4.dp))
+                                .clickable(role = Role.Button) { openExternalHttpsUrl(context, wiki) }
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            CitationSourceGlyph(kind = CitationSourceKind.WIKIPEDIA, tint = colors.ink2)
+                            Text(
+                                text = "Wiki ↗",
+                                fontFamily = Obs.mono,
+                                fontSize = 10.sp,
+                                color = colors.ink2,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun citationAccentColor(kind: CitationSourceKind): Color {
+    val colors = Obs.colors
+    return when (kind) {
+        CitationSourceKind.PDF -> colors.bad
+        CitationSourceKind.ARXIV -> colors.bad
+        CitationSourceKind.PMC -> colors.good
+        CitationSourceKind.WIKIPEDIA -> colors.ink
+        CitationSourceKind.PUBMED -> colors.link
+    }
+}
+
+/**
+ * Hand-drawn minimal Quiet Ink source emblem (13dp):
+ * - PDF: folded-corner document icon
+ * - arXiv: crossed chi (χ) emblem
+ * - PMC: open full-text journal icon
+ * - Wikipedia: serif "W" inside hairline circle
+ * - PubMed: compact "PM" monogram
+ */
+@Composable
+private fun CitationSourceGlyph(
+    kind: CitationSourceKind,
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    when (kind) {
+        CitationSourceKind.WIKIPEDIA -> {
+            Box(
+                modifier = modifier
+                    .size(14.dp)
+                    .border(BorderStroke(0.85.dp, tint.copy(alpha = 0.7f)), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "W",
+                    fontFamily = Obs.serif,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = tint,
+                    lineHeight = 9.sp,
+                )
+            }
+        }
+
+        CitationSourceKind.PUBMED -> {
+            Box(
+                modifier = modifier
+                    .border(BorderStroke(0.75.dp, tint.copy(alpha = 0.65f)), RoundedCornerShape(3.dp))
+                    .padding(horizontal = 2.5.dp, vertical = 0.5.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "PM",
+                    fontFamily = Obs.mono,
+                    fontSize = 7.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = tint,
+                    lineHeight = 9.sp,
+                )
+            }
+        }
+
+        CitationSourceKind.PDF -> {
+            Canvas(modifier = modifier.size(12.dp)) {
+                val w = size.width
+                val h = size.height
+                val strokePx = 1.15.dp.toPx()
+                val stroke = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                val doc = Path().apply {
+                    moveTo(w * 0.18f, h * 0.08f)
+                    lineTo(w * 0.62f, h * 0.08f)
+                    lineTo(w * 0.86f, h * 0.32f)
+                    lineTo(w * 0.86f, h * 0.92f)
+                    lineTo(w * 0.18f, h * 0.92f)
+                    close()
+                }
+                drawPath(doc, color = tint, style = stroke)
+                val fold = Path().apply {
+                    moveTo(w * 0.60f, h * 0.08f)
+                    lineTo(w * 0.60f, h * 0.34f)
+                    lineTo(w * 0.86f, h * 0.34f)
+                }
+                drawPath(fold, color = tint, style = stroke)
+                drawLine(tint, Offset(w * 0.33f, h * 0.56f), Offset(w * 0.71f, h * 0.56f), strokePx, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.33f, h * 0.74f), Offset(w * 0.60f, h * 0.74f), strokePx, StrokeCap.Round)
+            }
+        }
+
+        CitationSourceKind.ARXIV -> {
+            Canvas(modifier = modifier.size(12.dp)) {
+                val w = size.width
+                val h = size.height
+                val strokePx = 1.35.dp.toPx()
+                // Stylized arXiv crossed χ emblem
+                drawLine(tint, Offset(w * 0.18f, h * 0.14f), Offset(w * 0.82f, h * 0.86f), strokePx, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.82f, h * 0.14f), Offset(w * 0.18f, h * 0.86f), strokePx, StrokeCap.Round)
+                drawCircle(tint, radius = 1.1.dp.toPx(), center = Offset(w * 0.5f, h * 0.5f))
+            }
+        }
+
+        CitationSourceKind.PMC -> {
+            Canvas(modifier = modifier.size(12.dp)) {
+                val w = size.width
+                val h = size.height
+                val strokePx = 1.15.dp.toPx()
+                val stroke = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                // Open journal / free full-text emblem
+                val leftPage = Path().apply {
+                    moveTo(w * 0.50f, h * 0.24f)
+                    lineTo(w * 0.12f, h * 0.16f)
+                    lineTo(w * 0.12f, h * 0.80f)
+                    lineTo(w * 0.50f, h * 0.88f)
+                    close()
+                }
+                val rightPage = Path().apply {
+                    moveTo(w * 0.50f, h * 0.24f)
+                    lineTo(w * 0.88f, h * 0.16f)
+                    lineTo(w * 0.88f, h * 0.80f)
+                    lineTo(w * 0.50f, h * 0.88f)
+                    close()
+                }
+                drawPath(leftPage, color = tint, style = stroke)
+                drawPath(rightPage, color = tint, style = stroke)
+            }
+        }
+    }
+}
+
+/** Opens a verified HTTPS study URL in the matching Android app (PDF viewer, Wikipedia app, or browser). */
+fun openExternalHttpsUrl(context: Context, url: String) {
+    val trimmed = url.trim()
+    if (!trimmed.startsWith("https://")) return
+    runCatching {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
     }
 }
 

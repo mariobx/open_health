@@ -16,7 +16,7 @@ Every visual screen renders US Imperial units (`°F`, `±°F`, `ft/in`, `lbs`, `
 
 ## Zero leakage Data tab domains (114 cards)
 
-Every card uses the shared `DomainCard` frame (`cards/core/CardKit.kt`) with a single plain English question, an honest `CardState` minimum sample gate (`Ready` or `NeedsData` progress bar), and a collapsible details panel listing its data source, calculation method, and published citation. Detailed per card documentation lives under `apps/android/docs/cards/`:
+Every card uses the shared `DomainCard` frame (`cards/core/CardKit.kt`) with a single plain English question, an honest `CardState` minimum sample gate (`Ready` or `NeedsData` progress bar), live tappable citation badges (`CitationRegistry.kt`, [citations.md](docs/cards/citations.md), covering `119` verified direct PDF, arXiv, PMC open access, Wikipedia `W`, and PubMed links automatically on every card), and a collapsible details panel listing its data source, calculation method, and full clickable references. Detailed per card documentation lives under `apps/android/docs/cards/`:
 
 1. Heart (`cards/heart/`, 14 cards, [heart.md](docs/cards/heart.md)): cardiac physiology only. Live heart rate, hourly whisker range, daytime HR spread, Tanaka/Karvonen heart rate zones, Task Force 1996 time domain HRV (`SDNN`, `RMSSD`, `pNN50`, `HTI`, `TINN`), Poincare `SD1`/`SD2` and Baevsky Stress Index, uneven timestamp Lomb-Scargle `LF`/`HF` spectrum, Peng 1995 fractal DFA alpha1, Bauer 2006 PRSA vagal braking (`DC`/`AC`), resting HR vs NHANES norms, nocturnal HR dip, nocturnal HR trajectory curve, FRIEND `VO2max` percentile, and arterial PWV vascular age.
 2. Sleep (`cards/sleep/`, 13 cards, [sleep.md](docs/cards/sleep.md)): sleep duration, quality, continuity, and timing. Sleep vs personal need, rolling 14 day Sleep Debt, duration spread, daytime naps, cross midnight bed and wake bars, circular schedule consistency, Phillips 2017 Sleep Regularity Index (`SRI`), sleep efficiency, onset latency and WASO (reading `NightRow.metrics` from Rust with stage fallback), Swihart 2008 fragmentation, Ohayon 2004 age stratified sleep stage norms, first half deep vs second half REM ultradian split, and sleep cycles with REM latency.
@@ -62,7 +62,7 @@ cd apps/android
 `build_apk.sh` performs these steps in order:
 
 1. Cross compiles `crates/oura-core` for `aarch64-linux-android` when `app/src/main/jniLibs/arm64-v8a/liboura_core.so` is absent (or when `--rebuild-rust` is passed).
-2. Runs all 628 JVM unit tests (`:app:testLiteDebugUnitTest`) and assembles the signed `:app:assembleLiteRelease` APK.
+2. Runs all 634 JVM unit tests (`:app:testLiteDebugUnitTest`) and assembles the signed `:app:assembleLiteRelease` APK.
 3. Verifies the APK signature with `apksigner verify --print-certs` and confirms `lib/arm64-v8a/liboura_core.so` is packaged inside the archive.
 4. Writes `dist/OpenHealth.apk` and `dist/version.json` (including `versionName`, `versionCode`, `sha256`, `sizeBytes`, and UTC build timestamp) ready to serve from your hub's `/app/` directory.
 

@@ -962,6 +962,14 @@ async fn handle(
             }
         }
         ("POST", "/api/sync") => {
+            if ble_disabled_by_env() {
+                let v = json!({
+                    "ok": true,
+                    "hub_only": true,
+                    "message": "Refreshed latest phone-synced data."
+                });
+                return json_resp(&mut sock, &v).await;
+            }
             let res =
                 tokio::task::spawn_blocking(move || run_sync(&db, &name, key_file.as_deref()))
                     .await
@@ -974,6 +982,14 @@ async fn handle(
         }
         ("POST", "/api/live-hr") => live_hr(&mut sock, &db, &name, key_file.as_deref()).await,
         ("POST", "/api/feature") => {
+            if ble_disabled_by_env() {
+                let v = json!({
+                    "ok": false,
+                    "hub_only": true,
+                    "message": "This hub has no local Bluetooth adapter. Use your phone app to change ring features."
+                });
+                return json_resp(&mut sock, &v).await;
+            }
             let req =
                 serde_json::from_str::<Value>(body.trim_end_matches('\0')).unwrap_or(Value::Null);
             let feature = req["feature"].as_str().unwrap_or("").to_string();
@@ -1390,6 +1406,13 @@ fn run_sync(db: &Path, name: &str, key_file: Option<&Path>) -> Result<String> {
 /// How long one dashboard live heart-rate session streams (the page can stop it early).
 const LIVE_HR_SECONDS: u64 = 60;
 
+fn ble_disabled_by_env() -> bool {
+    matches!(
+        std::env::var("OURA_NO_BLE").ok().as_deref(),
+        Some("1" | "true" | "TRUE" | "yes" | "YES")
+    )
+}
+
 /// Stream live heart rate as newline-delimited JSON while our own `live-hr`
 /// subcommand runs (BLE stays in the CLI, as for sync). Lines: `{"status":"live"}`
 /// once connected, `{"bpm":..,"ibi_ms":..}` per beat, then `{"done":true}` or
@@ -1405,6 +1428,13 @@ async fn live_hr(
         b"HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
     )
     .await?;
+    if ble_disabled_by_env() {
+        let line = serde_json::to_string(&json!({
+            "error": "This hub has no local Bluetooth adapter. Use your phone app for live ring sync."
+        }))? + "\n";
+        let _ = sock.write_all(line.as_bytes()).await;
+        return Ok(());
+    }
     let (mut rd, mut wr) = sock.split();
     let Some(key_file) = key_file else {
         let msg = "live heart rate needs the ring's auth key: start the dashboard with --key-file";

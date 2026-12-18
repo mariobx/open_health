@@ -35,8 +35,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import md.thomas.openoura.ui.EmptyNote
+import md.thomas.openoura.cards.core.CitationBadgeRow
 import md.thomas.openoura.ui.Obs
+import md.thomas.openoura.cards.core.CitationBadgeRow
 import md.thomas.openoura.ui.ObsColors
+import md.thomas.openoura.cards.core.CitationBadgeRow
 import md.thomas.openoura.ui.ObsTag
 import md.thomas.openoura.ui.Rule
 import md.thomas.openoura.ui.fmt
@@ -1341,19 +1344,7 @@ private fun ResearchCardShell(
 
 @Composable
 private fun CitationPill(text: String) {
-    val colors = Obs.colors
-    val shape = RoundedCornerShape(4.dp)
-    Text(
-        text = text,
-        modifier = Modifier
-            .border(BorderStroke(0.75.dp, colors.rule), shape)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-        fontFamily = Obs.mono,
-        fontSize = 9.sp,
-        color = colors.muted,
-        maxLines = 1,
-        softWrap = false,
-    )
+    CitationBadgeRow(citationText = text)
 }
 
 @Composable

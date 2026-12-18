@@ -2084,9 +2084,23 @@ function toast(msg, kind = "info") {
   toast._t = setTimeout(() => t.classList.remove("show"), kind === "error" ? 8000 : 3800);
 }
 
+let HUB_REFRESH_ONLY = !!document.querySelector('meta[name="oura-hub-only"][content="1"]');
+let LAST_LOAD_MS = 0;
+
+if (HUB_REFRESH_ONLY && $("sync-label") && $("sync-btn")) {
+  $("sync-label").textContent = "Refresh";
+  $("sync-btn").title = "Reload latest data pushed from your phone";
+}
+
+function isNoBluetoothHost(msg) {
+  return /org\.bluez|no local bluetooth|no bluetooth|dbus.*bluez|bluetooth.*not (available|found|enabled)/i.test(msg || "");
+}
+
 // turn a backend sync error into something actionable
 function syncHint(msg) {
   msg = msg || "";
+  if (isNoBluetoothHost(msg))
+    return "This hub has no Bluetooth adapter. Sync your ring from the phone app, then click Refresh.";
   if (/no matching|not found|no device|no ring/i.test(msg))
     return "Couldn't find your ring. Take it off the charger, keep it nearby, and try again.";
   if (/key|auth|unauthor/i.test(msg))
@@ -2100,14 +2114,43 @@ async function doSync() {
   const btn = $("sync-btn");
   if (btn.classList.contains("syncing")) return;
   btn.classList.add("syncing");
+  if (HUB_REFRESH_ONLY) {
+    $("sync-label").textContent = "Refreshing";
+    btn.title = "Reloading latest data pushed from your phone…";
+    try {
+      await load();
+      LAST_LOAD_MS = Date.now();
+      $("sync-label").textContent = "Refreshed";
+      toast("Refreshed latest phone-synced data.", "ok");
+    } catch (e) {
+      $("sync-label").textContent = "Failed";
+      toast("Couldn't reach the dashboard server.", "error");
+    }
+    btn.classList.remove("syncing");
+    setTimeout(() => { $("sync-label").textContent = "Refresh"; btn.title = "Reload latest data pushed from your phone"; }, 2500);
+    return;
+  }
   $("sync-label").textContent = "Syncing";
   btn.title = "Connecting to the ring over Bluetooth…";
   try {
     const j = await (await postDash("/api/sync")).json();
-    if (j.ok) {
+    if (j.ok && j.hub_only) {
+      HUB_REFRESH_ONLY = true;
+      await load();
+      LAST_LOAD_MS = Date.now();
+      $("sync-label").textContent = "Refreshed";
+      toast(j.message || "Refreshed latest phone-synced data.", "ok");
+    } else if (j.ok) {
       $("sync-label").textContent = "Synced";
       toast(j.message && !/^synced$/i.test(j.message) ? j.message : "Ring synced.", "ok");
       await load();
+      LAST_LOAD_MS = Date.now();
+    } else if (isNoBluetoothHost(j.message)) {
+      HUB_REFRESH_ONLY = true;
+      await load();
+      LAST_LOAD_MS = Date.now();
+      $("sync-label").textContent = "Refreshed";
+      toast("Refreshed latest data from hub (phone syncs ring over Bluetooth).", "ok");
     } else {
       $("sync-label").textContent = "Failed";
       toast(syncHint(j.message), "error");
@@ -2117,7 +2160,10 @@ async function doSync() {
     toast("Couldn't reach the local dashboard server.", "error");
   }
   btn.classList.remove("syncing");
-  setTimeout(() => { $("sync-label").textContent = "Sync"; btn.title = "Sync the ring over Bluetooth"; }, 3000);
+  setTimeout(() => {
+    $("sync-label").textContent = HUB_REFRESH_ONLY ? "Refresh" : "Sync";
+    btn.title = HUB_REFRESH_ONLY ? "Reload latest data pushed from your phone" : "Sync the ring over Bluetooth";
+  }, 3000);
 }
 
 // ── live heart rate ─────────────────────────────────────────
@@ -2128,8 +2174,10 @@ let LIVE_ABORT = null;
 
 function liveHint(msg) {
   msg = msg || "";
+  if (isNoBluetoothHost(msg))
+    return "This hub has no local Bluetooth adapter. Use your phone app for live ring sync.";
   if (/no matching|not found|no device|no ring/i.test(msg))
-    return "Couldn't find your ring. Keep it on your finger, close to the Mac, and try again.";
+    return "Couldn't find your ring. Keep it on your finger, close to the host, and try again.";
   if (/key|auth|unauthor/i.test(msg))
     return "The ring needs its auth key. Start the dashboard with --key-file.";
   return "Live heart rate failed: " + msg;
@@ -2249,7 +2297,13 @@ $("live-btn").addEventListener("click", toggleLive);
 $("profile-btn").addEventListener("click", openProfile);
 $("profile-form").addEventListener("submit", saveProfile);
 $("profile-cancel").addEventListener("click", () => $("profile-dialog").close());
-load();
+load().then(() => { LAST_LOAD_MS = Date.now(); });
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && Date.now() - LAST_LOAD_MS > 60000) {
+    LAST_LOAD_MS = Date.now();
+    load();
+  }
+});
 
 // ── research export: raw CSVs for a window, built by oura-summary::research_export ──
 (function researchExport() {
