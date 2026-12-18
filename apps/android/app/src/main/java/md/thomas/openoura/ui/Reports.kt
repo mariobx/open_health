@@ -1,7 +1,9 @@
 package md.thomas.openoura.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,11 +26,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,7 +56,14 @@ import kotlin.math.roundToInt
 @Composable
 fun Readout(value: String, caption: String, accent: Color = Obs.colors.ink, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(value, fontFamily = Obs.mono, fontSize = 20.sp, fontWeight = FontWeight.Medium, color = accent)
+        Text(
+            value,
+            fontFamily = Obs.mono,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Medium,
+            color = accent,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+        )
         Text(
             caption.uppercase(),
             fontFamily = Obs.mono,
@@ -317,24 +328,39 @@ fun MetProfile(timeline: WakingActivityTimeline, modifier: Modifier = Modifier) 
     }
 }
 
-/** A small segmented control in the Quiet Ink idiom (Material's is far too loud). */
+/** A small segmented control adapting cleanly between Quiet Ink and Ring Dark. */
 @Composable
 fun Segmented(options: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val colors = Obs.colors
+    val isRingDark = Obs.isRingDark
+    val trackShape = RoundedCornerShape(if (isRingDark) 8.dp else 6.dp)
+    val pillShape = RoundedCornerShape(6.dp)
     Row(
-        modifier.background(colors.paper, RoundedCornerShape(6.dp)),
+        modifier
+            .background(if (isRingDark) colors.surface else colors.paper, trackShape)
+            .then(if (isRingDark) Modifier.padding(2.dp) else Modifier),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         options.forEachIndexed { i, label ->
             val selected = i == selectedIndex
+            val selectedBg = when {
+                !selected -> Color.Transparent
+                isRingDark -> colors.surfaceElevated
+                else -> colors.ink.copy(alpha = 0.08f)
+            }
             Text(
                 label,
                 modifier = Modifier
-                    .clickable { onSelect(i) }
-                    .background(
-                        if (selected) colors.ink.copy(alpha = 0.08f) else Color.Transparent,
-                        RoundedCornerShape(6.dp),
+                    .clip(pillShape)
+                    .background(selectedBg, pillShape)
+                    .then(
+                        if (selected && isRingDark) {
+                            Modifier.border(BorderStroke(1.dp, colors.borderGlow), pillShape)
+                        } else {
+                            Modifier
+                        }
                     )
+                    .clickable { onSelect(i) }
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 fontFamily = Obs.mono,
                 fontSize = 12.sp,

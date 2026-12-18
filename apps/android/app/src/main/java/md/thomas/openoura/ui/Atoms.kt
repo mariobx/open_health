@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -73,7 +74,14 @@ fun ObsStat(label: String, value: String, accent: Color = Obs.colors.ink, modifi
     ) {
         Text(label, fontFamily = Obs.mono, fontSize = 13.sp, color = Obs.colors.ink2)
         Spacer(Modifier.width(16.dp))
-        Text(value, fontFamily = Obs.mono, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = accent)
+        Text(
+            value,
+            fontFamily = Obs.mono,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            color = accent,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+        )
     }
 }
 
@@ -107,6 +115,7 @@ fun VitalCell(
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Medium,
                 color = colors.ink,
+                style = TextStyle(fontFeatureSettings = "tnum"),
             )
             Spacer(Modifier.width(4.dp))
             Text(unit, fontFamily = Obs.mono, fontSize = 11.sp, color = colors.ink2)

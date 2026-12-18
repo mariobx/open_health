@@ -46,6 +46,7 @@ import md.thomas.openoura.core.Core
 import md.thomas.openoura.data.Summary
 import md.thomas.openoura.data.VitalKind
 import md.thomas.openoura.dna.DnaPanelsEngine
+import md.thomas.openoura.store.AppUiMode
 import md.thomas.openoura.trends.TrendMetric
 import java.text.NumberFormat
 import java.time.Instant
@@ -77,6 +78,8 @@ fun RootScreen(
     modifier: Modifier = Modifier,
     syncStatus: String = "",
     lastHubSyncStatus: String = "",
+    uiMode: AppUiMode = AppUiMode.CLASSIC,
+    onToggleUiMode: () -> Unit = {},
 ) {
     val colors = Obs.colors
     val s = vm.summary
@@ -124,6 +127,8 @@ fun RootScreen(
                 progress = vm.modelProgress,
                 syncBusy = syncBusy,
                 recentlySynced = recentlySynced,
+                uiMode = uiMode,
+                onToggleUiMode = onToggleUiMode,
                 onOpenEditor = onOpenEditor,
                 onOpenSync = onOpenSync,
             )
@@ -224,31 +229,21 @@ fun RootScreen(
             }
         }
 
-        item(key = "footer_links") {
-            val days = s.days
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (days.size > 1) {
+        if (s.days.size > 1) {
+            item(key = "footer_links") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.Start,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        "show all ${days.size} days ›",
+                        "show all ${s.days.size} days ›",
                         modifier = Modifier.clickable(onClick = onOpenAllDays),
                         fontFamily = Obs.mono,
                         fontSize = 12.sp,
                         color = colors.link,
                     )
-                } else {
-                    Spacer(Modifier.width(1.dp))
                 }
-                Text(
-                    "customize dashboard ›",
-                    modifier = Modifier.clickable(onClick = onOpenEditor),
-                    fontFamily = Obs.mono,
-                    fontSize = 12.sp,
-                    color = colors.link,
-                )
             }
         }
     }
@@ -260,6 +255,8 @@ private fun Header(
     progress: String?,
     syncBusy: Boolean,
     recentlySynced: Boolean,
+    uiMode: AppUiMode,
+    onToggleUiMode: () -> Unit,
     onOpenEditor: () -> Unit,
     onOpenSync: () -> Unit,
 ) {
@@ -271,13 +268,20 @@ private fun Header(
         ) {
             Text(
                 "Open Oura",
+                modifier = Modifier.weight(1f),
                 fontFamily = Obs.serif,
-                fontSize = 24.sp,
+                fontSize = 23.sp,
                 fontWeight = FontWeight.Medium,
                 color = colors.ink,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            UiModeToggleChip(
+                mode = uiMode,
+                onToggle = onToggleUiMode,
+            )
+            Spacer(Modifier.width(6.dp))
             val pillShape = RoundedCornerShape(6.dp)
             Text(
                 text = "edit",
@@ -285,20 +289,20 @@ private fun Header(
                     .clip(pillShape)
                     .border(BorderStroke(1.dp, colors.rule), pillShape)
                     .clickable(onClick = onOpenEditor)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .padding(horizontal = 9.dp, vertical = 5.dp),
                 fontFamily = Obs.mono,
                 fontSize = 12.sp,
                 color = colors.ink2,
                 maxLines = 1,
                 softWrap = false,
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
             Row(
                 modifier = Modifier
                     .clip(pillShape)
                     .border(BorderStroke(1.dp, colors.rule), pillShape)
                     .clickable(onClick = onOpenSync)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .padding(horizontal = 9.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
@@ -311,7 +315,7 @@ private fun Header(
                         CircleShape,
                     )
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(5.dp))
                 Text(
                     "sync",
                     fontFamily = Obs.mono,
@@ -364,11 +368,12 @@ private fun DataStreamBar(
         else -> colors.muted.copy(alpha = 0.5f)
     }
 
+    val cardRadius = if (Obs.isRingDark) Obs.ringDarkCardRadius else Obs.cardRadius
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .obsCard(padding = 0.dp)
-            .clip(RoundedCornerShape(Obs.cardRadius))
+            .clip(RoundedCornerShape(cardRadius))
             .clickable(onClick = onClick)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
