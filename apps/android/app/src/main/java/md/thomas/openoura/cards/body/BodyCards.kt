@@ -105,10 +105,10 @@ fun LiveSkinTempCard(data: LiveSkinTempResult) {
 
     DomainCard(
         title = "Live Skin Temp",
-        question = "What is my finger skin temperature right now and today's range?",
+        question = "What is your finger skin temperature right now and today's range?",
         state = data.state,
         source = "Raw ring telemetry tempsC (tags 70 temp_event, 105 temp_period).",
-        method = "Converts physiological readings (20 to 43°C) to °F for the latest local calendar day. Computes today's low, median, high, and trailing 60-minute linear rate of change (°F/hr) when readings span at least 5 minutes.",
+        method = "Converts valid readings (20 to 43°C) to °F for the latest calendar day. Reports today's low, median, high, and trailing 60 minute rate of change (°F/hr) when readings span at least 5 minutes.",
         citation = "Kräuchi 2007",
         headline = data.latestF?.let { "${fmt(it, 1)}°F" },
     ) {
@@ -136,10 +136,10 @@ fun RawThermalTraceCard(data: RawThermalCardData) {
     val t = data.summary
     DomainCard(
         title = "Raw Thermal Trace",
-        question = "How has my continuous skin temperature moved across all synced readings?",
+        question = "How has your skin temperature moved across all synced readings?",
         state = data.state,
         source = "Raw ring telemetry tempsC (tags 70 temp_event, 105 temp_period).",
-        method = "Filters physiological readings (20 to 43°C), converts to °F, sorts chronologically, computes min, R-7 median, max, IQR, and downsamples uniformly to at most 120 points.",
+        method = "Keeps valid readings (20 to 43°C), converts them to °F in time order, computes min, median, max, and middle 50% spread (IQR), and downsamples evenly to at most 120 points.",
         citation = "Ring Telemetry",
         headline = t.medianF?.let { "${fmt(it, 1)}°F" },
     ) {
@@ -171,10 +171,10 @@ fun NightlyTempDeviationCard(data: NightlyTempDeviationResult) {
 
     DomainCard(
         title = "Nightly Temp Deviation",
-        question = "How far is my nightly skin temperature from my personal baseline?",
+        question = "How far is your nightly skin temperature from your usual baseline?",
         state = data.state,
         source = "Summary nights skin_temp (°C, primary sleep per wake date).",
-        method = "Converts nightly skin temperature to °F. Compares each night against a causal personal median of up to 30 prior calendar days (strictly excluding tonight). Flags outside usual range at ±0.9°F (±0.5°C) or |z| >= 2.0 robust SD (1.4826 × MAD).",
+        method = "Converts nightly skin temperature to °F and compares each night against your median from up to 30 prior days (excluding tonight). Flags shifts outside your usual range at ±0.9°F (±0.5°C) or at least 2.0 MAD scaled standard deviations (1.4826 × MAD).",
         citation = "Mason 2022",
         headline = fmtSignedF(data.latestDeltaF, 1),
     ) {
@@ -189,7 +189,7 @@ fun NightlyTempDeviationCard(data: NightlyTempDeviationResult) {
                 listOf(
                     "latest" to (data.latestTempF?.let { "${fmt(it, 1)}°F" } ?: "—"),
                     "baseline" to (data.latestBaselineF?.let { "${fmt(it, 1)}°F" } ?: "—"),
-                    "robust z" to (data.latestRobustZ?.let { "%+.1fσ".format(it) } ?: "—"),
+                    "mad z" to (data.latestRobustZ?.let { "%+.1fσ".format(it) } ?: "—"),
                     "nights" to "${data.validNights}",
                 )
             )
@@ -214,10 +214,10 @@ fun ThermalStabilityCard(data: ThermalStabilityResult) {
 
     DomainCard(
         title = "Thermal Stability & Slope",
-        question = "Is my nightly skin temperature steady or drifting over the past week?",
+        question = "Is your nightly skin temperature steady or drifting this week?",
         state = data.state,
         source = "Summary nights skin_temp (°C, primary sleep per wake date).",
-        method = "Computes night-to-night sample SD and IQR in °F over the latest 14 nights. Fits ordinary least-squares linear regression against elapsed calendar days over the trailing 7-day window (minimum 4 nights) to report drift in °F/week, plus consecutive nights at or above +0.5°F over causal baseline.",
+        method = "Measures night to night spread (SD and IQR in °F) over the last 14 nights. Fits a straight trend line over the past 7 days (minimum 4 nights) to report drift in °F/week, and counts consecutive warm nights at +0.5°F or higher over baseline.",
         citation = "Maijala 2019 · Mason 2022",
         headline = headline,
     ) {
@@ -245,17 +245,17 @@ fun OvernightTempCurveCard(data: OvernightTempCurveResult) {
     val colors = Obs.colors
     val hasComposite = data.compositeMedianF.size >= 2
     val phaseNote = if (hasComposite) {
-        "dashed: ${data.qualifyingNights}-night median"
+        "dashed: ${data.qualifyingNights} night median"
     } else {
         "n=${data.tempsF.size} overnight pts"
     }
 
     DomainCard(
         title = "Overnight Temp Curve",
-        question = "How does my skin temperature warm at sleep onset and cool before waking?",
+        question = "How does your skin temperature warm at sleep onset and cool before waking?",
         state = data.state,
         source = "Latest primary night series.temp (°C) and series.temp_span coverage.",
-        method = "Converts overnight finger skin temperatures to °F and splits the curve into onset (first 25%), nocturnal plateau (middle 50%), and pre-wake (final 25%) phases following Kräuchi (2007). Respects temp_span coverage and overlays a 20-bin personal median curve once 3+ nights exist.",
+        method = "Converts overnight finger skin temperatures to °F and splits the night into sleep onset (first 25%), plateau (middle 50%), and before waking (final 25%) following Kräuchi (2007). Respects temp_span coverage and overlays a 20 bin personal median curve once 3+ nights exist.",
         citation = "Kräuchi 2007",
         headline = data.plateauMedianF?.let { "${fmt(it, 1)}°F" },
     ) {
@@ -270,7 +270,7 @@ fun OvernightTempCurveCard(data: OvernightTempCurveResult) {
                 listOf(
                     "onset" to fmtSignedF(data.onsetChangeF, 1),
                     "plateau" to (data.plateauMedianF?.let { "${fmt(it, 1)}°F" } ?: "—"),
-                    "pre-wake" to fmtSignedF(data.preWakeChangeF, 1),
+                    "pre wake" to fmtSignedF(data.preWakeChangeF, 1),
                     "peak at" to (data.peakFraction?.let { "${(it * 100.0).roundToInt()}%" } ?: "—"),
                 )
             )
@@ -291,10 +291,10 @@ fun NocturnalBreathRateCard(data: RespiratoryRateResult) {
 
     DomainCard(
         title = "Nocturnal Breath Rate",
-        question = "How fast am I breathing during sleep compared to my personal baseline?",
+        question = "How fast are you breathing during sleep compared to your usual baseline?",
         state = data.state,
         source = "Summary nights breath_rate (median overnight breaths/min).",
-        method = "Filters physiological sleep rates (6 to 40 br/min), compares the latest night against a causal 30-day prior personal median, and plots against the typical healthy adult sleep range (12 to 20 br/min).",
+        method = "Keeps valid sleep rates (6 to 40 br/min), compares the latest night against your prior 30 day median, and plots against the typical healthy adult sleep range (12 to 20 br/min).",
         citation = "Natarajan 2021 · Chourpiliadis 2023",
         headline = data.latestRpm?.let { "${fmt(it, 1)} br/m" },
     ) {
@@ -328,10 +328,10 @@ fun BreathRateStabilityCard(data: RespiratoryStabilityResult) {
 
     DomainCard(
         title = "Breath Rate Stability",
-        question = "How steady is my nocturnal breathing rate from night to night?",
+        question = "How steady is your overnight breathing rate from night to night?",
         state = data.state,
         source = "Summary nights breath_rate (median overnight breaths/min).",
-        method = "Computes 14-night sample SD, IQR, and coefficient of variation (CV%). Evaluates a 3-night rolling shift against the preceding causal 30-day median and highlights sustained shifts of +1.5 br/min or more.",
+        method = "Computes 14 night spread (SD, IQR, and CV%) and compares your last 3 nights against your prior 30 day median, highlighting sustained shifts of +1.5 br/min or more.",
         citation = "Miller 2020 · Natarajan 2021",
         headline = data.sdRpm?.let { "±${fmt(it, 2)} br/m" },
     ) {
@@ -370,10 +370,10 @@ fun BloodOxygenSummaryCard(data: BloodOxygenSummaryResult) {
 
     DomainCard(
         title = "Nightly Blood Oxygen",
-        question = "What are my overnight blood oxygen average, low point, and time in band?",
+        question = "What are your overnight blood oxygen average, low point, and time in band?",
         state = data.state,
         source = "Summary nights spo2_mean and series.spo2 (%).",
-        method = "Filters physiological readings (70 to 100%). Reports latest nightly average SpO2, overnight minimum nadir, personal multi-night median, share of readings at or above 95%, and wearable T90 (share below 90%).",
+        method = "Keeps valid readings (70 to 100%) and reports your latest nightly average SpO2, overnight low point, personal multi night median, share at or above 95%, and wearable T90 (share below 90%).",
         citation = "Gries & Brooks 1996",
         headline = data.latestMeanPct?.let { "${fmt(it, 0)}%" },
     ) {
@@ -408,10 +408,10 @@ fun OvernightOxygenDipsCard(data: OvernightOxygenDipsResult) {
 
     DomainCard(
         title = "Overnight O2 Dips",
-        question = "How many temporary blood oxygen dips occurred during sleep?",
+        question = "How many temporary blood oxygen dips happened while you slept?",
         state = data.state,
         source = "Latest primary night series.spo2 (%) and in_bed_h.",
-        method = "Detects discrete drops of 3% or more below a trailing 10-sample 90th-percentile baseline until recovery, then divides total dips by in-bed hours.",
+        method = "Counts temporary drops of 3% or more below a rolling 10 sample 90th percentile baseline until recovery, then divides total dips by hours in bed.",
         citation = "Berry 2012 · Chung 2012",
         headline = headline,
     ) {
@@ -448,10 +448,10 @@ fun SymptomRadarCard(data: SymptomRadarResult) {
 
     DomainCard(
         title = "Symptom Radar",
-        question = "Are multiple overnight body signals outside my usual range today?",
+        question = "Are multiple overnight body signals outside your usual range today?",
         state = data.state,
-        source = "Summary activeSymptoms (prefers on-device illness model when present, else Rust model-free symptoms).",
-        method = "Evaluates four overnight signals (skin temperature deviation in ±°F, respiratory rate, lowest resting HR, and HRV) against each signal's causal personal median and robust SD (1.4826 × MAD) over prior nights.",
+        source = "Summary activeSymptoms (uses the on device model when present, else local baseline checks).",
+        method = "Checks four overnight signals (skin temperature offset in ±°F, breathing rate, lowest resting HR, and HRV) against each signal's prior personal median and MAD scaled spread (1.4826 × MAD).",
         citation = "Mishra 2020 · Radin 2020",
         headline = data.headline,
     ) {
@@ -564,10 +564,10 @@ fun BodyMassRangeCard(data: BodyMassRangeResult) {
 
     DomainCard(
         title = "Body Mass & Range",
-        question = "Where does my weight sit on the BMI scale and reference weight range?",
+        question = "Where does your weight sit on the BMI scale and healthy weight range?",
         state = data.state,
-        source = "Profile height_m, weight_kg and sex (displayed in ft/in and lbs).",
-        method = "Computes Body Mass Index (kg/m²) with WHO (2000) cutoffs, the BMI 18.5 to 24.9 healthy weight range in lbs for your height, and Devine (1974) clinical reference weight.",
+        source = "Profile height_m, weight_kg, and sex (shown in ft/in and lbs).",
+        method = "Computes Body Mass Index (kg/m²) with WHO (2000) bands, the 18.5 to 24.9 healthy weight range in lbs for your height, and Devine (1974) clinical reference weight.",
         citation = "WHO 2000 · Devine 1974",
         headline = data.bmi?.let { "${fmt(it, 1)} BMI" },
     ) {
@@ -601,10 +601,10 @@ fun RestingMetabolismCard(data: RestingMetabolismResult) {
 
     DomainCard(
         title = "Resting Metabolism & BSA",
-        question = "How many calories does my body burn at complete rest?",
+        question = "How many calories does your body burn at complete rest?",
         state = data.state,
-        source = "Profile height_m, weight_kg, age and sex.",
-        method = "Computes Basal Metabolic Rate via Mifflin-St Jeor (1990) in cal/day and Body Surface Area via Mosteller (1987) in ft² and m², plus resting metabolic intensity per square meter per hour.",
+        source = "Profile height_m, weight_kg, age, and sex.",
+        method = "Estimates Basal Metabolic Rate with Mifflin-St Jeor (1990) in cal/day and Body Surface Area with Mosteller (1987) in ft² and m², plus resting burn per square meter per hour.",
         citation = "Mifflin-St Jeor 1990 · Mosteller 1987",
         headline = data.bmrCalPerDay?.let { "%,d cal/d".format(it.roundToInt()) },
     ) {
@@ -638,16 +638,16 @@ fun BodyCompartmentsCard(data: BodyCompartmentsResult) {
 
     DomainCard(
         title = "Body Compartments",
-        question = "What do clinical equations estimate for my lean mass and body water?",
+        question = "How much of your weight is estimated as lean mass, body water, and fat?",
         state = data.state,
-        source = "Profile height_m, weight_kg, age and sex.",
-        method = "Applies three standard anthropometric regressions: Boer (1984) for lean body mass, Watson (1980) for total body water, and Deurenberg (1991) for adult body fat percentage.",
+        source = "Profile height_m, weight_kg, age, and sex.",
+        method = "Uses three standard body size equations: Boer (1984) for lean body mass, Watson (1980) for total body water, and Deurenberg (1991) for adult body fat percentage.",
         citation = "Boer 1984 · Watson 1980 · Deurenberg 1991",
         headline = data.leanMassLbs?.let { "${it.roundToInt()} lbs lean" },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             StatusLine(
-                label = if (data.sexMidpointUsed) "sex-midpoint equation estimates" else "clinical equation estimates",
+                label = if (data.sexMidpointUsed) "sex midpoint equation estimates" else "clinical equation estimates",
                 dotColor = colors.chart,
                 trailing = data.totalBodyWaterLiters?.let { "TBW ${fmt(it, 1)} L" },
             )
@@ -660,7 +660,7 @@ fun BodyCompartmentsCard(data: BodyCompartmentsResult) {
                     "fat est." to (data.deurenbergBodyFatPct?.let { "${fmt(it, 1)}%" } ?: "—"),
                 )
             )
-            CaveatText("Regression estimates from height, weight, age and sex only; not a direct DEXA or bioimpedance scan.")
+            CaveatText("Estimates from height, weight, age, and sex only, not a direct DEXA or bioimpedance scan.")
         }
     }
 }

@@ -343,7 +343,7 @@ fun OvernightTempCurveChart(
         ) {
             AxisTick("onset", align = TextAlign.Start)
             AxisTick("plateau", align = TextAlign.Center)
-            AxisTick("pre-wake", align = TextAlign.End)
+            AxisTick("pre wake", align = TextAlign.End)
         }
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

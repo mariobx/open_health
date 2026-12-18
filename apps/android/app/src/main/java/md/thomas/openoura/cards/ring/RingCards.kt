@@ -53,10 +53,10 @@ fun BatteryDrainDomainCard(model: RingBatteryDrainModel) {
     val b = model.forecast
     DomainCard(
         title = "Battery Drain",
-        question = "How fast is the ring battery draining and how long will it last?",
+        question = "How fast is the ring battery draining, and how long will it last?",
         state = model.state,
-        source = "debug_data (tag 97, subtype 0x24: battery_pct, voltage_mv) via telemetry.batterySamples.",
-        method = "Isolates the latest continuous discharge segment after any charge jump above 2%, then fits the linear drain rate in percent per day once the segment spans at least 1 hour and drops at least 1%.",
+        source = "Battery telemetry packets (tag 97, subtype 0x24: battery_pct, voltage_mv).",
+        method = "Finds the latest steady drain stretch after any charge jump above 2%, then estimates drain in percent per day once readings span at least 1 hour and drop at least 1%.",
         citation = "Plett 2015",
         headline = model.headline,
     ) {
@@ -85,10 +85,10 @@ fun ChargeCyclesDomainCard(summary: ChargeCyclesSummary) {
     }
     DomainCard(
         title = "Charge Cycles",
-        question = "How often is the ring charged and how much capacity is added?",
+        question = "How often do you charge the ring, and how much battery is added?",
         state = summary.state,
-        source = "debug_data (tag 97, subtype 0x24: battery_pct, voltage_mv) via telemetry.batterySamples.",
-        method = "Detects upward charge climbs of at least 3% across consecutive battery samples, sums cumulative charge gained divided by 100 for equivalent full cycles (EFC), averages durations where sample spacing is within 3 hours, and tracks time since the latest charge.",
+        source = "Battery telemetry packets (tag 97, subtype 0x24: battery_pct, voltage_mv).",
+        method = "Counts charge sessions where battery climbs at least 3%, sums total charge added divided by 100 as equivalent full cycles (EFC), averages session length when samples are within 3 hours, and tracks time since your last charge.",
         citation = "Plett 2015",
         headline = headline,
     ) {
@@ -119,10 +119,10 @@ fun BatteryVoltageDomainCard(summary: BatteryVoltageSummary) {
     val colors = Obs.colors
     DomainCard(
         title = "Battery Voltage",
-        question = "How does cell voltage track charge level and brownout headroom?",
+        question = "How does cell voltage track charge level and low voltage margin?",
         state = summary.state,
-        source = "debug_data (tag 97, subtype 0x24: battery_pct and voltage_mv in 2500 to 4600 mV).",
-        method = "Maps terminal cell voltage against reported state of charge in 10% buckets, computes headroom above the 3400 mV radio brownout reference, and fits linear voltage slope when charge spans at least 5%.",
+        source = "Battery telemetry packets (tag 97, subtype 0x24: battery_pct and voltage_mv in 2500 to 4600 mV).",
+        method = "Plots cell voltage against charge level in 10% buckets, shows margin above the 3400 mV radio brownout floor, and fits a voltage slope once readings cover at least a 5% charge span.",
         citation = "Plett 2015",
         headline = summary.latestVoltageMv?.let { "$it mV" },
     ) {
@@ -161,8 +161,8 @@ fun SensorStreamsDomainCard(summary: RingSensorStreamSummary) {
         title = "Sensor Streams",
         question = "Which ring sensor streams are recording and in what share?",
         state = summary.state,
-        source = "quick_summary_json (event_counts, decoded_events) with raw EventStore tag mapping (tags 65 to 139).",
-        method = "Groups synced ring events by friendly sensor family, computes each stream share of total volume, and ranks streams from highest to lowest packet count.",
+        source = "Synced event summary counts with raw EventStore tag mapping (tags 65 to 139).",
+        method = "Groups synced ring packets by sensor type, calculates each stream's share of total volume, and sorts from highest to lowest packet count.",
         headline = if (summary.distinctStreams > 0) "${summary.distinctStreams} streams" else null,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -197,10 +197,10 @@ fun PpgSignalQualityDomainCard(summary: PpgSignalQualitySummary) {
     }
     DomainCard(
         title = "PPG Signal Quality",
-        question = "How clean is the optical pulse stream and how much is artifact?",
+        question = "How clean is the optical pulse signal, and how much is motion noise?",
         state = summary.state,
-        source = "green_ibi_quality_event (tag 128: quality array and ibi_ms array).",
-        method = "Checks each optical beat sample against the ring firmware quality flag (quality = 1), physiological interval bounds (300 to 2000 ms), and contiguous beat to beat jump rate (>30% relative step). Reports sensor integrity only, with no heart rate or HRV values.",
+        source = "green_ibi_quality_event (tag 128: quality and ibi_ms arrays).",
+        method = "Checks every optical beat against the firmware quality flag (quality = 1), valid beat bounds (300 to 2000 ms), and sudden jumps over 30% between consecutive beats. Tracks sensor cleanliness only, separate from heart rate or HRV.",
         citation = "Orphanidou 2015 · Lipponen 2019",
         headline = summary.cleanYieldPct?.let { "${fmt(it, 0)}% clean" },
     ) {
@@ -240,10 +240,10 @@ fun FeatureSessionsDomainCard(summary: FeatureSessionsSummary) {
         ?: if (summary.totalEvents > 0) "${summary.totalEvents} ev" else null
     DomainCard(
         title = "Feature Sessions",
-        question = "Which background ring features ran and how did each session end?",
+        question = "Which background ring tasks ran, and how did each session end?",
         state = summary.state,
         source = "feature_session (tag 108: feature_id, session_status, status_name, value).",
-        method = "Tallies ring feature lifecycle events by feature ID and exit code, grouping outcomes into starts, normal completions, interruptions (motion, charger, off finger, low battery), and unexpected errors.",
+        method = "Tallies background ring tasks by feature ID and exit status, grouping runs into starts, clean finishes, interruptions (motion, charger, off finger, low battery), and errors.",
         headline = headline,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -282,10 +282,10 @@ fun WearStateDomainCard(summary: WearStateTimelineSummary) {
         ?: summary.latestPhase?.label
     DomainCard(
         title = "Wear & Ring State",
-        question = "When was the ring worn, off finger, or on the charger?",
+        question = "When was the ring worn, off your finger, or on the charger?",
         state = summary.state,
-        source = "wear_event (tag 83: state, text) and state_change (tag 69: state, text) placed via RingClock.",
-        method = "Places wear and ring state transitions on local wall time, classifies worn, off finger, and charger intervals from state codes and text descriptors, and checks daily wear against the 10 hour valid wear day threshold.",
+        source = "wear_event (tag 83) and state_change (tag 69) aligned via RingClock.",
+        method = "Places wear and charger state changes on local clock time, totals time worn, off finger, and charging, and checks daily wear against the 10 hour valid wear day cutoff.",
         citation = "Troiano 2008 · Migueles 2017",
         headline = headline,
     ) {
@@ -335,10 +335,10 @@ fun HourlyCoverageDomainCard(summary: HourlyCoverageSummary) {
     val colors = Obs.colors
     DomainCard(
         title = "Hourly Coverage",
-        question = "Which hours across recent days have continuous recordings vs gaps?",
+        question = "Which hours across recent days have steady data vs recording gaps?",
         state = summary.state,
-        source = "All RingClock dated events in EventStore (events placed via unixOf).",
-        method = "Bins every dated event by local calendar date and clock hour (00 to 23), counts events per cell across up to 14 recent days, and computes active hours, internal recording gaps, and longest continuous recording streak.",
+        source = "All RingClock dated events in local EventStore.",
+        method = "Counts dated ring events by local day and clock hour (00 to 23) across up to 14 recent days, reporting active hours, recording gaps, and your longest continuous streak.",
         citation = "Choi 2011 · Migueles 2017",
         headline = "${summary.activeHoursTotal}h active",
     ) {
@@ -369,8 +369,8 @@ fun StorageInventoryDomainCard(summary: StorageInventorySummary) {
         title = "Storage Inventory",
         question = "How much local ring history is stored on this phone?",
         state = summary.state,
-        source = "livePulse.totalEvents, quick_summary_json (decoded_events, next_cursor), summary.device, summary.nights, and EventStore timestamps.",
-        method = "Tallies raw and decoded events in the local SQLite database, counts observed calendar days and completed nights, and computes the wall clock recording span and average ingest rate.",
+        source = "Local EventStore database, sync summary counts, and recorded nights.",
+        method = "Counts raw and decoded events in the local SQLite database along with recorded days, completed nights, total time span, and average packet rate.",
         headline = "${fmtCompactLong(summary.totalEvents)} ev",
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -420,10 +420,10 @@ fun BleSyncCadenceDomainCard(summary: BleSyncCadenceSummary) {
     }
     DomainCard(
         title = "BLE Sync Cadence",
-        question = "How often does the ring sync over Bluetooth and how fresh is it?",
+        question = "How often does the ring sync over Bluetooth, and how fresh is your data?",
         state = summary.state,
-        source = "ble_connection (tag 91), time_sync (tag 66), and livePulse.lastSyncUnix.",
-        method = "Places BLE connection and time sync timestamps on wall time, clusters bursts within 5 minutes into discrete sync sessions, computes median inter sync cadence, and measures elapsed time since the latest sync.",
+        source = "ble_connection (tag 91), time_sync (tag 66), and latest sync timestamp.",
+        method = "Groups Bluetooth connections and time syncs within 5 minutes into single sync sessions, computes the typical gap between syncs, and tracks time since your last sync.",
         headline = summary.minutesSinceLastSync?.let { "${formatCompactDurationMin(it)} ago" },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -468,10 +468,10 @@ fun RtcClockHealthDomainCard(summary: RtcClockHealthSummary) {
     }
     DomainCard(
         title = "RTC Clock Health",
-        question = "How closely is the ring's internal clock tracking wall time?",
+        question = "How accurately is the ring's internal clock keeping wall time?",
         state = summary.state,
-        source = "rtc_beacon (tag 133: unix_time), time_sync (tag 66: unix_time, source), ring_start (tag 65), and RingClock.",
-        method = "Compares ring decisecond counter intervals (ds / 10) against authoritative wall clock intervals between consecutive ring anchors inside the same boot epoch to estimate crystal drift in ppm and seconds per day, flags intervals exceeding 2% disagreement as stalls or jumps, and counts monotonic boot epochs.",
+        source = "rtc_beacon (tag 133), time_sync (tag 66), ring_start (tag 65), and RingClock.",
+        method = "Compares the ring's internal decisecond counter (ds / 10) against phone clock time between consecutive anchors in the same boot cycle to estimate crystal drift in ppm and seconds per day. Flags intervals with over 2% disagreement as stalls or jumps, and counts ring boot cycles.",
         citation = "IEEE 1139",
         headline = headline,
     ) {
@@ -516,10 +516,10 @@ fun HardwareDiagnosticsDomainCard(summary: HardwareDiagnosticsSummary) {
     val colors = Obs.colors
     DomainCard(
         title = "Hardware & Firmware",
-        question = "What firmware, boot records, and self test diagnostics does the ring report?",
+        question = "What firmware, reboot history, and self test packets does the ring report?",
         state = summary.state,
-        source = "summary.device, quick_summary_json.device, ring_start (tag 65), and self_test_data_event (tag 121).",
-        method = "Reads device serial and firmware metadata, parses boot records from tag 65 JSON or raw 14 byte bodies, lists reboot reason codes verbatim, and counts self test diagnostic packets by raw subtype byte without inferring pass or fail status.",
+        source = "Device info, ring_start (tag 65), and self_test_data_event (tag 121).",
+        method = "Reads your ring serial and firmware versions, parses reboot records and reason codes from tag 65, and counts self test diagnostic packets by raw subtype byte without guessing pass or fail.",
         headline = summary.firmwareVersion?.let { "fw $it" } ?: "detected",
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

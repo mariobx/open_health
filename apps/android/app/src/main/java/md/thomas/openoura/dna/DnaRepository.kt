@@ -264,7 +264,7 @@ object DnaRepository {
     private const val DASH_HEADER_NAME = "X-Oura-Dash"
     private const val DASH_HEADER_VALUE = "1"
     private const val AUTH_REJECTED_ERROR =
-        "hub rejected login (401) — check hub username/password in Sync"
+        "hub rejected login (401): check hub username and password in Sync"
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 45_000
     private const val PGS_FETCH_TIMEOUT_MS = 60_000
@@ -433,25 +433,25 @@ object DnaRepository {
             "TT" to "TT" -> ApoeSynthesis(
                 haplotype = "ε2/ε2",
                 magnitude = "neutral",
-                summary = "Two ε2 alleles — typically associated with lower late-onset Alzheimer's " +
-                    "risk and lower LDL cholesterol, though a small subset of carriers can develop " +
-                    "remnant-lipid elevation (type III hyperlipoproteinemia); routine lipid panels help confirm.",
+                summary = "Two ε2 alleles, typically linked with lower late onset Alzheimer's " +
+                    "risk and lower LDL cholesterol. A small subset of carriers can develop " +
+                    "higher remnant lipids (type III hyperlipoproteinemia), so routine lipid panels help confirm.",
                 rs429358 = g429,
                 rs7412 = g7412,
             )
             "TT" to "CT" -> ApoeSynthesis(
                 haplotype = "ε2/ε3",
                 magnitude = "good",
-                summary = "One protective ε2 allele paired with baseline ε3 — generally linked to lower " +
-                    "late-onset Alzheimer's risk and slightly lower average LDL cholesterol relative to ε3/ε3.",
+                summary = "One protective ε2 allele paired with typical ε3, generally linked with lower " +
+                    "late onset Alzheimer's risk and slightly lower average LDL cholesterol than ε3/ε3.",
                 rs429358 = g429,
                 rs7412 = g7412,
             )
             "TT" to "CC" -> ApoeSynthesis(
                 haplotype = "ε3/ε3",
                 magnitude = "neutral",
-                summary = "Most common reference APOE genotype (~60% of populations), representing " +
-                    "typical baseline cardiovascular and cognitive risk.",
+                summary = "Most common APOE genotype (~60% of people), linked with " +
+                    "typical baseline heart and cognitive risk.",
                 rs429358 = g429,
                 rs7412 = g7412,
             )
@@ -459,7 +459,7 @@ object DnaRepository {
                 haplotype = "ε2/ε4 (or ε1/ε3)",
                 magnitude = "watch",
                 summary = "Double heterozygote at rs429358 and rs7412. Unphased array data cannot " +
-                    "separate cis ε2/ε4 from the far rarer trans ε1/ε3; ε2/ε4 combines one ε4 risk " +
+                    "separate cis ε2/ε4 from the far rarer trans ε1/ε3. ε2/ε4 pairs one ε4 risk " +
                     "allele with one ε2 allele, modestly raising risk versus ε3/ε3.",
                 rs429358 = g429,
                 rs7412 = g7412,
@@ -467,18 +467,18 @@ object DnaRepository {
             "CT" to "CC" -> ApoeSynthesis(
                 haplotype = "ε3/ε4",
                 magnitude = "watch",
-                summary = "One ε4 allele — associated with higher LDL response to dietary saturated fat " +
-                    "and elevated late-onset Alzheimer's risk relative to ε3/ε3. Sleep, aerobic fitness, " +
-                    "and vascular/lipid management are particularly high-leverage.",
+                summary = "One ε4 allele, linked with a larger LDL jump from saturated fat " +
+                    "and higher late onset Alzheimer's risk than ε3/ε3. Sleep, aerobic fitness, " +
+                    "and lipid management pay off the most here.",
                 rs429358 = g429,
                 rs7412 = g7412,
             )
             "CC" to "CC" -> ApoeSynthesis(
                 haplotype = "ε4/ε4",
                 magnitude = "watch",
-                summary = "Two ε4 alleles — carries the strongest common genetic association with " +
-                    "late-onset Alzheimer's and heightened LDL sensitivity. Not deterministic, but " +
-                    "worth proactive lipid, blood-pressure, and lifestyle tracking with a clinician.",
+                summary = "Two ε4 alleles, carrying the strongest common genetic link to " +
+                    "late onset Alzheimer's and higher LDL sensitivity. This is not deterministic, but " +
+                    "tracking lipids, blood pressure, and lifestyle habits with a doctor is worthwhile.",
                 rs429358 = g429,
                 rs7412 = g7412,
             )
@@ -536,7 +536,7 @@ object DnaRepository {
                 magnitude = "watch",
                 summary = "Two copies of MTHFR C677T (~30% typical enzyme activity). Can slow " +
                     "folate activation and raise homocysteine when dietary folate or riboflavin (B2) " +
-                    "is low; folate-rich greens and L-5-MTHF are commonly discussed.",
+                    "is low. Leafy greens rich in folate and L-5-MTHF are commonly discussed.",
                 c677tGenotype = g677,
                 a1298cGenotype = g1298,
                 c677tCopies = c677tCopies,
@@ -546,9 +546,9 @@ object DnaRepository {
                 status = MthfrStatus.COMPOUND_HETEROZYGOUS,
                 label = "Compound heterozygous (C677T + A1298C)",
                 magnitude = "watch",
-                summary = "One copy each of C677T and A1298C (~50–60% typical enzyme activity in " +
-                    "trans). Mildly reduces folate-cycle throughput; adequate natural folate, B2, " +
-                    "and B12 generally keep homocysteine in a healthy range.",
+                summary = "One copy each of C677T and A1298C (~50 to 60% typical enzyme activity in " +
+                    "trans). Mildly slows folate cycle throughput; steady intake of natural folate, B2, " +
+                    "and B12 usually keeps homocysteine in a healthy range.",
                 c677tGenotype = g677,
                 a1298cGenotype = g1298,
                 c677tCopies = c677tCopies,
@@ -558,8 +558,8 @@ object DnaRepository {
                 status = MthfrStatus.SINGLE_HETEROZYGOUS,
                 label = "Single heterozygous (C677T)",
                 magnitude = "neutral",
-                summary = "One copy of MTHFR C677T (~65% typical enzyme activity). Very common " +
-                    "and typically has minimal standalone effect when dietary folate is adequate.",
+                summary = "One copy of MTHFR C677T (~65% typical enzyme activity). Very common, " +
+                    "with little standalone effect when dietary folate is adequate.",
                 c677tGenotype = g677,
                 a1298cGenotype = g1298,
                 c677tCopies = c677tCopies,
@@ -569,8 +569,8 @@ object DnaRepository {
                 status = MthfrStatus.SINGLE_HETEROZYGOUS,
                 label = "Single heterozygous (A1298C)",
                 magnitude = "neutral",
-                summary = "One copy of MTHFR A1298C (~80–90% typical enzyme activity). Common " +
-                    "variant with negligible standalone impact on folate or homocysteine.",
+                summary = "One copy of MTHFR A1298C (~80 to 90% typical enzyme activity). Common " +
+                    "variant with little standalone effect on folate or homocysteine.",
                 c677tGenotype = g677,
                 a1298cGenotype = g1298,
                 c677tCopies = c677tCopies,
@@ -581,7 +581,7 @@ object DnaRepository {
                 label = "Homozygous A1298C",
                 magnitude = "neutral",
                 summary = "Two copies of MTHFR A1298C (~60% typical enzyme activity). Milder than " +
-                    "C677T homozygosity and rarely elevates homocysteine on its own.",
+                    "homozygous C677T and rarely raises homocysteine on its own.",
                 c677tGenotype = g677,
                 a1298cGenotype = g1298,
                 c677tCopies = c677tCopies,
@@ -589,7 +589,7 @@ object DnaRepository {
             )
             else -> MthfrSynthesis(
                 status = MthfrStatus.NORMAL,
-                label = "Normal (wild-type)",
+                label = "Normal (typical)",
                 magnitude = "neutral",
                 summary = "Neither C677T nor A1298C variant detected (~100% typical MTHFR enzyme " +
                     "activity for folate methylation).",
@@ -639,7 +639,7 @@ object DnaRepository {
 
     fun fetchFiles(context: Context): Result<DnaFilesResponse> {
         val baseUrl = normalizeAndValidateHubUrl(ManziSync.serverUrl(context))
-            ?: return Result.failure(IllegalStateException("invalid Manzi hub URL — check Sync settings"))
+            ?: return Result.failure(IllegalStateException("invalid Manzi hub URL; check Sync settings"))
         var conn: HttpURLConnection? = null
         return try {
             conn = openConnection(context, "$baseUrl/api/dna/files", "GET")
@@ -678,7 +678,7 @@ object DnaRepository {
      */
     fun fetchFullReport(context: Context): Result<DnaReport> {
         val baseUrl = normalizeAndValidateHubUrl(ManziSync.serverUrl(context))
-            ?: return Result.failure(IllegalStateException("invalid Manzi hub URL — check Sync settings"))
+            ?: return Result.failure(IllegalStateException("invalid Manzi hub URL; check Sync settings"))
 
         val files = fetchFiles(context).getOrElse { return Result.failure(it) }
         val genome = files.genomes.firstOrNull { it.scoreable } ?: files.genomes.firstOrNull()
@@ -743,7 +743,7 @@ object DnaRepository {
             return Result.failure(IllegalStateException("invalid lookup query"))
         }
         val baseUrl = normalizeAndValidateHubUrl(ManziSync.serverUrl(context))
-            ?: return Result.failure(IllegalStateException("invalid Manzi hub URL — check Sync settings"))
+            ?: return Result.failure(IllegalStateException("invalid Manzi hub URL; check Sync settings"))
 
         val url = buildLookupUrl(baseUrl, cleanFile, cleanQuery)
         var conn: HttpURLConnection? = null
@@ -785,9 +785,9 @@ object DnaRepository {
      */
     fun fetchPgsScore(context: Context, pgsId: String): Result<String> {
         val normalized = normalizePgsId(pgsId)
-            ?: return Result.failure(IllegalStateException("invalid PGS ID — expected format like PGS000018"))
+            ?: return Result.failure(IllegalStateException("invalid PGS ID; expected format like PGS000018"))
         val baseUrl = normalizeAndValidateHubUrl(ManziSync.serverUrl(context))
-            ?: return Result.failure(IllegalStateException("invalid Manzi hub URL — check Sync settings"))
+            ?: return Result.failure(IllegalStateException("invalid Manzi hub URL; check Sync settings"))
 
         val payloadBytes = DnaJson
             .encodeToString(DnaFetchPgsRequest.serializer(), DnaFetchPgsRequest(normalized))
