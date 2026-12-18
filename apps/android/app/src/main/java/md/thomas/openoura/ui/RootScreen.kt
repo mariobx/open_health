@@ -20,11 +20,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,9 +34,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import md.thomas.openoura.cards.core.CardContext
+import md.thomas.openoura.cards.core.DataDomain
+import md.thomas.openoura.cards.dashboard.DashboardConfig
+import md.thomas.openoura.cards.dashboard.DashboardDomainCache
+import md.thomas.openoura.cards.dashboard.DashboardPresetStrip
+import md.thomas.openoura.cards.dashboard.DashboardPresetsEngine
+import md.thomas.openoura.cards.dashboard.DashboardWidgetActions
+import md.thomas.openoura.cards.dashboard.DashboardWidgetItem
 import md.thomas.openoura.core.Core
 import md.thomas.openoura.data.Summary
 import md.thomas.openoura.data.VitalKind
+import md.thomas.openoura.dna.DnaPanelsEngine
+import md.thomas.openoura.trends.TrendMetric
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -43,21 +55,24 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * The home screen: one scrolling column, no bottom nav — the same shape as `RootView` in
- * apps/ios/OuraApp/OuraApp.swift. The hero is the most recent day; "show all N days"
- * opens the rest.
+ * Customizable Dashboard: live data-stream bar, one-tap preset switcher, and the user's
+ * ordered widgets pulled from Overview, all 8 Data domains, Trends, and DNA Lab.
  */
 @Composable
 fun RootScreen(
     vm: SummaryViewModel,
+    dashboardConfig: DashboardConfig,
+    dnaSuite: DnaPanelsEngine.DnaSuiteSnapshot?,
     syncBusy: Boolean,
     recentlySynced: Boolean,
+    onSelectPreset: (String) -> Unit,
+    onOpenEditor: () -> Unit,
     onOpenSync: () -> Unit,
-    onOpenProfile: () -> Unit,
     onOpenDay: (String, Boolean) -> Unit,
     onOpenAllDays: () -> Unit,
-    onOpenSleepDebt: () -> Unit,
-    onOpenTrends: () -> Unit,
+    onOpenDomain: (DataDomain) -> Unit,
+    onOpenTrendMetric: (TrendMetric) -> Unit,
+    onOpenDna: () -> Unit,
     onOpenVital: (VitalKind) -> Unit,
     modifier: Modifier = Modifier,
     syncStatus: String = "",
@@ -65,23 +80,56 @@ fun RootScreen(
 ) {
     val colors = Obs.colors
     val s = vm.summary
+    val activePreset = remember(dashboardConfig) { DashboardPresetsEngine.activePreset(dashboardConfig) }
+    val widgetActions = remember(
+        onOpenDay,
+        onOpenVital,
+        onOpenDomain,
+        onOpenTrendMetric,
+        onOpenDna,
+        onOpenSync,
+    ) {
+        DashboardWidgetActions(
+            onOpenDay = onOpenDay,
+            onOpenVital = onOpenVital,
+            onOpenDomain = onOpenDomain,
+            onOpenTrendMetric = onOpenTrendMetric,
+            onOpenDna = onOpenDna,
+            onOpenSync = onOpenSync,
+        )
+    }
+
+    val cardCtx = remember(s, vm.hourlyHrRaw, vm.quickRaw, vm.livePulse, vm.rawTelemetry, vm.rawEvents) {
+        s?.let {
+            CardContext(
+                summary = it,
+                hourlyHrRaw = vm.hourlyHrRaw,
+                quickRaw = vm.quickRaw,
+                livePulse = vm.livePulse,
+                telemetry = vm.rawTelemetry,
+                events = vm.rawEvents,
+            )
+        }
+    }
+    val domainCache = remember(cardCtx) { cardCtx?.let(::DashboardDomainCache) }
 
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        item {
+        item(key = "header") {
             Header(
                 loading = vm.loading,
                 progress = vm.modelProgress,
                 syncBusy = syncBusy,
                 recentlySynced = recentlySynced,
+                onOpenEditor = onOpenEditor,
                 onOpenSync = onOpenSync,
             )
         }
 
-        item {
+        item(key = "stream_bar") {
             DataStreamBar(
                 pulse = vm.livePulse,
                 summary = s,
@@ -93,13 +141,21 @@ fun RootScreen(
             )
         }
 
-        if (s == null) {
-            item { EmptyNote("Loading…") }
+        item(key = "preset_strip") {
+            DashboardPresetStrip(
+                config = dashboardConfig,
+                onSelectPreset = onSelectPreset,
+                onOpenEditor = onOpenEditor,
+            )
+        }
+
+        if (s == null || cardCtx == null || domainCache == null) {
+            item(key = "loading") { EmptyNote("Loading…") }
             return@LazyColumn
         }
 
         s.error?.let { error ->
-            item {
+            item(key = "summary_error") {
                 Column(
                     Modifier.fillMaxWidth().obsCard(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -116,50 +172,46 @@ fun RootScreen(
             }
         }
 
-        s.digest?.takeIf { it.isNotBlank() }?.let { digest ->
-            item { Text(digest, fontFamily = Obs.prose, fontSize = 16.sp, color = colors.ink) }
-        }
-
-        val days = s.days
-        days.firstOrNull()?.let { today ->
-            item {
-                TodayCard(
-                    s = s,
-                    day = today,
-                    onSleep = { onOpenDay(today, true) },
-                    onActivity = { onOpenDay(today, false) },
-                )
+        if (activePreset.widgetIds.isEmpty()) {
+            item(key = "empty_preset") {
+                Column(
+                    Modifier.fillMaxWidth().obsCard(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ObsTag(activePreset.name)
+                    Text(
+                        "No widgets on this preset yet.",
+                        fontFamily = Obs.prose,
+                        fontSize = 14.sp,
+                        color = colors.ink2,
+                    )
+                    Text(
+                        "+ add widgets ›",
+                        modifier = Modifier.clickable(onClick = onOpenEditor),
+                        fontFamily = Obs.mono,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.link,
+                    )
+                }
             }
-        }
-
-        item { VitalsGrid(s, onOpenVital) }
-
-        s.sleepDebt?.let { debt ->
-            item { SleepDebtCard(debt, onOpenSleepDebt) }
-        }
-
-        s.illness?.let { illness ->
-            item { IllnessCard(illness) }
-        }
-
-        if (s.cardio?.vascularAge != null || s.fitness?.vo2max != null) {
-            item { CardioCard(s.cardio, s.fitness) }
-        }
-
-        if (days.size > 1) {
-            item {
-                Text(
-                    "show all ${days.size} days ›",
-                    modifier = Modifier.clickable(onClick = onOpenAllDays),
-                    fontFamily = Obs.mono,
-                    fontSize = 13.sp,
-                    color = colors.link,
+        } else {
+            items(
+                items = activePreset.widgetIds,
+                key = { widgetId -> "${activePreset.id}:$widgetId" },
+            ) { widgetId ->
+                DashboardWidgetItem(
+                    widgetId = widgetId,
+                    ctx = cardCtx,
+                    domainCache = domainCache,
+                    dnaSuite = dnaSuite,
+                    actions = widgetActions,
                 )
             }
         }
 
         if (s.modelErrors.isNotEmpty()) {
-            item {
+            item(key = "model_errors") {
                 Column(
                     Modifier.fillMaxWidth().obsCard(),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -172,27 +224,31 @@ fun RootScreen(
             }
         }
 
-        s.device?.let { device ->
-            item {
-                Column(
-                    Modifier.fillMaxWidth().obsCard(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Rule("ring")
-                    ObsStat("serial", device.serial ?: "—")
-                    ObsStat("firmware", device.firmware ?: "—")
-                    ObsStat(
-                        "battery",
-                        device.batteryPct?.let { "$it%" } ?: "—",
-                        accent = if ((device.batteryPct ?: 100) < 20) colors.bad else colors.ink,
+        item(key = "footer_links") {
+            val days = s.days
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (days.size > 1) {
+                    Text(
+                        "show all ${days.size} days ›",
+                        modifier = Modifier.clickable(onClick = onOpenAllDays),
+                        fontFamily = Obs.mono,
+                        fontSize = 12.sp,
+                        color = colors.link,
                     )
-                    ObsStat(
-                        "synced",
-                        listOfNotNull(device.synced, device.syncedHm).joinToString(" ").ifBlank { "—" },
-                    )
-                    ObsStat("days", fmt(device.daysOfData))
-                    ObsStat("nights", device.nights?.toString() ?: "—")
+                } else {
+                    Spacer(Modifier.width(1.dp))
                 }
+                Text(
+                    "customize dashboard ›",
+                    modifier = Modifier.clickable(onClick = onOpenEditor),
+                    fontFamily = Obs.mono,
+                    fontSize = 12.sp,
+                    color = colors.link,
+                )
             }
         }
     }
@@ -204,6 +260,7 @@ private fun Header(
     progress: String?,
     syncBusy: Boolean,
     recentlySynced: Boolean,
+    onOpenEditor: () -> Unit,
     onOpenSync: () -> Unit,
 ) {
     val colors = Obs.colors
@@ -221,11 +278,25 @@ private fun Header(
                 maxLines = 1,
             )
             Spacer(Modifier.weight(1f))
-            val syncShape = RoundedCornerShape(6.dp)
+            val pillShape = RoundedCornerShape(6.dp)
+            Text(
+                text = "edit",
+                modifier = Modifier
+                    .clip(pillShape)
+                    .border(BorderStroke(1.dp, colors.rule), pillShape)
+                    .clickable(onClick = onOpenEditor)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                fontFamily = Obs.mono,
+                fontSize = 12.sp,
+                color = colors.ink2,
+                maxLines = 1,
+                softWrap = false,
+            )
+            Spacer(Modifier.width(8.dp))
             Row(
                 modifier = Modifier
-                    .clip(syncShape)
-                    .border(BorderStroke(1.dp, colors.rule), syncShape)
+                    .clip(pillShape)
+                    .border(BorderStroke(1.dp, colors.rule), pillShape)
                     .clickable(onClick = onOpenSync)
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -391,7 +462,7 @@ private fun formatEventCount(count: Long): String =
 
 /** The 2×2 vitals grid: nightly HRV, heart rate (with live daytime fallback), skin temp, blood O₂. */
 @Composable
-private fun VitalsGrid(s: Summary, onOpenVital: (VitalKind) -> Unit) {
+fun VitalsGrid(s: Summary, onOpenVital: (VitalKind) -> Unit) {
     val kinds = listOf(VitalKind.HRV, VitalKind.HEART_RATE, VitalKind.TEMP, VitalKind.OXYGEN)
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         for (row in kinds.chunked(2)) {

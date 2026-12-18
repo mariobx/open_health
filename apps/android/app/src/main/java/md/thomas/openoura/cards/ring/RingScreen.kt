@@ -7,6 +7,7 @@ import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.DataDomain
 import md.thomas.openoura.cards.core.DomainCardEntry
 import md.thomas.openoura.cards.core.DomainScreen
+import md.thomas.openoura.data.EventStore
 import java.time.ZoneId
 
 private const val SECTION_POWER = "Power"
@@ -21,20 +22,64 @@ private val RING_SECTIONS = listOf(
     SECTION_SYSTEM,
 )
 
-private data class RingDomainBundle(
-    val batteryDrain: RingBatteryDrainModel,
-    val chargeCycles: ChargeCyclesSummary,
-    val batteryVoltage: BatteryVoltageSummary,
-    val sensorStreams: RingSensorStreamSummary,
-    val ppgQuality: PpgSignalQualitySummary,
-    val featureSessions: FeatureSessionsSummary,
-    val wearState: WearStateTimelineSummary,
-    val hourlyCoverage: HourlyCoverageSummary,
-    val storageInventory: StorageInventorySummary,
-    val bleSync: BleSyncCadenceSummary,
-    val rtcClock: RtcClockHealthSummary,
-    val hardware: HardwareDiagnosticsSummary,
-)
+/** Builds all 12 Ring & Data domain card entries lazily (each card computes only when composed). */
+fun buildRingCardEntries(ctx: CardContext): List<DomainCardEntry> {
+    val unixOf: (EventStore.Ev) -> Long? = { ev -> ctx.unixOf(ev) }
+    return listOf(
+        DomainCardEntry("ring_battery_drain", SECTION_POWER) {
+            BatteryDrainDomainCard(remember(ctx.telemetry.batterySamples) { computeRingBatteryCard(ctx.telemetry.batterySamples) })
+        },
+        DomainCardEntry("ring_charge_cycles", SECTION_POWER) {
+            ChargeCyclesDomainCard(remember(ctx.telemetry.batterySamples, ctx.nowUnix) { computeChargeCycles(ctx.telemetry.batterySamples, ctx.nowUnix) })
+        },
+        DomainCardEntry("ring_battery_voltage", SECTION_POWER) {
+            BatteryVoltageDomainCard(remember(ctx.telemetry.batterySamples) { computeBatteryVoltageCurve(ctx.telemetry.batterySamples) })
+        },
+        DomainCardEntry("ring_sensor_streams", SECTION_SENSORS) {
+            SensorStreamsDomainCard(remember(ctx.quickRaw, ctx.events) { buildRingSensorStreams(ctx.quickRaw, ctx.events) })
+        },
+        DomainCardEntry("ring_ppg_quality", SECTION_SENSORS) {
+            val zone = remember { ZoneId.systemDefault() }
+            PpgSignalQualityDomainCard(remember(ctx.events, zone) { computePpgSignalQuality(ctx.events, unixOf, zone) })
+        },
+        DomainCardEntry("ring_feature_sessions", SECTION_SENSORS) {
+            FeatureSessionsDomainCard(remember(ctx.events) { computeFeatureSessions(ctx.events, unixOf) })
+        },
+        DomainCardEntry("ring_wear_state", SECTION_COVERAGE) {
+            val zone = remember { ZoneId.systemDefault() }
+            WearStateDomainCard(remember(ctx.events, ctx.nowUnix, zone) { computeWearAndStateTimeline(ctx.events, unixOf, ctx.nowUnix, zone) })
+        },
+        DomainCardEntry("ring_hourly_coverage", SECTION_COVERAGE) {
+            val zone = remember { ZoneId.systemDefault() }
+            HourlyCoverageDomainCard(remember(ctx.events, zone) { computeHourlyCoverageHeatmap(ctx.events, unixOf, zone) })
+        },
+        DomainCardEntry("ring_storage_inventory", SECTION_COVERAGE) {
+            val zone = remember { ZoneId.systemDefault() }
+            StorageInventoryDomainCard(
+                remember(ctx.summary, ctx.livePulse, ctx.quickRaw, ctx.events, zone) {
+                    computeStorageInventory(
+                        summary = ctx.summary,
+                        livePulse = ctx.livePulse,
+                        quickRaw = ctx.quickRaw,
+                        events = ctx.events,
+                        unixOf = unixOf,
+                        zoneId = zone,
+                    )
+                }
+            )
+        },
+        DomainCardEntry("ring_ble_sync", SECTION_SYSTEM) {
+            val zone = remember { ZoneId.systemDefault() }
+            BleSyncCadenceDomainCard(remember(ctx.events, ctx.livePulse, ctx.nowUnix, zone) { computeBleSyncCadence(ctx.events, unixOf, ctx.livePulse, ctx.nowUnix, zone) })
+        },
+        DomainCardEntry("ring_rtc_clock", SECTION_SYSTEM) {
+            RtcClockHealthDomainCard(remember(ctx.events) { computeRtcClockHealth(ctx.events, ctx.ringClock) })
+        },
+        DomainCardEntry("ring_hardware_diagnostics", SECTION_SYSTEM) {
+            HardwareDiagnosticsDomainCard(remember(ctx.summary, ctx.quickRaw, ctx.events) { computeHardwareDiagnostics(ctx.summary, ctx.quickRaw, ctx.events, unixOf) })
+        },
+    )
+}
 
 /**
  * Ring & Data domain screen: power, sensor pipeline, wear/coverage, and sync/clock/firmware
@@ -42,73 +87,7 @@ private data class RingDomainBundle(
  */
 @Composable
 fun RingScreen(ctx: CardContext, onBack: () -> Unit, modifier: Modifier = Modifier) {
-    val zone = ZoneId.systemDefault()
-    val bundle = remember(ctx, zone) {
-        val unixOf: (md.thomas.openoura.data.EventStore.Ev) -> Long? = { ev -> ctx.unixOf(ev) }
-        RingDomainBundle(
-            batteryDrain = computeRingBatteryCard(ctx.telemetry.batterySamples),
-            chargeCycles = computeChargeCycles(ctx.telemetry.batterySamples, ctx.nowUnix),
-            batteryVoltage = computeBatteryVoltageCurve(ctx.telemetry.batterySamples),
-            sensorStreams = buildRingSensorStreams(ctx.quickRaw, ctx.events),
-            ppgQuality = computePpgSignalQuality(ctx.events, unixOf, zone),
-            featureSessions = computeFeatureSessions(ctx.events, unixOf),
-            wearState = computeWearAndStateTimeline(ctx.events, unixOf, ctx.nowUnix, zone),
-            hourlyCoverage = computeHourlyCoverageHeatmap(ctx.events, unixOf, zone),
-            storageInventory = computeStorageInventory(
-                summary = ctx.summary,
-                livePulse = ctx.livePulse,
-                quickRaw = ctx.quickRaw,
-                events = ctx.events,
-                unixOf = unixOf,
-                zoneId = zone,
-            ),
-            bleSync = computeBleSyncCadence(ctx.events, unixOf, ctx.livePulse, ctx.nowUnix, zone),
-            rtcClock = computeRtcClockHealth(ctx.events, ctx.ringClock),
-            hardware = computeHardwareDiagnostics(ctx.summary, ctx.quickRaw, ctx.events, unixOf),
-        )
-    }
-
-    val cards = remember(bundle) {
-        listOf(
-            DomainCardEntry("ring_battery_drain", SECTION_POWER) {
-                BatteryDrainDomainCard(bundle.batteryDrain)
-            },
-            DomainCardEntry("ring_charge_cycles", SECTION_POWER) {
-                ChargeCyclesDomainCard(bundle.chargeCycles)
-            },
-            DomainCardEntry("ring_battery_voltage", SECTION_POWER) {
-                BatteryVoltageDomainCard(bundle.batteryVoltage)
-            },
-            DomainCardEntry("ring_sensor_streams", SECTION_SENSORS) {
-                SensorStreamsDomainCard(bundle.sensorStreams)
-            },
-            DomainCardEntry("ring_ppg_quality", SECTION_SENSORS) {
-                PpgSignalQualityDomainCard(bundle.ppgQuality)
-            },
-            DomainCardEntry("ring_feature_sessions", SECTION_SENSORS) {
-                FeatureSessionsDomainCard(bundle.featureSessions)
-            },
-            DomainCardEntry("ring_wear_state", SECTION_COVERAGE) {
-                WearStateDomainCard(bundle.wearState)
-            },
-            DomainCardEntry("ring_hourly_coverage", SECTION_COVERAGE) {
-                HourlyCoverageDomainCard(bundle.hourlyCoverage)
-            },
-            DomainCardEntry("ring_storage_inventory", SECTION_COVERAGE) {
-                StorageInventoryDomainCard(bundle.storageInventory)
-            },
-            DomainCardEntry("ring_ble_sync", SECTION_SYSTEM) {
-                BleSyncCadenceDomainCard(bundle.bleSync)
-            },
-            DomainCardEntry("ring_rtc_clock", SECTION_SYSTEM) {
-                RtcClockHealthDomainCard(bundle.rtcClock)
-            },
-            DomainCardEntry("ring_hardware_diagnostics", SECTION_SYSTEM) {
-                HardwareDiagnosticsDomainCard(bundle.hardware)
-            },
-        )
-    }
-
+    val cards = remember(ctx) { buildRingCardEntries(ctx) }
     DomainScreen(
         domain = DataDomain.RING,
         sections = RING_SECTIONS,

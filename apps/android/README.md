@@ -9,7 +9,7 @@ See [`GOAL.md`](GOAL.md) for the original upstream product goal and [`../../docs
 The app opens to a persistent 3 tab Quiet Ink bottom bar:
 
 1. Data (left): 2 column square tile hub (`DataHubScreen.kt`) with 8 strictly partitioned domain tiles (`Heart`, `Sleep`, `Activity`, `Recovery`, `Body`, `Rhythm`, `Links`, and `Ring & Data`) alongside `Trends`, `DNA Lab`, and `All Days`.
-2. Dashboard (center, default on launch): daily vitals, overnight sleep, activity summary, and a live data stream bar (`DataStreamBar` in `RootScreen.kt`) that pulses during active Bluetooth transfers and displays the latest heart rate reading, total stored events, sync timestamp, and homelab push state while idle. On Day 1 before the first overnight sleep record exists, the Heart Rate tile falls back to live daytime readings.
+2. Dashboard (center, default on launch): customizable widget board (`RootScreen.kt`, `cards/dashboard/`, [dashboard.md](docs/cards/dashboard.md)) with a live data stream bar (`DataStreamBar`), one tap preset switcher strip (10 curated built in presets plus unlimited custom presets saved locally in `dashboard-presets.json`), and a Preset & Widget Editor (`DashboardEditorScreen.kt`) letting you search, filter (`Live now` and 11 groups), pin, remove, and reorder any of the 128 widgets from Overview, all 8 Data domains, Trends, and DNA Lab.
 3. Settings (right): unified `SettingsHubScreen` combining Sync and Hub controls (`SyncScreen.kt`) with the US Imperial Profile and Health Connect editor (`ProfileScreen` in `Screens.kt`).
 
 Every visual screen renders US Imperial units (`°F`, `±°F`, `ft/in`, `lbs`, `mi`, `cal`) via `Units.kt`, while SQLite (`oura.db`) and `profile.json` remain strictly SI so Rust and cross client analytics never drift.
@@ -62,7 +62,7 @@ cd apps/android
 `build_apk.sh` performs these steps in order:
 
 1. Cross compiles `crates/oura-core` for `aarch64-linux-android` when `app/src/main/jniLibs/arm64-v8a/liboura_core.so` is absent (or when `--rebuild-rust` is passed).
-2. Runs all 564 JVM unit tests (`:app:testLiteDebugUnitTest`) and assembles the signed `:app:assembleLiteRelease` APK.
+2. Runs all 628 JVM unit tests (`:app:testLiteDebugUnitTest`) and assembles the signed `:app:assembleLiteRelease` APK.
 3. Verifies the APK signature with `apksigner verify --print-certs` and confirms `lib/arm64-v8a/liboura_core.so` is packaged inside the archive.
 4. Writes `dist/OpenHealth.apk` and `dist/version.json` (including `versionName`, `versionCode`, `sha256`, `sizeBytes`, and UTC build timestamp) ready to serve from your hub's `/app/` directory.
 

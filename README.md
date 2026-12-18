@@ -16,7 +16,7 @@ The local web hub and Android DNA Lab also pair biometric telemetry with local b
 
 ## Get started
 
-Android: see [apps/android/README.md](apps/android/README.md) for the signed `lite` build pipeline (`build_apk.sh`), 3 tab companion UI, 8 zero leakage Data domains (114 research backed cards including DNA Lab), and homelab sync setup.
+Android: see [apps/android/README.md](apps/android/README.md) for the signed `lite` build pipeline (`build_apk.sh`), customizable 128 widget Dashboard with 10 built in and custom presets, 8 zero leakage Data domains (114 research backed cards including DNA Lab), and homelab sync setup.
 
 iOS: [Build with Xcode](apps/ios/TESTFLIGHT.md) or [Xcode Cloud](apps/ios/XCODE_CLOUD.md).
 

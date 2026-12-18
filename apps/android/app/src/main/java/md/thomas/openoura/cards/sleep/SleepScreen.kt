@@ -20,92 +20,57 @@ private val SLEEP_SECTIONS = listOf(
     SEC_STAGES,
 )
 
-private data class SleepDomainState(
-    val durationNeed: SleepDurationNeedResult,
-    val sleepDebt: SleepDebtCardResult,
-    val durationSpread: DurationSpreadResult,
-    val daytimeNaps: DaytimeNapsResult,
-    val bedWakeWindow: BedWakeWindowResult,
-    val scheduleConsistency: ScheduleConsistencyResult,
-    val sleepRegularity: SleepRegularityCardResult,
-    val efficiency: SleepEfficiencyResult,
-    val latencyWaso: LatencyAndWasoResult,
-    val fragmentation: SleepFragmentationResult,
-    val architecture: SleepArchitectureResult,
-    val ultradianBalance: UltradianBalanceResult,
-    val cyclesRem: CyclesAndRemLatencyResult,
+/** Builds all 13 Sleep domain card entries lazily (each card computes only when composed). */
+fun buildSleepCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
+    // Duration (4 cards)
+    DomainCardEntry("sleep_duration_need", SEC_DURATION) {
+        SleepDurationNeedCard(remember(ctx.summary) { computeSleepDurationNeed(ctx.summary) })
+    },
+    DomainCardEntry("sleep_debt", SEC_DURATION) {
+        SleepDebtCard(remember(ctx.summary) { computeSleepDebtCard(ctx.summary) })
+    },
+    DomainCardEntry("sleep_duration_spread", SEC_DURATION) {
+        DurationSpreadCard(remember(ctx.summary) { computeDurationSpread(ctx.summary) })
+    },
+    DomainCardEntry("sleep_naps", SEC_DURATION) {
+        DaytimeNapsCard(remember(ctx.summary) { computeDaytimeNaps(ctx.summary) })
+    },
+    // Timing (3 cards)
+    DomainCardEntry("sleep_timing_bars", SEC_TIMING) {
+        BedWakeWindowCard(remember(ctx.summary) { computeBedWakeWindow(ctx.summary) })
+    },
+    DomainCardEntry("sleep_schedule_consistency", SEC_TIMING) {
+        ScheduleConsistencyCard(remember(ctx.summary) { computeScheduleConsistency(ctx.summary) })
+    },
+    DomainCardEntry("sleep_regularity_index", SEC_TIMING) {
+        SleepRegularityCard(remember(ctx.summary) { computeSleepRegularityCard(ctx.summary) })
+    },
+    // Continuity (3 cards)
+    DomainCardEntry("sleep_efficiency", SEC_CONTINUITY) {
+        SleepEfficiencyCard(remember(ctx.summary) { computeSleepEfficiency(ctx.summary) })
+    },
+    DomainCardEntry("sleep_sol_waso", SEC_CONTINUITY) {
+        LatencyWasoCard(remember(ctx.summary) { computeLatencyAndWaso(ctx.summary) })
+    },
+    DomainCardEntry("sleep_fragmentation", SEC_CONTINUITY) {
+        SleepFragmentationCard(remember(ctx.summary) { computeSleepFragmentation(ctx.summary) })
+    },
+    // Stages (3 cards)
+    DomainCardEntry("sleep_architecture_norms", SEC_STAGES) {
+        StageAgeNormsCard(remember(ctx.summary) { computeSleepArchitecture(ctx.summary) })
+    },
+    DomainCardEntry("sleep_ultradian_balance", SEC_STAGES) {
+        UltradianBalanceCard(remember(ctx.summary) { computeUltradianBalance(ctx.summary) })
+    },
+    DomainCardEntry("sleep_cycles_rem_latency", SEC_STAGES) {
+        CyclesRemLatencyCard(remember(ctx.summary) { computeCyclesAndRemLatency(ctx.summary) })
+    },
 )
 
 /** Sleep domain screen: 13 research-backed cards across Duration, Timing, Continuity, and Stages. */
 @Composable
 fun SleepScreen(ctx: CardContext, onBack: () -> Unit, modifier: Modifier = Modifier) {
-    val state = remember(ctx.summary) {
-        val s = ctx.summary
-        SleepDomainState(
-            durationNeed = computeSleepDurationNeed(s),
-            sleepDebt = computeSleepDebtCard(s),
-            durationSpread = computeDurationSpread(s),
-            daytimeNaps = computeDaytimeNaps(s),
-            bedWakeWindow = computeBedWakeWindow(s),
-            scheduleConsistency = computeScheduleConsistency(s),
-            sleepRegularity = computeSleepRegularityCard(s),
-            efficiency = computeSleepEfficiency(s),
-            latencyWaso = computeLatencyAndWaso(s),
-            fragmentation = computeSleepFragmentation(s),
-            architecture = computeSleepArchitecture(s),
-            ultradianBalance = computeUltradianBalance(s),
-            cyclesRem = computeCyclesAndRemLatency(s),
-        )
-    }
-
-    val cards = remember(state) {
-        listOf(
-            // Duration (4 cards)
-            DomainCardEntry("sleep_duration_need", SEC_DURATION) {
-                SleepDurationNeedCard(state.durationNeed)
-            },
-            DomainCardEntry("sleep_debt", SEC_DURATION) {
-                SleepDebtCard(state.sleepDebt)
-            },
-            DomainCardEntry("sleep_duration_spread", SEC_DURATION) {
-                DurationSpreadCard(state.durationSpread)
-            },
-            DomainCardEntry("sleep_naps", SEC_DURATION) {
-                DaytimeNapsCard(state.daytimeNaps)
-            },
-            // Timing (3 cards)
-            DomainCardEntry("sleep_timing_bars", SEC_TIMING) {
-                BedWakeWindowCard(state.bedWakeWindow)
-            },
-            DomainCardEntry("sleep_schedule_consistency", SEC_TIMING) {
-                ScheduleConsistencyCard(state.scheduleConsistency)
-            },
-            DomainCardEntry("sleep_regularity_index", SEC_TIMING) {
-                SleepRegularityCard(state.sleepRegularity)
-            },
-            // Continuity (3 cards)
-            DomainCardEntry("sleep_efficiency", SEC_CONTINUITY) {
-                SleepEfficiencyCard(state.efficiency)
-            },
-            DomainCardEntry("sleep_sol_waso", SEC_CONTINUITY) {
-                LatencyWasoCard(state.latencyWaso)
-            },
-            DomainCardEntry("sleep_fragmentation", SEC_CONTINUITY) {
-                SleepFragmentationCard(state.fragmentation)
-            },
-            // Stages (3 cards)
-            DomainCardEntry("sleep_architecture_norms", SEC_STAGES) {
-                StageAgeNormsCard(state.architecture)
-            },
-            DomainCardEntry("sleep_ultradian_balance", SEC_STAGES) {
-                UltradianBalanceCard(state.ultradianBalance)
-            },
-            DomainCardEntry("sleep_cycles_rem_latency", SEC_STAGES) {
-                CyclesRemLatencyCard(state.cyclesRem)
-            },
-        )
-    }
-
+    val cards = remember(ctx) { buildSleepCardEntries(ctx) }
     DomainScreen(
         domain = DataDomain.SLEEP,
         sections = SLEEP_SECTIONS,

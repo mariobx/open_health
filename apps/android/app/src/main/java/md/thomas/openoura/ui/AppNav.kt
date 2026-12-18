@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
@@ -19,7 +18,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -31,7 +29,12 @@ import md.thomas.openoura.ble.SyncScheduler
 import md.thomas.openoura.cards.DomainRouter
 import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.DataDomain
+import md.thomas.openoura.cards.dashboard.DashboardConfig
+import md.thomas.openoura.cards.dashboard.DashboardEditorScreen
+import md.thomas.openoura.cards.dashboard.DashboardPresetStore
+import md.thomas.openoura.cards.dashboard.DashboardPresetsEngine
 import md.thomas.openoura.data.VitalKind
+import md.thomas.openoura.dna.DnaPanelsEngine
 import md.thomas.openoura.dna.DnaRepository
 import md.thomas.openoura.dna.DnaScreen
 import md.thomas.openoura.health.HealthExport
@@ -52,6 +55,7 @@ sealed interface DetailRoute {
     data class Vital(val kind: VitalKind) : DetailRoute
     data object Dna : DetailRoute
     data class Domain(val domain: DataDomain) : DetailRoute
+    data object DashboardEditor : DetailRoute
 }
 
 @Composable
@@ -64,6 +68,8 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
     var healthNote by remember { mutableStateOf<String?>(null) }
     var healthExportEnabled by remember { mutableStateOf(HealthExport.isEnabled(context)) }
     var dnaMatchedCount by remember { mutableStateOf<Int?>(null) }
+    var dnaSuite by remember { mutableStateOf<DnaPanelsEngine.DnaSuiteSnapshot?>(null) }
+    var dashboardConfig by remember { mutableStateOf(DashboardPresetStore.load(context)) }
 
     val activeDetail = detailStack.lastOrNull()
     fun push(route: DetailRoute) {
@@ -72,13 +78,23 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
     fun pop() {
         detailStack = detailStack.dropLast(1)
     }
+    fun updateDashboard(next: DashboardConfig) {
+        val clean = DashboardPresetsEngine.sanitize(next)
+        dashboardConfig = clean
+        DashboardPresetStore.save(context, clean)
+    }
 
-    // Refresh cached DNA trait count on launch and whenever returning from DNA Lab.
+    // Refresh cached DNA trait count & panel suite on launch and whenever returning from DNA Lab.
     LaunchedEffect(activeDetail) {
         if (activeDetail == null) {
-            dnaMatchedCount = withContext(Dispatchers.IO) {
-                DnaRepository.loadCachedReport(context)?.traits?.count { it.found && !it.noCall }
+            val cached = withContext(Dispatchers.IO) {
+                val report = DnaRepository.loadCachedReport(context)
+                val count = report?.traits?.count { it.found && !it.noCall }
+                val suite = report?.let { DnaPanelsEngine.buildSuite(it) }
+                count to suite
             }
+            dnaMatchedCount = cached.first
+            dnaSuite = cached.second
         }
     }
 
@@ -185,6 +201,13 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
                         }
                         DomainRouter(activeDetail.domain, ctx, onBack = ::pop, modifier = base)
                     }
+
+                    DetailRoute.DashboardEditor -> DashboardEditorScreen(
+                        config = dashboardConfig,
+                        onConfigChange = ::updateDashboard,
+                        onBack = ::pop,
+                        modifier = base,
+                    )
                 }
             } else {
                 when (activeTab) {
@@ -201,22 +224,25 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
 
                     MainTab.DASHBOARD -> RootScreen(
                         vm = vm,
+                        dashboardConfig = dashboardConfig,
+                        dnaSuite = dnaSuite,
                         syncBusy = ring.busy,
                         recentlySynced = ring.wasRecentlySynced(),
                         syncStatus = ring.status,
                         lastHubSyncStatus = ManziSync.lastStatus(context),
+                        onSelectPreset = { id ->
+                            updateDashboard(DashboardPresetsEngine.selectPreset(dashboardConfig, id))
+                        },
+                        onOpenEditor = { push(DetailRoute.DashboardEditor) },
                         onOpenSync = {
                             settingsSection = SettingsSection.SYNC
                             activeTab = MainTab.SETTINGS
                         },
-                        onOpenProfile = {
-                            settingsSection = SettingsSection.PROFILE
-                            activeTab = MainTab.SETTINGS
-                        },
                         onOpenDay = { day, sleep -> push(DetailRoute.DayReport(day, sleep)) },
                         onOpenAllDays = { push(DetailRoute.AllDays) },
-                        onOpenSleepDebt = { push(DetailRoute.Domain(DataDomain.SLEEP)) },
-                        onOpenTrends = { push(DetailRoute.Trends()) },
+                        onOpenDomain = { push(DetailRoute.Domain(it)) },
+                        onOpenTrendMetric = { metric -> push(DetailRoute.Trends(metric)) },
+                        onOpenDna = { push(DetailRoute.Dna) },
                         onOpenVital = { push(DetailRoute.Vital(it)) },
                         modifier = base,
                     )
