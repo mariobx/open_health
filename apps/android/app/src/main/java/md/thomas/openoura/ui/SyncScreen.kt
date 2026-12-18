@@ -148,7 +148,7 @@ fun SyncScreen(
             Text(
                 if (key.isEmpty()) "32 hex characters, exported from the phone that onboarded this ring."
                 else if (isValidRingKey(key)) "Looks like a valid key."
-                else "A ring key is exactly 32 hex characters — this one is ${key.length}.",
+                else "A ring key is 32 hex characters. This one has ${key.length}.",
                 fontFamily = Obs.mono,
                 fontSize = 11.sp,
                 color = if (key.isEmpty() || isValidRingKey(key)) colors.muted else colors.bad,
@@ -279,7 +279,7 @@ fun SyncScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        if (hasHubAuth) "Hub login saved (Keystore-encrypted)."
+                        if (hasHubAuth) "Hub login saved (encrypted in Android Keystore)."
                         else "Optional: leave blank if hub auth is off.",
                         fontFamily = Obs.mono,
                         fontSize = 11.sp,
@@ -303,7 +303,7 @@ fun SyncScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "auto-push after ring sync",
+                    "auto push after ring sync",
                     fontFamily = Obs.mono,
                     fontSize = 12.sp,
                     color = colors.ink2,
@@ -418,7 +418,7 @@ fun SyncScreen(
                             res.onSuccess { check ->
                                 updateCheck = check
                                 updateStatus = if (check.updateAvailable) {
-                                    "update available: ${check.remote.versionName} (#${check.remote.versionCode}) — tap Download & install"
+                                    "update available: ${check.remote.versionName} (#${check.remote.versionCode}). Tap Download & install."
                                 } else {
                                     "up to date (${check.remote.versionName}, #${check.remote.versionCode})"
                                 }
@@ -448,7 +448,7 @@ fun SyncScreen(
                                     }
                                 }
                                 res.onSuccess { apkFile ->
-                                    updateStatus = "SHA-256 verified — launching Android installer…"
+                                    updateStatus = "SHA-256 verified. Opening Android installer…"
                                     AppUpdater.launchInstaller(context, apkFile)
                                 }.onFailure { err ->
                                     updateStatus = err.message ?: "APK download failed"

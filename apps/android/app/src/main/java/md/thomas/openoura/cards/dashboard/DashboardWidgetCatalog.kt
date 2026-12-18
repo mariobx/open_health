@@ -29,7 +29,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${OVERVIEW_PREFIX}today",
             title = "Today's Summary",
-            subtitle = "Sleep and activity overview for your latest day.",
+            subtitle = "Sleep and activity summary for your latest day.",
             group = WidgetGroup.OVERVIEW,
             domain = null,
             dayOneLive = true,
@@ -45,7 +45,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${OVERVIEW_PREFIX}digest",
             title = "Daily Digest",
-            subtitle = "One-line summary generated from your latest ring data.",
+            subtitle = "Short daily recap built from your latest ring data.",
             group = WidgetGroup.OVERVIEW,
             domain = null,
             dayOneLive = true,
@@ -53,7 +53,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${OVERVIEW_PREFIX}cardio_summary",
             title = "Cardio & VO2max",
-            subtitle = "Compact vascular age and estimated aerobic capacity card.",
+            subtitle = "Estimated vascular age and aerobic fitness at a glance.",
             group = WidgetGroup.OVERVIEW,
             domain = null,
             dayOneLive = true,
@@ -61,7 +61,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${OVERVIEW_PREFIX}device_summary",
             title = "Ring Status",
-            subtitle = "Serial, firmware, battery, sync timestamp, and stored history counts.",
+            subtitle = "Serial, firmware, battery, last sync time, and stored history.",
             group = WidgetGroup.OVERVIEW,
             domain = null,
             dayOneLive = true,
@@ -80,7 +80,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${HEART_PREFIX}hourly_hr",
             title = "Hourly Heart Rate",
-            subtitle = "Hour-by-hour pulse range whiskers, percentile boxes, and medians.",
+            subtitle = "Hour by hour pulse range, middle spread, and hourly medians.",
             group = WidgetGroup.HEART,
             domain = DataDomain.HEART,
             dayOneLive = true,
@@ -88,7 +88,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${HEART_PREFIX}hr_spread",
             title = "Daytime HR Spread",
-            subtitle = "5 bpm heart rate histogram with P10, median, P90, and IQR.",
+            subtitle = "Where your heart rate spends most of the day in 5 bpm buckets.",
             group = WidgetGroup.HEART,
             domain = DataDomain.HEART,
             dayOneLive = true,
@@ -96,7 +96,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${HEART_PREFIX}hr_zones",
             title = "Heart Rate Zones",
-            subtitle = "Heartbeats split across physiological zones via Tanaka and Karvonen.",
+            subtitle = "Time spent across heart rate intensity zones (Tanaka and Karvonen).",
             group = WidgetGroup.HEART,
             domain = DataDomain.HEART,
             dayOneLive = true,
@@ -104,7 +104,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${HEART_PREFIX}time_domain_hrv",
             title = "IBI Spread & HTI",
-            subtitle = "Beat-to-beat interval histogram, triangular index, SDNN, RMSSD, and pNN50.",
+            subtitle = "How much the time between heartbeats varies (HTI, SDNN, RMSSD, pNN50).",
             group = WidgetGroup.HEART,
             domain = DataDomain.HEART,
             dayOneLive = true,
@@ -112,7 +112,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${HEART_PREFIX}poincare_stress",
             title = "Poincare & Stress",
-            subtitle = "Consecutive beat cluster plot, SD1/SD2 ellipse, and Baevsky stress index.",
+            subtitle = "Back to back heartbeat scatter (SD1/SD2) and Baevsky stress index.",
             group = WidgetGroup.HEART,
             domain = DataDomain.HEART,
             dayOneLive = true,
@@ -120,7 +120,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${HEART_PREFIX}lomb_scargle",
             title = "Autonomic Spectrum",
-            subtitle = "Lomb-Scargle LF/HF spectral balance directly from uneven beat intervals.",
+            subtitle = "Slow (LF) vs fast (HF) heartbeat rhythm balance via Lomb-Scargle.",
             group = WidgetGroup.HEART,
             domain = DataDomain.HEART,
             dayOneLive = true,
@@ -128,7 +128,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${HEART_PREFIX}dfa_alpha1",
             title = "Fractal DFA Alpha1",
-            subtitle = "Short-term fractal heartbeat scaling across 4 to 16 beat windows.",
+            subtitle = "Heartbeat rhythm complexity (DFA alpha1) across 4 to 16 beat windows.",
             group = WidgetGroup.HEART,
             domain = DataDomain.HEART,
             dayOneLive = true,
@@ -136,7 +136,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${HEART_PREFIX}prsa_dc_ac",
             title = "Vagal Braking (PRSA)",
-            subtitle = "Phase-rectified deceleration and acceleration capacity across heartbeats.",
+            subtitle = "How strongly your heart slows down vs speeds up beat to beat (PRSA).",
             group = WidgetGroup.HEART,
             domain = DataDomain.HEART,
             dayOneLive = true,
@@ -144,7 +144,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${HEART_PREFIX}resting_hr",
             title = "Resting Heart Rate",
-            subtitle = "Nightly lowest heart rate trend compared with NHANES adult norms.",
+            subtitle = "Nightly lowest heart rate trend compared with adult norms (NHANES).",
             group = WidgetGroup.HEART,
             domain = DataDomain.HEART,
             dayOneLive = false,
@@ -152,7 +152,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${HEART_PREFIX}nocturnal_dip",
             title = "Nocturnal HR Dip",
-            subtitle = "Overnight heart rate drop percentage relative to daytime pulse.",
+            subtitle = "How much your heart rate drops overnight relative to daytime pulse.",
             group = WidgetGroup.HEART,
             domain = DataDomain.HEART,
             dayOneLive = false,
@@ -160,7 +160,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${HEART_PREFIX}nocturnal_curve",
             title = "Nocturnal HR Curve",
-            subtitle = "Overnight heart rate nadir timing, curve shape, and half-night shift.",
+            subtitle = "When your heart rate hits its overnight low and how the curve shifts.",
             group = WidgetGroup.HEART,
             domain = DataDomain.HEART,
             dayOneLive = false,
@@ -168,7 +168,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${HEART_PREFIX}vo2max_fitness",
             title = "VO2max Fitness",
-            subtitle = "Estimated aerobic capacity against age and sex FRIEND registry norms.",
+            subtitle = "Estimated aerobic fitness compared with age and sex norms (FRIEND).",
             group = WidgetGroup.HEART,
             domain = DataDomain.HEART,
             dayOneLive = true,
@@ -176,7 +176,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${HEART_PREFIX}vascular_age",
             title = "Vascular Age",
-            subtitle = "Estimated vascular age and pulse wave velocity against arterial norms.",
+            subtitle = "Estimated vascular age and pulse wave velocity vs arterial norms.",
             group = WidgetGroup.HEART,
             domain = DataDomain.HEART,
             dayOneLive = false,
@@ -195,7 +195,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${SLEEP_PREFIX}sleep_debt",
             title = "Sleep Debt",
-            subtitle = "14-day decayed sleep shortfall and estimated recovery pace.",
+            subtitle = "14 day rolling sleep shortfall and estimated recovery pace.",
             group = WidgetGroup.SLEEP,
             domain = DataDomain.SLEEP,
             dayOneLive = false,
@@ -203,7 +203,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${SLEEP_PREFIX}sleep_duration_spread",
             title = "Duration Spread",
-            subtitle = "Night-to-night sleep length distribution and recommended band hit rate.",
+            subtitle = "Night to night sleep length spread and target range hit rate.",
             group = WidgetGroup.SLEEP,
             domain = DataDomain.SLEEP,
             dayOneLive = false,
@@ -211,7 +211,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${SLEEP_PREFIX}sleep_naps",
             title = "Daytime Naps",
-            subtitle = "Nap frequency, duration, late-nap timing, and daytime sleep share.",
+            subtitle = "Nap count, length, late afternoon nap timing, and daytime sleep share.",
             group = WidgetGroup.SLEEP,
             domain = DataDomain.SLEEP,
             dayOneLive = false,
@@ -219,7 +219,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${SLEEP_PREFIX}sleep_timing_bars",
             title = "Bed & Wake Window",
-            subtitle = "Recent primary sleep windows mapped with median bed and wake guides.",
+            subtitle = "Recent main sleep windows plotted against your usual bed and wake times.",
             group = WidgetGroup.SLEEP,
             domain = DataDomain.SLEEP,
             dayOneLive = false,
@@ -227,7 +227,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${SLEEP_PREFIX}sleep_schedule_consistency",
             title = "Schedule Consistency",
-            subtitle = "Circular bedtime and wake time clustering and day-to-day shift.",
+            subtitle = "How tightly your bed and wake times cluster from day to day.",
             group = WidgetGroup.SLEEP,
             domain = DataDomain.SLEEP,
             dayOneLive = false,
@@ -235,7 +235,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${SLEEP_PREFIX}sleep_regularity_index",
             title = "Sleep Regularity Index",
-            subtitle = "Consecutive-day sleep-wake clock consistency on a 0 to 100 scale.",
+            subtitle = "Day to day sleep and wake clock steadiness on a 0 to 100 scale.",
             group = WidgetGroup.SLEEP,
             domain = DataDomain.SLEEP,
             dayOneLive = false,
@@ -243,7 +243,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${SLEEP_PREFIX}sleep_efficiency",
             title = "Sleep Efficiency",
-            subtitle = "Share of time in bed spent asleep against the 85% benchmark.",
+            subtitle = "Share of time in bed spent asleep vs the 85% benchmark.",
             group = WidgetGroup.SLEEP,
             domain = DataDomain.SLEEP,
             dayOneLive = false,
@@ -251,7 +251,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${SLEEP_PREFIX}sleep_sol_waso",
             title = "Latency & WASO",
-            subtitle = "Sleep onset latency and wake after sleep onset against NSF norms.",
+            subtitle = "Time to fall asleep (latency) and time awake during the night (WASO).",
             group = WidgetGroup.SLEEP,
             domain = DataDomain.SLEEP,
             dayOneLive = false,
@@ -259,7 +259,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${SLEEP_PREFIX}sleep_fragmentation",
             title = "Sleep Fragmentation",
-            subtitle = "Stage transitions per asleep hour and discrete overnight awakenings.",
+            subtitle = "Stage switches per sleep hour and overnight awakenings.",
             group = WidgetGroup.SLEEP,
             domain = DataDomain.SLEEP,
             dayOneLive = false,
@@ -267,7 +267,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${SLEEP_PREFIX}sleep_architecture_norms",
             title = "Stages vs Age Norms",
-            subtitle = "Deep, REM, light, and wake shares against age-matched PSG norms.",
+            subtitle = "Deep, REM, light, and awake shares compared with age norms.",
             group = WidgetGroup.SLEEP,
             domain = DataDomain.SLEEP,
             dayOneLive = false,
@@ -275,7 +275,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${SLEEP_PREFIX}sleep_ultradian_balance",
             title = "Night Half Balance",
-            subtitle = "First-half deep sleep and second-half REM ultradian distribution.",
+            subtitle = "Deep sleep in the first half of the night vs REM in the second half.",
             group = WidgetGroup.SLEEP,
             domain = DataDomain.SLEEP,
             dayOneLive = false,
@@ -283,7 +283,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${SLEEP_PREFIX}sleep_cycles_rem_latency",
             title = "Cycles & REM Latency",
-            subtitle = "Completed ultradian sleep cycles and minutes from onset to first REM.",
+            subtitle = "Completed 90 minute sleep cycles and minutes until first REM.",
             group = WidgetGroup.SLEEP,
             domain = DataDomain.SLEEP,
             dayOneLive = false,
@@ -294,7 +294,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${ACTIVITY_PREFIX}activity_live_met",
             title = "Live MET Stream",
-            subtitle = "Minute-by-minute movement intensity today from raw ring telemetry.",
+            subtitle = "Minute by minute movement intensity today from raw ring telemetry.",
             group = WidgetGroup.ACTIVITY,
             domain = DataDomain.ACTIVITY,
             dayOneLive = true,
@@ -302,7 +302,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${ACTIVITY_PREFIX}activity_live_motion",
             title = "Live Motion",
-            subtitle = "Accelerometer movement duration and intensity captured today.",
+            subtitle = "Movement duration and intensity captured today by the accelerometer.",
             group = WidgetGroup.ACTIVITY,
             domain = DataDomain.ACTIVITY,
             dayOneLive = true,
@@ -310,7 +310,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${ACTIVITY_PREFIX}activity_vilpa",
             title = "Vigorous Bursts",
-            subtitle = "Short 1 to 2 minute vigorous lifestyle bursts (VILPA) and brisk bouts.",
+            subtitle = "Short 1 to 2 minute vigorous daily bursts (VILPA) and brisk bouts.",
             group = WidgetGroup.ACTIVITY,
             domain = DataDomain.ACTIVITY,
             dayOneLive = true,
@@ -318,7 +318,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${ACTIVITY_PREFIX}activity_steps_tier",
             title = "Steps & Tier",
-            subtitle = "Daily steps on the Tudor-Locke index with 7d and 30d averages.",
+            subtitle = "Daily steps on the Tudor-Locke scale with 7d and 30d averages.",
             group = WidgetGroup.ACTIVITY,
             domain = DataDomain.ACTIVITY,
             dayOneLive = true,
@@ -326,7 +326,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${ACTIVITY_PREFIX}activity_distance_miles",
             title = "Distance in Miles",
-            subtitle = "Daily statute miles, rolling 7d and 30d totals, and stride length.",
+            subtitle = "Daily miles walked or run, rolling 7d and 30d totals, and stride length.",
             group = WidgetGroup.ACTIVITY,
             domain = DataDomain.ACTIVITY,
             dayOneLive = true,
@@ -334,7 +334,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${ACTIVITY_PREFIX}activity_energy_pal",
             title = "Energy & PAL",
-            subtitle = "Active versus resting calories and Physical Activity Level band.",
+            subtitle = "Active vs resting calories and overall Physical Activity Level (PAL).",
             group = WidgetGroup.ACTIVITY,
             domain = DataDomain.ACTIVITY,
             dayOneLive = true,
@@ -342,7 +342,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${ACTIVITY_PREFIX}activity_streaks_bests",
             title = "Streaks & Bests",
-            subtitle = "Consecutive 7.5k and 10k step streaks and all-time single-day highs.",
+            subtitle = "Consecutive 7.5k and 10k step streaks and all time single day highs.",
             group = WidgetGroup.ACTIVITY,
             domain = DataDomain.ACTIVITY,
             dayOneLive = false,
@@ -350,7 +350,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${ACTIVITY_PREFIX}activity_intensity_zones",
             title = "Daily Intensity Zones",
-            subtitle = "Daily sedentary, light, moderate, and vigorous MET zone breakdown.",
+            subtitle = "Daily sitting, light, moderate, and vigorous movement breakdown.",
             group = WidgetGroup.ACTIVITY,
             domain = DataDomain.ACTIVITY,
             dayOneLive = false,
@@ -358,7 +358,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${ACTIVITY_PREFIX}activity_who_goal",
             title = "WHO Movement Goal",
-            subtitle = "Weekly weighted moderate and vigorous minutes against WHO 2020 targets.",
+            subtitle = "Weekly moderate and vigorous minutes vs WHO 2020 movement targets.",
             group = WidgetGroup.ACTIVITY,
             domain = DataDomain.ACTIVITY,
             dayOneLive = false,
@@ -366,7 +366,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${ACTIVITY_PREFIX}activity_peak_mx",
             title = "Peak Intensity MX",
-            subtitle = "Sustained MET intensity across your top 15, 30, 60, and 120 minutes.",
+            subtitle = "Hardest sustained effort across your top 15, 30, 60, and 120 minutes.",
             group = WidgetGroup.ACTIVITY,
             domain = DataDomain.ACTIVITY,
             dayOneLive = false,
@@ -382,7 +382,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${ACTIVITY_PREFIX}activity_active_hours",
             title = "Active Hours",
-            subtitle = "Distinct waking clock hours with movement against the 12-hour goal.",
+            subtitle = "Waking hours with movement counted toward a 12 hour daily goal.",
             group = WidgetGroup.ACTIVITY,
             domain = DataDomain.ACTIVITY,
             dayOneLive = false,
@@ -390,7 +390,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${ACTIVITY_PREFIX}activity_workouts",
             title = "Detected Workouts",
-            subtitle = "On-device detected exercise sessions, weekly minutes, and activity mix.",
+            subtitle = "Detected exercise sessions, weekly minutes, and activity mix.",
             group = WidgetGroup.ACTIVITY,
             domain = DataDomain.ACTIVITY,
             dayOneLive = false,
@@ -401,7 +401,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RECOVERY_PREFIX}open_readiness",
             title = "Open Readiness",
-            subtitle = "Transparent weighted readiness score across HRV, RHR, sleep, and load.",
+            subtitle = "Open readiness score combining HRV, resting HR, sleep, and training load.",
             group = WidgetGroup.RECOVERY,
             domain = DataDomain.RECOVERY,
             dayOneLive = false,
@@ -409,7 +409,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RECOVERY_PREFIX}hrv_swc_corridor",
             title = "HRV SWC Corridor",
-            subtitle = "7-day rolling ln(RMSSD) against your personal 28-day normal corridor.",
+            subtitle = "7 day HRV trend against your personal 28 day normal band (SWC).",
             group = WidgetGroup.RECOVERY,
             domain = DataDomain.RECOVERY,
             dayOneLive = false,
@@ -417,7 +417,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RECOVERY_PREFIX}hrv_cv_stability",
             title = "HRV Stability",
-            subtitle = "7-day ln(RMSSD) coefficient of variation and adaptation trend.",
+            subtitle = "Day to day HRV steadiness (7 day CV%) and adaptation trend.",
             group = WidgetGroup.RECOVERY,
             domain = DataDomain.RECOVERY,
             dayOneLive = false,
@@ -425,7 +425,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RECOVERY_PREFIX}rhr_baseline_deviation",
             title = "Resting HR Shift",
-            subtitle = "Nightly resting heart rate compared against causal 14d and 60d baselines.",
+            subtitle = "Nightly resting heart rate compared against prior 14d and 60d baselines.",
             group = WidgetGroup.RECOVERY,
             domain = DataDomain.RECOVERY,
             dayOneLive = false,
@@ -441,7 +441,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RECOVERY_PREFIX}ewma_acwr",
             title = "Workload Ratio",
-            subtitle = "7-day acute versus 28-day chronic EWMA workload ratio gauge.",
+            subtitle = "7 day recent load vs 28 day baseline load ratio (EWMA ACWR).",
             group = WidgetGroup.RECOVERY,
             domain = DataDomain.RECOVERY,
             dayOneLive = false,
@@ -449,7 +449,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RECOVERY_PREFIX}foster_monotony_strain",
             title = "Training Monotony",
-            subtitle = "7-day Foster monotony and weekly strain for hard/easy load contrast.",
+            subtitle = "7 day Foster training monotony and weekly strain for hard vs easy mix.",
             group = WidgetGroup.RECOVERY,
             domain = DataDomain.RECOVERY,
             dayOneLive = false,
@@ -457,7 +457,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RECOVERY_PREFIX}banister_pmc",
             title = "Fitness & Form",
-            subtitle = "Banister 42-day fitness (CTL), 7-day fatigue (ATL), and form (TSB).",
+            subtitle = "42 day fitness (CTL), 7 day fatigue (ATL), and freshness form (TSB).",
             group = WidgetGroup.RECOVERY,
             domain = DataDomain.RECOVERY,
             dayOneLive = false,
@@ -465,7 +465,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RECOVERY_PREFIX}strain_vs_recovery",
             title = "Strain vs Recovery",
-            subtitle = "3-day external load z-score paired with internal autonomic response.",
+            subtitle = "3 day activity load paired with how well your HRV and RHR absorbed it.",
             group = WidgetGroup.RECOVERY,
             domain = DataDomain.RECOVERY,
             dayOneLive = false,
@@ -473,7 +473,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RECOVERY_PREFIX}recovery_streaks",
             title = "Recovery Streaks",
-            subtitle = "Consecutive nights staying inside personal HRV and RHR recovery bounds.",
+            subtitle = "Consecutive nights inside your personal HRV and resting HR bounds.",
             group = WidgetGroup.RECOVERY,
             domain = DataDomain.RECOVERY,
             dayOneLive = false,
@@ -481,7 +481,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RECOVERY_PREFIX}parasympathetic_rebound",
             title = "Rebound Speed",
-            subtitle = "Days for nightly HRV to return to baseline after high-load blocks.",
+            subtitle = "Days for nightly HRV to bounce back after heavy training blocks.",
             group = WidgetGroup.RECOVERY,
             domain = DataDomain.RECOVERY,
             dayOneLive = false,
@@ -492,7 +492,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${BODY_PREFIX}body_live_skin_temp",
             title = "Live Skin Temp",
-            subtitle = "Current finger skin temperature, today's range, and hourly rate.",
+            subtitle = "Current finger skin temperature, today's range, and hourly change.",
             group = WidgetGroup.BODY,
             domain = DataDomain.BODY,
             dayOneLive = true,
@@ -500,7 +500,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${BODY_PREFIX}body_raw_thermal_trace",
             title = "Raw Thermal Trace",
-            subtitle = "Continuous synced skin temperature curve with median and IQR.",
+            subtitle = "Continuous synced skin temperature curve with median and middle spread.",
             group = WidgetGroup.BODY,
             domain = DataDomain.BODY,
             dayOneLive = true,
@@ -508,7 +508,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${BODY_PREFIX}body_nightly_temp_deviation",
             title = "Nightly Temp Deviation",
-            subtitle = "Nightly skin temperature offset in °F against causal 30-day baseline.",
+            subtitle = "Nightly skin temperature offset in °F vs your prior 30 day baseline.",
             group = WidgetGroup.BODY,
             domain = DataDomain.BODY,
             dayOneLive = false,
@@ -516,7 +516,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${BODY_PREFIX}body_thermal_stability",
             title = "Thermal Stability & Slope",
-            subtitle = "14-night thermal variability, 7-day drift slope, and warm streaks.",
+            subtitle = "14 night temperature spread, 7 day drift slope, and warm night streaks.",
             group = WidgetGroup.BODY,
             domain = DataDomain.BODY,
             dayOneLive = false,
@@ -524,7 +524,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${BODY_PREFIX}body_overnight_temp_curve",
             title = "Overnight Temp Curve",
-            subtitle = "Overnight finger warming at onset, plateau, and pre-wake cooling.",
+            subtitle = "Overnight finger warming at sleep onset, steady plateau, and cooling before wake.",
             group = WidgetGroup.BODY,
             domain = DataDomain.BODY,
             dayOneLive = false,
@@ -532,7 +532,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${BODY_PREFIX}body_respiratory_rate",
             title = "Nocturnal Breath Rate",
-            subtitle = "Overnight breathing rate compared with personal baseline and norms.",
+            subtitle = "Overnight breathing rate compared with personal baseline and adult norms.",
             group = WidgetGroup.BODY,
             domain = DataDomain.BODY,
             dayOneLive = false,
@@ -540,7 +540,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${BODY_PREFIX}body_respiratory_stability",
             title = "Breath Rate Stability",
-            subtitle = "14-night respiratory SD, IQR, CV%, and sustained 3-night shifts.",
+            subtitle = "14 night breathing rate spread (SD, IQR, CV%) and 3 night shifts.",
             group = WidgetGroup.BODY,
             domain = DataDomain.BODY,
             dayOneLive = false,
@@ -548,7 +548,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${BODY_PREFIX}body_spo2_summary",
             title = "Nightly Blood Oxygen",
-            subtitle = "Overnight SpO2 average, nadir, time at or above 95%, and T90.",
+            subtitle = "Overnight blood oxygen average, lowest reading, time >= 95%, and T90.",
             group = WidgetGroup.BODY,
             domain = DataDomain.BODY,
             dayOneLive = false,
@@ -556,7 +556,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${BODY_PREFIX}body_spo2_dips",
             title = "Overnight O2 Dips",
-            subtitle = "Discrete overnight SpO2 drops of 3% or more and estimated dips/hr.",
+            subtitle = "Overnight blood oxygen drops of 3% or more and estimated dips per hour.",
             group = WidgetGroup.BODY,
             domain = DataDomain.BODY,
             dayOneLive = false,
@@ -564,7 +564,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${BODY_PREFIX}body_symptom_radar",
             title = "Symptom Radar",
-            subtitle = "Multi-signal overnight shift detector across temp, breath, RHR, and HRV.",
+            subtitle = "Overnight shift check across skin temp, breathing rate, RHR, and HRV.",
             group = WidgetGroup.BODY,
             domain = DataDomain.BODY,
             dayOneLive = false,
@@ -580,7 +580,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${BODY_PREFIX}body_resting_metabolism",
             title = "Resting Metabolism & BSA",
-            subtitle = "Mifflin-St Jeor resting metabolic rate and Mosteller body surface area.",
+            subtitle = "Mifflin-St Jeor resting calorie burn (BMR) and body surface area.",
             group = WidgetGroup.BODY,
             domain = DataDomain.BODY,
             dayOneLive = true,
@@ -588,7 +588,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${BODY_PREFIX}body_compartments",
             title = "Body Compartments",
-            subtitle = "Regression estimates for lean mass, total body water, and body fat.",
+            subtitle = "Profile estimates for lean mass, total body water, and body fat.",
             group = WidgetGroup.BODY,
             domain = DataDomain.BODY,
             dayOneLive = true,
@@ -598,24 +598,24 @@ object DashboardWidgetCatalog {
     private val rhythmWidgets: List<DashboardWidgetSpec> = listOf(
         DashboardWidgetSpec(
             id = "${RHYTHM_PREFIX}hr_clock",
-            title = "24-Hour Heart Rate",
-            subtitle = "Heart rate median and range whiskers across the 24-hour clock.",
+            title = "24 Hour Heart Rate",
+            subtitle = "Heart rate median and range across the 24 hour clock.",
             group = WidgetGroup.RHYTHM,
             domain = DataDomain.RHYTHM,
             dayOneLive = true,
         ),
         DashboardWidgetSpec(
             id = "${RHYTHM_PREFIX}activity_clock",
-            title = "24-Hour Activity Clock",
-            subtitle = "Cross-day median hourly MET profile and interquartile band.",
+            title = "24 Hour Activity Clock",
+            subtitle = "Typical hourly movement level (MET) and middle 50% band.",
             group = WidgetGroup.RHYTHM,
             domain = DataDomain.RHYTHM,
             dayOneLive = false,
         ),
         DashboardWidgetSpec(
             id = "${RHYTHM_PREFIX}temp_clock",
-            title = "24-Hour Skin Temp",
-            subtitle = "Hourly finger skin temperature profile and evening warming rise.",
+            title = "24 Hour Skin Temp",
+            subtitle = "Hourly finger skin temperature pattern and evening warming rise.",
             group = WidgetGroup.RHYTHM,
             domain = DataDomain.RHYTHM,
             dayOneLive = true,
@@ -623,7 +623,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RHYTHM_PREFIX}activity_cosinor",
             title = "Activity Cosinor Fit",
-            subtitle = "24-hour cosine wave MESOR, amplitude, and activity acrophase peak.",
+            subtitle = "Daily activity wave fit showing average level, swing size, and peak hour.",
             group = WidgetGroup.RHYTHM,
             domain = DataDomain.RHYTHM,
             dayOneLive = false,
@@ -631,7 +631,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RHYTHM_PREFIX}hr_cosinor",
             title = "Heart Rate Cosinor",
-            subtitle = "Circadian heart rate peak, overnight trough, and lag vs activity.",
+            subtitle = "Daily heart rate peak, overnight low, and lag behind activity.",
             group = WidgetGroup.RHYTHM,
             domain = DataDomain.RHYTHM,
             dayOneLive = false,
@@ -639,7 +639,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RHYTHM_PREFIX}biphasic_rhythm",
             title = "Biphasic 12h Rhythm",
-            subtitle = "24h plus 12h Fourier model detecting afternoon dips in movement.",
+            subtitle = "24h and 12h wave fit spotting afternoon dips in daily movement.",
             group = WidgetGroup.RHYTHM,
             domain = DataDomain.RHYTHM,
             dayOneLive = false,
@@ -647,7 +647,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RHYTHM_PREFIX}phase_alignment",
             title = "Circadian Phase Map",
-            subtitle = "24-hour dial aligning sleep midpoint, L5 rest, HR nadir, and peak.",
+            subtitle = "24 hour dial lining up sleep midpoint, quietest rest, HR low, and peak.",
             group = WidgetGroup.RHYTHM,
             domain = DataDomain.RHYTHM,
             dayOneLive = false,
@@ -655,7 +655,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RHYTHM_PREFIX}npcra_m10_l5",
             title = "Active vs Rest Amplitude",
-            subtitle = "Most active 10h (M10), quietest 5h (L5), and relative amplitude.",
+            subtitle = "Most active 10 hours (M10), quietest 5 hours (L5), and day/night swing.",
             group = WidgetGroup.RHYTHM,
             domain = DataDomain.RHYTHM,
             dayOneLive = false,
@@ -663,7 +663,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RHYTHM_PREFIX}is_iv_stability",
             title = "Stability & Fragmentation",
-            subtitle = "Interdaily Stability (IS) across days and Intradaily Variability (IV).",
+            subtitle = "How steady your schedule is across days (IS) and how smooth each day is (IV).",
             group = WidgetGroup.RHYTHM,
             domain = DataDomain.RHYTHM,
             dayOneLive = false,
@@ -671,7 +671,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RHYTHM_PREFIX}peak_activity_drift",
             title = "Daily Peak Drift",
-            subtitle = "Circular day-to-day stability and drift of your daily activity peak.",
+            subtitle = "Day to day steadiness and drift of your daily activity peak hour.",
             group = WidgetGroup.RHYTHM,
             domain = DataDomain.RHYTHM,
             dayOneLive = false,
@@ -679,7 +679,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RHYTHM_PREFIX}chronotype_msfsc",
             title = "Chronotype Estimate",
-            subtitle = "Sleep-debt-corrected free-day midpoint (MSFsc) from lark to owl.",
+            subtitle = "Free day sleep midpoint (MSFsc) placing you from early lark to night owl.",
             group = WidgetGroup.RHYTHM,
             domain = DataDomain.RHYTHM,
             dayOneLive = false,
@@ -687,7 +687,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RHYTHM_PREFIX}social_jetlag",
             title = "Social Jetlag",
-            subtitle = "Workday versus weekend sleep midpoint shift and SJLsc.",
+            subtitle = "Workday vs weekend sleep midpoint shift and sleep debt adjusted jetlag.",
             group = WidgetGroup.RHYTHM,
             domain = DataDomain.RHYTHM,
             dayOneLive = false,
@@ -703,7 +703,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RHYTHM_PREFIX}weekday_vs_weekend",
             title = "Weekday vs Weekend",
-            subtitle = "Direct workday versus weekend contrast across sleep, steps, and HRV.",
+            subtitle = "Workday vs weekend contrast across sleep, steps, and HRV.",
             group = WidgetGroup.RHYTHM,
             domain = DataDomain.RHYTHM,
             dayOneLive = false,
@@ -714,7 +714,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${LINKS_PREFIX}links_strongest",
             title = "Strongest Links",
-            subtitle = "FDR-verified top metric pairs ranked by Spearman correlation.",
+            subtitle = "Strongest metric pairs ranked by correlation after multiple testing control.",
             group = WidgetGroup.LINKS,
             domain = DataDomain.LINKS,
             dayOneLive = false,
@@ -722,7 +722,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${LINKS_PREFIX}links_matrix",
             title = "Correlation Matrix",
-            subtitle = "8 by 8 symmetric Spearman heatmap across sleep, cardiac, temp, and steps.",
+            subtitle = "8 by 8 correlation grid across sleep, heart, skin temp, and steps.",
             group = WidgetGroup.LINKS,
             domain = DataDomain.LINKS,
             dayOneLive = false,
@@ -754,7 +754,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${LINKS_PREFIX}links_sleep_next_activity",
             title = "Sleep and Next Activity",
-            subtitle = "How overnight sleep duration relates to next-day steps and calories.",
+            subtitle = "How overnight sleep length relates to next day steps and calories.",
             group = WidgetGroup.LINKS,
             domain = DataDomain.LINKS,
             dayOneLive = false,
@@ -762,7 +762,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${LINKS_PREFIX}links_thermal_cardiac",
             title = "Thermal Cardiac Coupling",
-            subtitle = "Nightly RHR and HRV shift per degree of skin temp change and Q10.",
+            subtitle = "How nightly RHR and HRV shift per degree of skin temp change (Q10).",
             group = WidgetGroup.LINKS,
             domain = DataDomain.LINKS,
             dayOneLive = false,
@@ -770,7 +770,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${LINKS_PREFIX}links_exp_activity",
             title = "Active vs Quiet Days",
-            subtitle = "N-of-1 median split comparing recovery after high-step vs quiet days.",
+            subtitle = "Personal split comparing recovery after higher step days vs quieter days.",
             group = WidgetGroup.LINKS,
             domain = DataDomain.LINKS,
             dayOneLive = false,
@@ -778,7 +778,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${LINKS_PREFIX}links_exp_bedtime",
             title = "Early vs Late Bedtime",
-            subtitle = "N-of-1 median split comparing early versus late bedtimes on vitals.",
+            subtitle = "Personal split comparing overnight vitals after early vs late bedtimes.",
             group = WidgetGroup.LINKS,
             domain = DataDomain.LINKS,
             dayOneLive = false,
@@ -786,7 +786,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${LINKS_PREFIX}links_exp_sleep_threshold",
             title = "Short vs Full Sleep",
-            subtitle = "N-of-1 comparison of under-7h versus 7h+ nights on next-day activity.",
+            subtitle = "Personal split comparing next day activity after under 7h vs 7h+ sleep.",
             group = WidgetGroup.LINKS,
             domain = DataDomain.LINKS,
             dayOneLive = false,
@@ -794,7 +794,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${LINKS_PREFIX}links_live_hr_motion",
             title = "Live HR and Motion",
-            subtitle = "Intraday 5-minute heart rate response to real-time movement.",
+            subtitle = "5 minute heart rate response to live movement throughout the day.",
             group = WidgetGroup.LINKS,
             domain = DataDomain.LINKS,
             dayOneLive = true,
@@ -802,7 +802,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${LINKS_PREFIX}links_live_hr_temp",
             title = "Live HR and Temp",
-            subtitle = "Intraday 5-minute coupling between heart rate and finger skin temp.",
+            subtitle = "5 minute link between daytime heart rate and finger skin temperature.",
             group = WidgetGroup.LINKS,
             domain = DataDomain.LINKS,
             dayOneLive = true,
@@ -810,7 +810,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${LINKS_PREFIX}links_lag_explorer",
             title = "Lag Explorer",
-            subtitle = "Same-evening (Lag 0) versus next-day carryover (Lag 1) correlations.",
+            subtitle = "Same evening (Lag 0) vs next day carryover (Lag 1) correlations.",
             group = WidgetGroup.LINKS,
             domain = DataDomain.LINKS,
             dayOneLive = false,
@@ -821,7 +821,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RING_PREFIX}ring_battery_drain",
             title = "Battery Drain",
-            subtitle = "Active discharge curve, drain rate per day, and estimated hours left.",
+            subtitle = "Active discharge curve, daily drain rate, and estimated hours left.",
             group = WidgetGroup.RING,
             domain = DataDomain.RING,
             dayOneLive = true,
@@ -829,7 +829,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RING_PREFIX}ring_charge_cycles",
             title = "Charge Cycles",
-            subtitle = "Detected charge sessions, average gain, and equivalent full cycles.",
+            subtitle = "Detected charge sessions, average charge gained, and full cycle count.",
             group = WidgetGroup.RING,
             domain = DataDomain.RING,
             dayOneLive = false,
@@ -837,7 +837,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RING_PREFIX}ring_battery_voltage",
             title = "Battery Voltage",
-            subtitle = "Cell voltage across charge bands and headroom above 3400 mV.",
+            subtitle = "Battery voltage across charge levels and headroom above 3400 mV.",
             group = WidgetGroup.RING,
             domain = DataDomain.RING,
             dayOneLive = true,
@@ -845,7 +845,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RING_PREFIX}ring_sensor_streams",
             title = "Sensor Streams",
-            subtitle = "Packet counts and volume shares across all synced ring sensor families.",
+            subtitle = "Packet counts and share of data across all synced ring sensor families.",
             group = WidgetGroup.RING,
             domain = DataDomain.RING,
             dayOneLive = true,
@@ -861,7 +861,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RING_PREFIX}ring_feature_sessions",
             title = "Feature Sessions",
-            subtitle = "Background ring feature starts, completions, interruptions, and errors.",
+            subtitle = "Background ring task starts, completions, interruptions, and errors.",
             group = WidgetGroup.RING,
             domain = DataDomain.RING,
             dayOneLive = true,
@@ -869,7 +869,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RING_PREFIX}ring_wear_state",
             title = "Wear & Ring State",
-            subtitle = "Timeline of worn, off-finger, and charger intervals from ring events.",
+            subtitle = "Timeline of worn, off finger, and charger periods from ring events.",
             group = WidgetGroup.RING,
             domain = DataDomain.RING,
             dayOneLive = true,
@@ -877,7 +877,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RING_PREFIX}ring_hourly_coverage",
             title = "Hourly Coverage",
-            subtitle = "Heatmap of active recording hours, gaps, and continuous streaks.",
+            subtitle = "Heatmap of active recording hours, gaps, and continuous wear streaks.",
             group = WidgetGroup.RING,
             domain = DataDomain.RING,
             dayOneLive = true,
@@ -893,7 +893,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RING_PREFIX}ring_ble_sync",
             title = "BLE Sync Cadence",
-            subtitle = "Bluetooth sync sessions, median sync interval, and freshness status.",
+            subtitle = "Bluetooth sync sessions, typical interval between syncs, and freshness.",
             group = WidgetGroup.RING,
             domain = DataDomain.RING,
             dayOneLive = true,
@@ -901,7 +901,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RING_PREFIX}ring_rtc_clock",
             title = "RTC Clock Health",
-            subtitle = "Ring crystal drift in ppm and s/day, boot epochs, and clock residuals.",
+            subtitle = "Ring clock drift in ppm and seconds per day, boot cycles, and timing error.",
             group = WidgetGroup.RING,
             domain = DataDomain.RING,
             dayOneLive = true,
@@ -909,7 +909,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${RING_PREFIX}ring_hardware_diagnostics",
             title = "Hardware & Firmware",
-            subtitle = "Serial, firmware and bootloader versions, reboots, and self-test packets.",
+            subtitle = "Serial, firmware and bootloader versions, reboots, and self test packets.",
             group = WidgetGroup.RING,
             domain = DataDomain.RING,
             dayOneLive = true,
@@ -939,7 +939,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${DNA_PREFIX}category_matrix",
             title = "Category Balance",
-            subtitle = "Distribution of favorable, neutral, and watch variants across 8 domains.",
+            subtitle = "Split of favorable, neutral, and watch variants across all 8 categories.",
             group = WidgetGroup.DNA,
             domain = null,
             dayOneLive = true,
@@ -947,7 +947,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${DNA_PREFIX}pgx",
             title = "Pharmacogenomics Panel",
-            subtitle = "Drug-metabolizing enzymes (CYP2C19, CYP2C9, NAT2) and transporters.",
+            subtitle = "How your genes affect processing of common medications (CYP2C19, CYP2C9, NAT2).",
             group = WidgetGroup.DNA,
             domain = null,
             dayOneLive = true,
@@ -955,7 +955,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${DNA_PREFIX}nutrigenomics",
             title = "Nutrigenomics & Methylation",
-            subtitle = "MTHFR, HFE iron regulation, vitamin D, caffeine, and nutrient pathways.",
+            subtitle = "MTHFR, HFE iron balance, vitamin D, caffeine, and nutrient genes.",
             group = WidgetGroup.DNA,
             domain = null,
             dayOneLive = true,
@@ -963,7 +963,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${DNA_PREFIX}athletic",
             title = "Athletic & Recovery",
-            subtitle = "Power vs endurance spectrum, aerobic delivery, and connective-tissue loci.",
+            subtitle = "Power vs endurance spectrum, aerobic capacity, and tendon recovery genes.",
             group = WidgetGroup.DNA,
             domain = null,
             dayOneLive = true,
@@ -971,7 +971,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${DNA_PREFIX}sleep",
             title = "Sleep & Circadian",
-            subtitle = "Genetic chronotype clock, sleep depth, and caffeine-arousal variants.",
+            subtitle = "Body clock timing, sleep depth, and caffeine alertness genes.",
             group = WidgetGroup.DNA,
             domain = null,
             dayOneLive = true,
@@ -979,7 +979,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${DNA_PREFIX}cardio",
             title = "Cardiometabolic & ApoE",
-            subtitle = "APOE haplotype alongside lipid, vascular, clotting, and glucose loci.",
+            subtitle = "APOE genotype alongside cholesterol, heart, clotting, and blood sugar genes.",
             group = WidgetGroup.DNA,
             domain = null,
             dayOneLive = true,
@@ -987,7 +987,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${DNA_PREFIX}neuro",
             title = "Neuro & Stress Response",
-            subtitle = "COMT Val158Met spectrum, neurotransmitter, plasticity, and aging loci.",
+            subtitle = "COMT Val158Met stress response, dopamine, learning, and aging genes.",
             group = WidgetGroup.DNA,
             domain = null,
             dayOneLive = true,
@@ -995,7 +995,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${DNA_PREFIX}immune",
             title = "Immune & Oxidative",
-            subtitle = "Antioxidant defense, cytokine signaling, and mucosal immunity loci.",
+            subtitle = "Antioxidant defense, inflammation signaling, and gut immunity genes.",
             group = WidgetGroup.DNA,
             domain = null,
             dayOneLive = true,
@@ -1003,7 +1003,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${DNA_PREFIX}sensory",
             title = "Sensory & Physical Traits",
-            subtitle = "TAS2R38 bitter taste, MC1R pigmentation, smell, hair, and reflex traits.",
+            subtitle = "TAS2R38 bitter taste, MC1R red hair and UV traits, smell, hair, and reflexes.",
             group = WidgetGroup.DNA,
             domain = null,
             dayOneLive = true,
@@ -1011,7 +1011,7 @@ object DashboardWidgetCatalog {
         DashboardWidgetSpec(
             id = "${DNA_PREFIX}scores",
             title = "Composite & PGS Gauges",
-            subtitle = "Illustrative composite scores and fetched EBI PGS Catalog gauges.",
+            subtitle = "Summary domain scores and fetched EBI Polygenic Score Catalog gauges.",
             group = WidgetGroup.DNA,
             domain = null,
             dayOneLive = true,

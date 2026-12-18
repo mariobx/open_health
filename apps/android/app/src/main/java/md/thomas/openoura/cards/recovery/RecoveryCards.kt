@@ -65,10 +65,10 @@ fun buildRecoveryCards(ctx: CardContext): List<DomainCardEntry> {
             }
             DomainCard(
                 title = "Open Readiness",
-                question = "What does an open weighted formula suggest for today's training intensity?",
+                question = "How ready is your body for harder training today?",
                 state = state,
                 source = "summary.nights (hrv_ms, rhr, in_bed_h), summary.sleep_debt (need_h), summary.activity_daily (steps, active_kcal)",
-                method = "Transparent open readiness estimate (not Oura's proprietary score). Combines causal 60d ln(RMSSD) z-score (35%), inverted causal 60d RHR z-score (30%), sleep shortfall vs target (20%), and EWMA workload ratio (15%), re-normalized over available inputs. Maps to Push (>= 80), Normal (60-79), Easy (40-59), or Rest (< 40). Not medical advice.",
+                method = "Open readiness estimate (not Oura's proprietary score). Combines 60 day ln(RMSSD) z score (35%), inverted 60 day resting HR z score (30%), sleep shortfall vs target (20%), and EWMA workload ratio (15%), rescaled over available inputs. Bands: Push (>= 80), Normal (60 to 79), Easy (40 to 59), and Rest (< 40). Not medical advice.",
                 citation = "Kiviniemi 2007 / Plews 2013",
                 headline = headline,
             ) {
@@ -89,10 +89,10 @@ fun buildRecoveryCards(ctx: CardContext): List<DomainCardEntry> {
             }
             DomainCard(
                 title = "HRV SWC Corridor",
-                question = "Is my 7-day rolling HRV trend inside my personal normal band?",
+                question = "Is your 7 day HRV trend sitting inside your normal range?",
                 state = state,
                 source = "summary.nights[].hrv_ms (primary sleep RMSSD, ms)",
-                method = "Transforms nightly RMSSD via natural log ln(RMSSD), plots the 7-day rolling mean (>= 4 nights) against a strictly causal prior 28-day Smallest Worthwhile Change corridor (mean +/- 0.5 SD, >= 7 prior nights).",
+                method = "Takes the natural log of nightly RMSSD and plots your 7 day rolling average (at least 4 nights) against a prior 28 day Smallest Worthwhile Change band (mean +/- 0.5 SD, using at least 7 prior nights).",
                 citation = "Plews 2013 / Buchheit 2014",
                 headline = corridor.state,
             ) {
@@ -112,10 +112,10 @@ fun buildRecoveryCards(ctx: CardContext): List<DomainCardEntry> {
             }
             DomainCard(
                 title = "HRV Stability",
-                question = "Is my autonomic response adapting smoothly or swinging day to day?",
+                question = "Is your nervous system adapting smoothly or swinging from day to day?",
                 state = state,
-                source = "summary.nights[].hrv_ms (7-day rolling ln(RMSSD) CV%)",
-                method = "Computes 7-day coefficient of variation (100 * SD / mean of ln(RMSSD)) alongside 7-day mean slope. Low CV% (<= 4%) with steady or rising mean indicates smooth adaptation; elevated CV% indicates unabsorbed stress; compressed CV% (< 1.8%) or high CV% alongside falling mean triggers an overload watch.",
+                source = "Nightly HRV (7 day rolling ln(RMSSD) CV%).",
+                method = "Tracks the 7 day spread of nightly HRV (CV% = 100 * SD / mean of ln(RMSSD)) alongside your 7 day average trend. Low CV% (<= 4%) with a steady or rising average points to smooth adaptation, higher CV% points to unabsorbed stress, and very flat CV% (< 1.8%) or high CV% with a falling average flags overload.",
                 citation = "Plews 2012 / Flatt & Esco 2016",
                 headline = stability.latestCv7Pct?.let { "${fmt(it, 1)}% CV" },
             ) {
@@ -145,10 +145,10 @@ fun buildRecoveryCards(ctx: CardContext): List<DomainCardEntry> {
             }
             DomainCard(
                 title = "Resting HR Shift",
-                question = "Is tonight's resting heart rate elevated outside my usual range?",
+                question = "Is tonight's resting heart rate higher than your usual range?",
                 state = state,
                 source = "summary.nights[].rhr (nightly lowest heart rate, bpm)",
-                method = "Compares tonight's RHR against strictly causal prior 14-day and 60-day medians and computes a robust z-score using 1.4826 * MAD (minimum scale 1.5 bpm). Flags Rested (<= -0.5 SD), Normal, Elevated (1.0-2.0 SD), or High strain (>= 2.0 SD above usual range).",
+                method = "Compares tonight's resting HR against your prior 14 day and 60 day medians using a MAD scaled z score (1.4826 * MAD, minimum scale 1.5 bpm). Flags Rested (<= -0.5 SD), Normal, Elevated (1.0 to 2.0 SD), or High strain (>= 2.0 SD above usual).",
                 citation = "Buchheit 2014",
                 headline = rhrDev.delta60Bpm?.let { "%+.1f bpm".format(it) },
             ) {
@@ -159,7 +159,7 @@ fun buildRecoveryCards(ctx: CardContext): List<DomainCardEntry> {
                             "tonight" to "${fmt(rhrDev.latestRhrBpm)} bpm",
                             "vs 14d" to (rhrDev.delta14Bpm?.let { "%+.1f".format(it) } ?: "—"),
                             "60d base" to "${fmt(rhrDev.baseline60Bpm, 1)} bpm",
-                            "z-score" to (rhrDev.latestZ?.let { "%+.1f".format(it) } ?: "—"),
+                            "z score" to (rhrDev.latestZ?.let { "%+.1f".format(it) } ?: "—"),
                         )
                     )
                 }
@@ -176,10 +176,10 @@ fun buildRecoveryCards(ctx: CardContext): List<DomainCardEntry> {
             val colors = Obs.colors
             DomainCard(
                 title = "Autonomic Balance",
-                question = "Where does tonight sit across resting heart rate and HRV together?",
+                question = "Where does tonight land when you look at resting heart rate and HRV together?",
                 state = state,
                 source = "summary.nights[] (paired rhr and hrv_ms on primary sleeps)",
-                method = "Plots paired nightly RHR (x-axis) against HRV (y-axis) split at personal medians into four quadrants: Primed (low RHR, high HRV), Active recovery (high RHR, high HRV), Low HR / low HRV (check fatigue vs vagal saturation), and Strained (high RHR, low HRV).",
+                method = "Plots tonight's resting HR (horizontal) against HRV (vertical), split at your personal medians into four zones: Primed (low RHR, high HRV), Active recovery (high RHR, high HRV), Low HR / low HRV (check fatigue vs vagal saturation), and Strained (high RHR, low HRV).",
                 citation = "Kiviniemi 2007",
                 headline = quad?.label,
             ) {
@@ -236,10 +236,10 @@ fun buildRecoveryCards(ctx: CardContext): List<DomainCardEntry> {
             }
             DomainCard(
                 title = "Workload Ratio",
-                question = "Is my 7-day acute workload ramping safely versus my 28-day chronic base?",
+                question = "Is your recent 7 day workload ramping safely compared with your 28 day base?",
                 state = state,
                 source = "summary.activity_daily (steps, active_kcal)",
-                method = "Exponentially weighted moving average (EWMA) Acute:Chronic Workload Ratio using lambda = 2/(7+1) for 7-day acute load and 2/(28+1) for 28-day chronic load. Sweet spot sits between 0.8 and 1.3; above 1.3 flags caution and above 1.5 flags a load spike.",
+                method = "Computes an exponentially weighted Acute:Chronic Workload Ratio (EWMA ACWR) using a 7 day recent average against a 28 day baseline. The sweet spot sits between 0.8 and 1.3; above 1.3 flags caution and above 1.5 flags a load spike.",
                 citation = "Gabbett 2016 / Williams 2017",
                 headline = headline,
             ) {
@@ -255,10 +255,10 @@ fun buildRecoveryCards(ctx: CardContext): List<DomainCardEntry> {
             )
             DomainCard(
                 title = "Training Monotony",
-                question = "Am I varying hard and easy days enough to avoid staleness?",
+                question = "Are you varying hard and easy days enough to avoid staleness?",
                 state = state,
-                source = "summary.activity_daily (active_kcal, fallback steps) or summary.activity_profile (MET-min)",
-                method = "Computes 7-day Training Monotony = mean daily load / SD of daily load, and Weekly Strain = 7-day load sum * Monotony. Monotony above 2.0 flags repetitive loading with too little hard/easy contrast.",
+                source = "Daily activity calories (or steps) and activity profile (MET-min).",
+                method = "Computes 7 day Training Monotony (average daily load divided by daily SD) and Weekly Strain (7 day load total times Monotony). Monotony above 2.0 flags repetitive daily load without enough hard and easy contrast.",
                 citation = "Foster 1998",
                 headline = foster.latestMonotony?.let {
                     if (foster.isConstantLoad) "> 2.0" else fmt(it, 2)
@@ -287,10 +287,10 @@ fun buildRecoveryCards(ctx: CardContext): List<DomainCardEntry> {
             )
             DomainCard(
                 title = "Fitness & Form",
-                question = "Does my long-term conditioning outweigh short-term training fatigue?",
+                question = "Does your fitness base outweigh recent training fatigue?",
                 state = state,
-                source = "summary.activity_daily (active_kcal / 10, fallback MET-min / 6 or steps / 200)",
-                method = "Banister impulse-response Performance Management model on a daily Training Load Index (500 active cal = 50 TLI). Tracks 42-day EWMA Fitness (CTL), 7-day EWMA Fatigue (ATL), Form (TSB = prior CTL - prior ATL), and 7-day CTL ramp rate (flags > +7/wk).",
+                source = "Daily active calories (active_kcal / 10, fallback MET-min / 6 or steps / 200).",
+                method = "Uses the Banister Performance Management model on a daily Training Load Index (500 active cal = 50 TLI). Tracks 42 day Fitness (CTL), 7 day Fatigue (ATL), and Form (TSB = prior CTL - prior ATL), flagging 7 day fitness ramps above +7 per week.",
                 citation = "Banister 1975 / Allen & Coggan 2006",
                 headline = pmc.latestTsb?.let { "TSB %+.0f".format(it) },
             ) {
@@ -321,10 +321,10 @@ fun buildRecoveryCards(ctx: CardContext): List<DomainCardEntry> {
             }
             DomainCard(
                 title = "Strain vs Recovery",
-                question = "Is my nervous system absorbing the last 3 days of physical load?",
+                question = "Is your nervous system absorbing the last 3 days of physical load?",
                 state = state,
-                source = "summary.activity_daily / activity_profile paired with next-morning summary.nights (hrv_ms, rhr)",
-                method = "Compares the 3-day average external load z-score against the 3-day internal autonomic response z-score (average of +z(lnRMSSD) and -z(RHR)), each scaled against strictly causal prior 28-day baselines to separate absorbing load, supercompensation, unabsorbed load, and non-training strain.",
+                source = "Daily activity load paired with next morning nightly HRV and resting HR.",
+                method = "Pairs your 3 day physical load z score with your 3 day autonomic response (average of +z(lnRMSSD) and -z(RHR)), both scaled against prior 28 day baselines. Separates absorbing load, supercompensation, unabsorbed load, and non training strain.",
                 citation = "Bourdon 2017 / Meeusen 2013",
                 headline = strainRec.state?.label,
             ) {
@@ -359,10 +359,10 @@ fun buildRecoveryCards(ctx: CardContext): List<DomainCardEntry> {
             }
             DomainCard(
                 title = "Recovery Streaks",
-                question = "How many nights in a row have my recovery vitals stayed on baseline?",
+                question = "How many nights in a row have your recovery vitals stayed on baseline?",
                 state = state,
                 source = "summary.nights[] (paired hrv_ms and rhr)",
-                method = "Evaluates each night causally against its prior 28-night baseline (>= 7 prior nights). A night counts as recovered when ln(RMSSD) stays at or above the Plews lower SWC bound (mean - 0.5 SD) and RHR stays within usual bounds (median + max(2 bpm, 1 robust SD)).",
+                method = "Checks each night against your prior 28 night baseline (at least 7 prior nights). A night counts as recovered when ln(RMSSD) stays at or above your lower SWC limit (mean - 0.5 SD) and resting HR stays within your usual range (median + max(2 bpm, 1 MAD scaled SD)).",
                 citation = "Plews 2013",
                 headline = headline,
             ) {
@@ -382,7 +382,7 @@ fun buildRecoveryCards(ctx: CardContext): List<DomainCardEntry> {
 
         DomainCardEntry(key = "parasympathetic_rebound", section = "Balance") {
             val state = CardState.gate(
-                what = "high-load days with HRV follow-up",
+                what = "heavy load days with HRV follow up",
                 have = rebound.eventCount,
                 need = REBOUND_MIN_EVENTS,
             )
@@ -391,10 +391,10 @@ fun buildRecoveryCards(ctx: CardContext): List<DomainCardEntry> {
             }
             DomainCard(
                 title = "Rebound Speed",
-                question = "How quickly does my HRV bounce back after a high-load day?",
+                question = "How quickly does your HRV bounce back after a heavy load day?",
                 state = state,
-                source = "summary.activity_daily / activity_profile paired with follow-up summary.nights[].hrv_ms",
-                method = "Detects high-load blocks (>= 1.25x your causal prior 14-day median load) and tracks follow-up nightly HRV on D+1, D+2, and D+3 as a percent of pre-load 14-day median HRV. Measures median days to return to >= 95% of baseline plus your latest 3-night ln(RMSSD) slope.",
+                source = "Daily activity load paired with follow up nightly HRV.",
+                method = "Finds heavy load days (>= 1.25x your prior 14 day median load) and tracks nightly HRV over the next 3 nights (D+1, D+2, D+3) as a percentage of your pre load 14 day median HRV. Reports median days to reach >= 95% of baseline plus your latest 3 night HRV trend.",
                 citation = "Stanley 2013",
                 headline = headline,
             ) {

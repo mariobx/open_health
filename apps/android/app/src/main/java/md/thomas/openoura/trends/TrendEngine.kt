@@ -277,11 +277,11 @@ data class SleepSessionRecord(
 enum class SleepDailyReducer(val label: String, val description: String) {
     OVERLAP_MERGED_SUM(
         label = "Combined (merged)",
-        description = "Deduplicates IDs, merges overlapping intervals per day, sums non-overlapping hours",
+        description = "Removes duplicate IDs, merges overlapping sleep intervals per day, and sums total hours",
     ),
     MAIN_SESSION_ONLY(
         label = "Main session only",
-        description = "Selects longest single sleep session assigned to each local day",
+        description = "Uses the longest single sleep session assigned to each day",
     ),
 }
 
@@ -591,7 +591,7 @@ fun computePersonalBaselines(
     val upperQ = if (config.upperQuantile.isFinite()) config.upperQuantile.coerceIn(0.0, 1.0) else 0.75
     val loPct = (lowerQ * 100.0).roundToInt()
     val hiPct = (upperQ * 100.0).roundToInt()
-    val refKind = "Prior ${config.windowDays}d P$loPct–P$hiPct (independent)"
+    val refKind = "Prior ${config.windowDays}d P$loPct to P$hiPct (independent)"
 
     val out = ArrayList<BaselinePoint>(window.inclusiveDays)
     var day = window.startDate
@@ -873,16 +873,16 @@ fun <T> splitContiguousRuns(
  */
 enum class RecoveryContributorGroup(val title: String, val subtitle: String) {
     NERVOUS_SYSTEM_RECOVERY(
-        title = "Nervous-System Recovery",
-        subtitle = "Autonomic markers (HRV, resting heart rate)",
+        title = "Nervous System Recovery",
+        subtitle = "Autonomic signals (HRV, resting heart rate)",
     ),
     SLEEP_RECOVERY(
         title = "Sleep Recovery",
-        subtitle = "Sleep duration, continuity, post-onset awake time",
+        subtitle = "Sleep duration, continuity, and time awake after falling asleep",
     ),
     BODY_STRAIN_SIGNALS(
-        title = "Body-Strain Signals",
-        subtitle = "Skin temperature, blood oxygen, daily activity load",
+        title = "Body Strain Signals",
+        subtitle = "Skin temperature, blood oxygen, and daily activity load",
     ),
 }
 
@@ -961,7 +961,7 @@ fun detectIndependentDiscoveries(
         val positiveTrendState = if (increaseEffect == IncreaseEffect.BAD) z < 0.0 else z > 0.0
         val (direction, assessment) = mapDiscoveryDirectionAndAssessment(positiveTrendState, increaseEffect)
         val sign = if (z >= 0.0) "+" else ""
-        val label = "Independent robust-z ≥ ${"%.1f".format(zThreshold)} vs prior ${config.windowDays}d median ($sign${"%.1f".format(z)}z)"
+        val label = "Shift of $sign${"%.1f".format(z)} MAD z vs prior ${config.windowDays}d median (threshold ${"%.1f".format(zThreshold)})"
 
         byDay.putIfAbsent(
             bp.date,
@@ -1007,7 +1007,7 @@ enum class TrendMetric(
         group = RecoveryContributorGroup.NERVOUS_SYSTEM_RECOVERY,
         increaseEffect = IncreaseEffect.GOOD,
         provenance = DataProvenance.STORED_DERIVED,
-        caption = "Stored nightly RMSSD average; null and non-positive entries are omitted.",
+        caption = "Your nightly average HRV (RMSSD in ms), skipping missing nights.",
     ),
     RESTING_HR(
         id = "resting_hr",
@@ -1017,7 +1017,7 @@ enum class TrendMetric(
         group = RecoveryContributorGroup.NERVOUS_SYSTEM_RECOVERY,
         increaseEffect = IncreaseEffect.BAD,
         provenance = DataProvenance.STORED_DERIVED,
-        caption = "Nightly resting heart rate; lower values reflect lower cardiovascular strain.",
+        caption = "Your nightly resting heart rate. Lower readings usually point to better recovery.",
     ),
     SLEEP_DURATION(
         id = "sleep_duration",
@@ -1027,17 +1027,17 @@ enum class TrendMetric(
         group = RecoveryContributorGroup.SLEEP_RECOVERY,
         increaseEffect = IncreaseEffect.GOOD,
         provenance = DataProvenance.LOCALLY_DERIVED,
-        caption = "Daily sleep hours grouped by wake date under an explicit multi-session reducer.",
+        caption = "Total sleep hours grouped by wake date.",
     ),
     POST_ONSET_AWAKE(
         id = "post_onset_awake_seconds",
-        title = "Post-Onset Awake",
+        title = "Awake After Sleep",
         unit = "s",
         decimals = 0,
         group = RecoveryContributorGroup.SLEEP_RECOVERY,
         increaseEffect = IncreaseEffect.BAD,
         provenance = DataProvenance.LOCALLY_DERIVED,
-        caption = "Wake after sleep onset (WASO) converted from minutes to seconds on parent sleep day.",
+        caption = "Time spent awake after first falling asleep (WASO).",
     ),
     SKIN_TEMP(
         id = "skin_temp_f",
@@ -1047,7 +1047,7 @@ enum class TrendMetric(
         group = RecoveryContributorGroup.BODY_STRAIN_SIGNALS,
         increaseEffect = IncreaseEffect.BAD,
         provenance = DataProvenance.STORED_DERIVED,
-        caption = "Nightly skin temperature converted from stored °C to °F for display.",
+        caption = "Your nightly average skin temperature in °F.",
     ),
     BLOOD_OXYGEN(
         id = "blood_oxygen",
@@ -1057,7 +1057,7 @@ enum class TrendMetric(
         group = RecoveryContributorGroup.BODY_STRAIN_SIGNALS,
         increaseEffect = IncreaseEffect.GOOD,
         provenance = DataProvenance.STORED_DERIVED,
-        caption = "Nightly mean blood oxygen saturation (SpO₂); non-positive entries are omitted.",
+        caption = "Your nightly average blood oxygen (SpO₂).",
     ),
     STEPS(
         id = "steps",
@@ -1067,7 +1067,7 @@ enum class TrendMetric(
         group = RecoveryContributorGroup.BODY_STRAIN_SIGNALS,
         increaseEffect = IncreaseEffect.GOOD,
         provenance = DataProvenance.MEASURED_STORED,
-        caption = "Stored daily step count by calendar date.",
+        caption = "Total steps recorded each calendar day.",
     ),
     DISTANCE(
         id = "distance_mi",
@@ -1077,7 +1077,7 @@ enum class TrendMetric(
         group = RecoveryContributorGroup.BODY_STRAIN_SIGNALS,
         increaseEffect = IncreaseEffect.GOOD,
         provenance = DataProvenance.LOCALLY_DERIVED,
-        caption = "Daily distance converted from stored metres to US statute miles.",
+        caption = "Total daily distance in miles.",
     ),
     ACTIVE_CALORIES(
         id = "active_calories",
@@ -1087,7 +1087,7 @@ enum class TrendMetric(
         group = RecoveryContributorGroup.BODY_STRAIN_SIGNALS,
         increaseEffect = IncreaseEffect.GOOD,
         provenance = DataProvenance.LOCALLY_DERIVED,
-        caption = "Daily active energy expenditure displayed in US cal.",
+        caption = "Daily calories burned through movement.",
     );
 
     /** Formats a value already in this metric's display [unit] for readouts. */
@@ -1359,12 +1359,12 @@ object SummaryTrendAdapter {
 
         val policyNote = if (metric == TrendMetric.SLEEP_DURATION) {
             "${sleepReducer.label}: ${sleepReducer.description}. " +
-                "Baseline: prior ${baselineConfig.windowDays}d median & P25–P75 " +
+                "Baseline: prior ${baselineConfig.windowDays}d median and P25 to P75 " +
                 "(min ${baselineConfig.minSamples} prior days; current day excluded)."
         } else {
-            "Baseline: prior ${baselineConfig.windowDays}d median & P25–P75 " +
+            "Baseline: prior ${baselineConfig.windowDays}d median and P25 to P75 " +
                 "(min ${baselineConfig.minSamples} prior days; current day excluded). " +
-                "Missing days remain visual gaps and never count as zero."
+                "Missing days stay as visual gaps and never count as zero."
         }
 
         return TrendBundle(

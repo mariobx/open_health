@@ -92,10 +92,10 @@ private fun LiveHeartRateCard(ctx: CardContext) {
     val data = remember(ctx) { computeLiveHeartRate(ctx) }
     DomainCard(
         title = "Live Heart Rate",
-        question = "What is your most recent pulse and how many beats were logged today?",
+        question = "What is your most recent pulse, and how many beats were logged today?",
         state = data.state,
-        source = "livePulse (latestBpm, beatsToday), hourlyHrRaw, summary.vitals.hr, and tag 128 green_ibi_quality_event.",
-        method = "Selects the newest quality-gated pulse between 30 and 240 bpm, counts today's logged beats on the local calendar date, and plots up to 32 recent readings.",
+        source = "Live pulse readings, hourly heart rate, daily vitals, and raw ring IBI packets (tag 128).",
+        method = "Picks the newest clean pulse reading between 30 and 240 bpm, counts today's logged beats on your local date, and plots up to 32 recent readings.",
         headline = data.latestBpm?.let { "${it.roundToInt()} bpm" },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -125,8 +125,8 @@ private fun HourlyHeartRateCard(ctx: CardContext) {
         title = "Hourly Heart Rate",
         question = "How has your heart rate shifted hour by hour recently?",
         state = state,
-        source = "hourlyHrRaw built from tag 128 green_ibi_quality_event beats and firmware hrv_event 5-minute averages.",
-        method = "Groups quality-gated pulse estimates into local clock hours, showing min to max whiskers, 5th to 95th percentile range boxes, and hourly medians across up to 24 recent hours.",
+        source = "Hourly heart rate bins built from raw ring IBI packets (tag 128) and 5 minute firmware averages.",
+        method = "Groups clean pulse readings into local clock hours, showing min to max range, 5th to 95th percentile boxes, and hourly medians across up to 24 recent hours.",
         headline = showcase.overallMedian?.let { "${it.roundToInt()} bpm" },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -152,8 +152,8 @@ private fun DaytimeHrSpreadCard(ctx: CardContext) {
         title = "Daytime HR Spread",
         question = "What heart rates do you spend the most time at?",
         state = data.state,
-        source = "Quality-gated tag 128 green_ibi_quality_event hr_bpm samples, falling back to telemetry.hrBpmSamples and hourlyHrRaw.",
-        method = "Filters finite readings in 30 to 240 bpm, bins them into 5 bpm histogram buckets, and computes exact type-7 empirical quantiles (P10, P25, median, P75, P90) and interquartile range.",
+        source = "Clean pulse samples from raw ring IBI packets (tag 128), falling back to synced heart rate samples and hourly bins.",
+        method = "Keeps readings between 30 and 240 bpm, groups them into 5 bpm buckets, and computes your 10th, 25th, 50th (median), 75th, and 90th percentiles plus the middle 50% spread (IQR).",
         headline = data.medianBpm?.let { "${it.roundToInt()} bpm" },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -167,7 +167,7 @@ private fun DaytimeHrSpreadCard(ctx: CardContext) {
                 )
             )
             data.modeBin?.let { m ->
-                CardFootnote("Most frequent band: ${m.startBpm}-${m.endBpm} bpm (${fmt(m.sharePct, 0)}%, n = ${data.sampleCount}).")
+                CardFootnote("Most frequent band: ${m.startBpm} to ${m.endBpm} bpm (${fmt(m.sharePct, 0)}%, n = ${data.sampleCount}).")
             }
         }
     }
@@ -185,10 +185,10 @@ private fun HeartRateZonesCard(ctx: CardContext) {
     }
     DomainCard(
         title = "Heart Rate Zones",
-        question = "How do your heartbeats split across physiological heart rate zones?",
+        question = "How do your heartbeats split across heart rate intensity zones?",
         state = data.state,
-        source = "Tag 128 hr_bpm readings (or telemetry.hrBpmSamples), profile.age, and resting heart rate from summary.vitals.rhr or summary.nights.",
-        method = "Estimates maximum heart rate as 208 minus 0.7 times age (Tanaka 2001). When resting HR is available, boundaries use Karvonen Heart Rate Reserve (RHR plus 50%, 60%, 70%, 80%, and 90% of HRmax minus RHR); otherwise thresholds use the same percentages of HRmax.",
+        source = "Raw ring pulse readings (tag 128), your profile age, and nightly resting heart rate.",
+        method = "Estimates maximum heart rate as 208 minus 0.7 times age (Tanaka 2001). When resting HR is available, zone cutoffs use Karvonen Heart Rate Reserve (RHR plus 50%, 60%, 70%, 80%, and 90% of HRmax minus RHR); otherwise cutoffs use those percentages of HRmax.",
         citation = citation,
         headline = "${fmt(data.activeZoneSharePct, 0)}% Z1+",
     ) {
@@ -216,10 +216,10 @@ private fun TimeDomainHrvCard(ctx: CardContext) {
     val data = remember(ctx) { computeTimeDomainHrv(ctx) }
     DomainCard(
         title = "IBI Spread & HTI",
-        question = "How wide is the time-domain distribution of your beat-to-beat intervals?",
+        question = "How much does the time between heartbeats vary?",
         state = data.state,
-        source = "Raw beat intervals (ibi_ms) from tag 128 green_ibi_quality_event (quality == 1) or telemetry.ibiMs.",
-        method = "Filters intervals to 300 to 2000 ms, rejects beat-to-beat jumps over 20% within contiguous bursts, bins NN intervals into 7.8125 ms (1/128 s) Task Force buckets for HRV Triangular Index (total NN divided by peak bin count) and least-squares TINN base width, alongside SDNN, RMSSD, pNN50, and CVNN.",
+        source = "Raw beat to beat intervals (ibi_ms) from clean ring IBI packets (tag 128).",
+        method = "Keeps beat intervals between 300 and 2000 ms, drops sudden jumps over 20%, and bins normal intervals into 7.8125 ms Task Force buckets to compute HRV Triangular Index (HTI) and TINN base width alongside SDNN, RMSSD, pNN50, and CVNN.",
         citation = "Task Force 1996",
         headline = data.triangularIndex?.let { "HTI ${fmt(it, 1)}" },
     ) {
@@ -251,10 +251,10 @@ private fun PoincareStressCard(ctx: CardContext) {
 
     DomainCard(
         title = "Poincare & Stress",
-        question = "How do consecutive beats cluster and what is your Baevsky stress index?",
+        question = "How tightly do back to back heartbeats cluster, and what is your Baevsky stress index?",
         state = state,
-        source = "telemetry.ibiMs extracted from raw ring IBI packets (tags 128 and 96).",
-        method = "Plots adjacent normal beat pairs IBI[n] against IBI[n+1] after filtering non-physiological beats and jumps over 30%. Fits short-term vagal dispersion (SD1) and long-term dispersion (SD2), and computes Baevsky Stress Index over 50 ms bins: AMo% divided by (2 times mode in seconds times range in seconds).",
+        source = "Raw ring beat intervals (tags 128 and 96).",
+        method = "Plots each beat interval against the next beat (IBI[n] vs IBI[n+1]) after filtering out invalid beats and jumps over 30%. Fits short term vagal spread (SD1) and longer term spread (SD2), and computes the Baevsky Stress Index over 50 ms buckets.",
         citation = "Task Force 1996 · Baevsky 2009",
         headline = headline,
     ) {
@@ -276,10 +276,10 @@ private fun AutonomicSpectrumCard(ctx: CardContext) {
     val data = remember(ctx) { computeLombScargleHrv(ctx) }
     DomainCard(
         title = "Autonomic Spectrum",
-        question = "How is your beat-to-beat variability split between LF and HF bands?",
+        question = "How does your heartbeat rhythm split between slow (LF) and fast (HF) waves?",
         state = data.state,
-        source = "Timestamped beat intervals from tag 128 green_ibi_quality_event (or cumulative telemetry.ibiMs).",
-        method = "Linearly detrends the most recent beat cluster (up to 600 beats, span at least 45 s) and evaluates the Lomb-Scargle least-squares periodogram directly on uneven beat timestamps from 0.04 to 0.40 Hz. Integrates LF power (0.04 to 0.15 Hz) and HF power (0.15 to 0.40 Hz) to derive LF/HF ratio and normalized units (LFnu, HFnu).",
+        source = "Timestamped beat intervals from raw ring IBI packets (tag 128).",
+        method = "Detrends your latest cluster of beats (up to 600 beats over at least 45 s) and runs a Lomb-Scargle periodogram directly on the uneven beat times from 0.04 to 0.40 Hz. Compares slow LF power (0.04 to 0.15 Hz) with fast breathing linked HF power (0.15 to 0.40 Hz) to report LF/HF, LFnu, and HFnu.",
         citation = "Lomb 1976 · Task Force 1996",
         headline = data.lfHfRatio?.let { "LF/HF ${fmt(it, 2)}" },
     ) {
@@ -306,10 +306,10 @@ private fun FractalDfaCard(ctx: CardContext) {
     val data = remember(ctx) { computeDfaAlpha1(ctx) }
     DomainCard(
         title = "Fractal DFA Alpha1",
-        question = "Does your short-term heartbeat rhythm show fractal correlation or random noise?",
+        question = "Is your heartbeat rhythm organized or noisy under load?",
         state = data.state,
-        source = "Contiguous ectopic-clean beat bursts (at least 16 beats each) from tag 128 green_ibi_quality_event or telemetry.ibiMs.",
-        method = "Integrates mean-centered NN intervals within each contiguous burst, linearly detrends forward and backward non-overlapping boxes of size n = 4 to 16 beats, pools RMS fluctuations F(n), and fits the log-log slope alpha1. Values near 1.0 indicate fractal autonomic complexity; values near 0.75 align with the aerobic threshold and 0.50 with uncorrelated noise.",
+        source = "Clean contiguous beat bursts (at least 16 beats each) from raw ring IBI packets (tag 128).",
+        method = "Measures how heartbeat fluctuations scale across windows of 4 to 16 beats using Detrended Fluctuation Analysis (DFA alpha1) on clean contiguous bursts. Values near 1.0 reflect healthy autonomic complexity, values near 0.75 align with the aerobic threshold, and values near 0.50 look like random noise.",
         citation = "Peng 1995 · Gronwald 2020",
         headline = data.alpha1?.let { "a1 ${fmt(it, 2)}" },
     ) {
@@ -337,10 +337,10 @@ private fun VagalBrakingCard(ctx: CardContext) {
     val data = remember(ctx) { computePrsaCapacity(ctx) }
     DomainCard(
         title = "Vagal Braking (PRSA)",
-        question = "How strongly does your heart slow down versus speed up from beat to beat?",
+        question = "How strongly does your heart slow down vs speed up from beat to beat?",
         state = data.state,
-        source = "Contiguous beat sequences (4+ beats) from tag 128 green_ibi_quality_event or telemetry.ibiMs.",
-        method = "Applies Phase-Rectified Signal Averaging (Bauer 2006) across deceleration anchors (RR[i] > RR[i-1]) and acceleration anchors (RR[i] < RR[i-1]), excluding stencils with beat jumps above 20%. Computes DC and AC as (X(0) + X(1) - X(-1) - X(-2)) / 4 in milliseconds.",
+        source = "Contiguous beat sequences (4+ beats) from raw ring IBI packets (tag 128).",
+        method = "Uses Phase Rectified Signal Averaging (Bauer 2006) to separate heartbeats that slow down (RR[i] > RR[i-1]) from beats that speed up (RR[i] < RR[i-1]), skipping windows with beat jumps over 20%. Reports deceleration capacity (DC) and acceleration capacity (AC) in ms as (X(0) + X(1) - X(-1) - X(-2)) / 4.",
         citation = "Bauer 2006",
         headline = data.decelerationCapacityMs?.let { "DC ${fmt(it, 1)} ms" },
     ) {
@@ -368,10 +368,10 @@ private fun RestingHrCard(ctx: CardContext) {
     val data = remember(ctx.summary) { computeRestingHrHistory(ctx.summary) }
     DomainCard(
         title = "Resting Heart Rate",
-        question = "What is your nightly lowest heart rate and how does it compare with adult norms?",
+        question = "What is your nightly lowest heart rate, and how does it compare with adult norms?",
         state = data.state,
-        source = "Primary nightly lowest HR (summary.nights.rhr) paired with profile.age and profile.sex.",
-        method = "Tracks one primary sleep minimum HR per wake date, computes median, range, and 30-day linear trend slope (with 7+ nights), and interpolates your median level against Ostchega (2011) NHANES seated adult resting pulse percentiles. Note that sleeping nadir is typically 5 to 8 bpm lower than seated daytime pulse.",
+        source = "Primary nightly lowest HR paired with your profile age and sex.",
+        method = "Tracks one lowest sleeping heart rate per wake date, calculates your median, range, and 30 day trend (with 7+ nights), and compares your median with Ostchega (2011) NHANES adult resting pulse percentiles. Sleeping lows are usually 5 to 8 bpm lower than seated daytime readings.",
         citation = "Ostchega 2011",
         headline = data.latestRhrBpm?.let { "${it.roundToInt()} bpm" },
     ) {
@@ -381,7 +381,7 @@ private fun RestingHrCard(ctx: CardContext) {
                 listOf(
                     "median" to (data.medianRhrBpm?.let { "${it.roundToInt()} bpm" } ?: "-"),
                     "range" to if (data.minRhrBpm != null && data.maxRhrBpm != null) {
-                        "${data.minRhrBpm.roundToInt()}-${data.maxRhrBpm.roundToInt()}"
+                        "${data.minRhrBpm.roundToInt()} to ${data.maxRhrBpm.roundToInt()}"
                     } else "-",
                     "nhanes pct" to (data.nhanesPercentile?.let { "p${it.roundToInt()}" } ?: "-"),
                     "30d drift" to (data.slopeBpmPer30d?.let { formatSigned(it, 1) } ?: "-"),
@@ -401,10 +401,10 @@ private fun NocturnalDipCard(ctx: CardContext) {
     val data = remember(ctx) { computeNocturnalHrDip(ctx) }
     DomainCard(
         title = "Nocturnal HR Dip",
-        question = "How much does your heart rate drop during sleep compared to daytime?",
+        question = "How much does your heart rate drop during sleep compared with daytime?",
         state = data.state,
-        source = "Sleeping HR from summary.nights (series.hr mean or rhr) paired with daytime 08:00 to 21:59 hourlyHrRaw bins (or telemetry.hrBpmSamples).",
-        method = "Computes cardiac dipping percentage as (daytime HR minus sleeping HR) divided by daytime HR times 100. Following O'Brien (1988) and Ben-Dov (2007), a nocturnal drop of 10% or more is classified as typical dipping and below 10% as blunted dipping.",
+        source = "Sleeping heart rate paired with daytime 08:00 to 21:59 hourly heart rate bins.",
+        method = "Calculates overnight heart rate drop as (daytime HR minus sleeping HR) divided by daytime HR times 100. Following O'Brien (1988) and Ben-Dov (2007), a drop of 10% or more is typical dipping and below 10% is blunted dipping.",
         citation = "O'Brien 1988 · Ben-Dov 2007",
         headline = data.meanDipPct?.let { "${fmt(it, 1)}%" },
     ) {
@@ -419,9 +419,9 @@ private fun NocturnalDipCard(ctx: CardContext) {
                 )
             )
             val pairingNote = if (data.isDateMatched) {
-                "Date-matched day and night pairs (n = ${data.pairCount})."
+                "Date matched day and night pairs (n = ${data.pairCount})."
             } else {
-                "Aggregate daytime vs sleep estimate until same-day bins overlap."
+                "Overall daytime vs sleep estimate until same day bins overlap."
             }
             CardFootnote(pairingNote)
         }
@@ -435,10 +435,10 @@ private fun NocturnalCurveCard(ctx: CardContext) {
     val data = remember(ctx.summary) { computeNocturnalHrCurve(ctx.summary) }
     DomainCard(
         title = "Nocturnal HR Curve",
-        question = "When during the night does your heart rate reach its lowest point?",
+        question = "When during the night does your heart rate hit its lowest point?",
         state = data.state,
-        source = "Per-night heart rate traces (summary.nights.series.hr) and bedtime/wake clock bounds.",
-        method = "Resamples each qualifying night (6+ HR points) onto a 0% to 100% sleep progress grid, locates the lowest heart rate nadir and its estimated wall-clock time, compares first-half versus second-half mean HR, and classifies the shape (hammock, downward slope, early drop, or flat).",
+        source = "Overnight heart rate traces and sleep start and wake times.",
+        method = "Maps each night with 6 or more heart rate readings onto a 0% to 100% sleep progress scale, finds the lowest heart rate and its clock time, compares first half vs second half averages, and labels the curve shape (hammock, downward slope, early drop, or flat).",
         citation = "Trinder 2001 · Boudreau 2013",
         headline = data.nadirProgressPct?.let { "${it.roundToInt()}% in" },
     ) {
@@ -472,10 +472,10 @@ private fun Vo2MaxFitnessCard(ctx: CardContext) {
     val data = remember(ctx.summary) { computeVo2MaxFitness(ctx.summary) }
     DomainCard(
         title = "VO2max Fitness",
-        question = "Where does your estimated aerobic capacity sit for your age and sex?",
+        question = "Where does your estimated aerobic fitness sit for your age and sex?",
         state = data.state,
-        source = "summary.fitness.vo2max (Jackson non-exercise estimate) with summary.profile.age and sex.",
-        method = "Interpolates your VO2max (mL/kg/min) across the age-decade and sex-specific treadmill percentile tables from the FRIEND registry (Kaminsky 2015) and converts peak aerobic capacity into METs (VO2max divided by 3.5).",
+        source = "Estimated VO2max (Jackson non exercise model) with your profile age and sex.",
+        method = "Compares your VO2max (mL/kg/min) with age and sex treadmill percentiles from the FRIEND registry (Kaminsky 2015) and converts peak aerobic fitness into METs (VO2max divided by 3.5).",
         citation = "Kaminsky 2015",
         headline = data.vo2Max?.let { "${fmt(it, 1)} ml/kg" },
     ) {
@@ -490,7 +490,7 @@ private fun Vo2MaxFitnessCard(ctx: CardContext) {
                 )
             )
             val ageNote = if (data.usedDefaultAge) "default age 30" else "age ${data.ageYears.roundToInt()}"
-            CardFootnote("FRIEND ${data.bracket.sexLabel} ${data.bracket.decadeLabel} norms ($ageNote). Non-exercise anthropometric estimate.")
+            CardFootnote("FRIEND ${data.bracket.sexLabel} ${data.bracket.decadeLabel} norms ($ageNote). Non exercise estimate from profile and heart rate.")
         }
     }
 }
@@ -512,10 +512,10 @@ private fun VascularAgeCard(ctx: CardContext) {
 
     DomainCard(
         title = "Vascular Age",
-        question = "How does your arterial stiffness compare with healthy norms for your age?",
+        question = "How does your estimated artery stiffness compare with norms for your age?",
         state = data.state,
-        source = "summary.cardio (vascularAge, chronologicalAge, pwvMs, segments) and summary.profile.age.",
-        method = "Displays model-estimated vascular age versus chronological age and plots pulse wave velocity (m/s) against the Reference Values for Arterial Stiffness Collaboration (2010) normal-population median and 10th to 90th percentile age curve.",
+        source = "Estimated vascular age, pulse wave velocity (PWV), and your profile age.",
+        method = "Compares your estimated vascular age with your actual age and plots pulse wave velocity (m/s) against the Reference Values for Arterial Stiffness Collaboration (2010) normal median and 10th to 90th percentile curve.",
         citation = "Arterial Stiffness Collab 2010",
         headline = headline,
     ) {

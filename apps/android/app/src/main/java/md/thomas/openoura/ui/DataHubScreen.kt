@@ -103,7 +103,7 @@ fun DataHubScreen(
         DataHubTileSpec(
             title = "Trends",
             badge = "9 METRICS",
-            description = "Any metric over 7 days to all time, with personal baselines.",
+            description = "Track any metric from 7 days to all time against your personal baseline.",
             glyph = DataTileGlyph.TRENDS,
             accentColor = colors.ink,
             badgeColor = colors.muted,
@@ -112,7 +112,7 @@ fun DataHubScreen(
         DataHubTileSpec(
             title = "DNA Lab",
             badge = dnaBadge,
-            description = "Personal traits, APOE/MTHFR, PGS scores & rsID lookup.",
+            description = "Genetic traits, APOE and MTHFR, polygenic scores, and rsID lookup.",
             glyph = DataTileGlyph.DNA_LAB,
             accentColor = colors.ink,
             badgeColor = if (dnaMatchedCount != null && dnaMatchedCount > 0) colors.ink2 else colors.muted,
@@ -121,7 +121,7 @@ fun DataHubScreen(
         DataHubTileSpec(
             title = "All Days",
             badge = "${s?.days?.size ?: 0} DAYS",
-            description = "Browse every recorded day's sleep and activity report.",
+            description = "Every recorded day's sleep and activity report.",
             glyph = DataTileGlyph.ALL_DAYS,
             accentColor = colors.ink,
             badgeColor = colors.muted,
@@ -153,7 +153,7 @@ fun DataHubScreen(
                     maxLines = 1,
                 )
                 Text(
-                    text = "Explore metrics, genetics & history",
+                    text = "Metrics, genetics, and history",
                     fontFamily = Obs.mono,
                     fontSize = 11.sp,
                     color = colors.muted,

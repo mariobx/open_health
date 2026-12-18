@@ -39,7 +39,7 @@ fun SleepDurationNeedCard(result: SleepDurationNeedResult) {
         question = "Are you meeting your nightly sleep need?",
         state = result.state,
         source = "summary.nights (metrics.asleep_min, stages, in_bed_h), summary.sleep_debt.need_h, summary.profile.age",
-        method = "Sums sleep per wake date over the latest 14 recorded days (asleep time when staged, otherwise time in bed) and compares each night to your 90 day personal need or age matched NSF range and the 7 hour adult consensus floor.",
+        method = "Sums your sleep per wake date over the latest 14 recorded days (time asleep when staged, otherwise time in bed) and compares each night with your 90 day personal need or age matched NSF target and the 7 hour adult minimum.",
         citation = "Watson 2015",
         headline = fmtHours(result.meanHours),
     ) {
@@ -84,7 +84,7 @@ fun SleepDebtCard(result: SleepDebtCardResult) {
         question = "How much sleep shortfall have you built up over 14 days?",
         state = result.state,
         source = "summary.sleep_debt (debt_min, recent_shortfall_min, need_h, state, days), summary.nights.stages",
-        method = "Tracks linearly decayed daily shortfalls against your 90 day causal sleep need (clamped 7 to 9 h) over 14 days, quantized to 45 minute steps and capped at 10 hours. Recovery pace estimates roughly 4 nights of full sleep per hour of accumulated debt.",
+        method = "Tracks daily sleep shortfalls over 14 days against your 90 day personal sleep need (between 7 and 9 hours), fading older nights linearly and capping debt at 10 hours. Recovery pace estimates roughly 4 full nights per hour of built up debt.",
         citation = "Kitamura 2016",
         headline = fmtMinutes(result.debtMin),
     ) {
@@ -118,7 +118,7 @@ fun DurationSpreadCard(result: DurationSpreadResult) {
         question = "How consistent is your sleep length from night to night?",
         state = result.state,
         source = "summary.nights (metrics.asleep_min, stages, in_bed_h), summary.profile.age",
-        method = "Groups every primary night into short, borderline, recommended (age matched, 7 to 9 h for adults), and long bands, then computes median, interquartile range (P75 minus P25), shortest, and longest night.",
+        method = "Groups each main night into short, borderline, recommended (7 to 9 hours for adults), and long bands, then computes your median, middle 50% spread (IQR), shortest, and longest night.",
         citation = "Hirshkowitz 2015",
         headline = result.targetPct?.let { "${it.roundToInt()}% target" },
     ) {
@@ -144,7 +144,7 @@ fun DaytimeNapsCard(result: DaytimeNapsResult) {
         question = "How often do you nap and how much do naps add to sleep?",
         state = result.state,
         source = "summary.nights (in_bed_h, metrics.asleep_min, start, end, ymd)",
-        method = "Separates secondary or sub 3 hour daytime sleep sessions (at least 10 minutes) from primary nights, calculates weekly nap rate and daytime share of total sleep, and classifies nap length by sleep inertia risk (10 to 30 min power nap, 31 to 60 min inertia zone, over 60 min extended).",
+        method = "Separates daytime naps (under 3 hours and at least 10 minutes) from main nights, tracks weekly nap count and share of total sleep, and labels nap length by grogginess risk (10 to 30 min power nap, 31 to 60 min inertia zone, over 60 min extended).",
         citation = "Lovato 2010",
         headline = "${result.napCount} naps",
     ) {
@@ -179,7 +179,7 @@ fun BedWakeWindowCard(result: BedWakeWindowResult) {
         question = "When did your sleep start and end across recent nights?",
         state = result.state,
         source = "summary.nights (ymd, start, end, in_bed_h)",
-        method = "Maps up to 14 recent primary nights onto a continuous 20:00 to 12:00 nocturnal timeline with noon shifted midnight unwrapping and dashed median bedtime and wake guides.",
+        method = "Plots up to 14 recent main nights on a continuous 20:00 to 12:00 timeline, wrapping nights cleanly across midnight, with dashed guides for your median bedtime and wake time.",
         citation = "Fischer 2021",
         headline = fmtHours(result.avgInBedHours),
     ) {
@@ -204,7 +204,7 @@ fun ScheduleConsistencyCard(result: ScheduleConsistencyResult) {
         question = "How tightly clustered are your bedtimes and wake times?",
         state = result.state,
         source = "summary.nights (start, end, ymd, in_bed_h)",
-        method = "Converts primary night bedtimes and wake times to 24 hour circular angles to compute circular mean, resultant vector length R, and circular standard deviation without midnight wrap distortion, alongside mean consecutive night shifts.",
+        method = "Measures how tightly your bedtimes and wake times cluster around a 24 hour clock using circular averages (so times crossing midnight do not skew the math), alongside your typical night to night shift.",
         citation = "Fischer 2021",
         headline = result.combinedSdMin?.let { "±${fmtMinutes(it)}" },
     ) {
@@ -229,7 +229,7 @@ fun SleepRegularityCard(result: SleepRegularityCardResult) {
         question = "How likely are you to be asleep at the same clock times on consecutive days?",
         state = result.state,
         source = "summary.nights (ymd, start, end, in_bed_h)",
-        method = "Projects sleep onto 48 half hour binary sleep wake slots per noon to noon biological day and computes SRI = 200 times P(same state 24 hours apart) minus 100 across consecutive days. Scores of 75 or higher indicate regular sleep timing.",
+        method = "Checks every 30 minute slot across consecutive 24 hour days to measure how often you are asleep or awake at the same clock time (SRI = 200 * match rate - 100). Scores of 75 or higher reflect a steady schedule.",
         citation = "Phillips 2017",
         headline = result.sriScore?.let { "${fmt(it, 0)} / 100" },
     ) {
@@ -256,7 +256,7 @@ fun SleepEfficiencyCard(result: SleepEfficiencyResult) {
         question = "What share of your time in bed is spent actually asleep?",
         state = result.state,
         source = "summary.nights (efficiency, metrics.asleep_min, stages, in_bed_h)",
-        method = "Tracks nightly sleep efficiency (time asleep divided by time in bed, preferring stored efficiency and falling back to metrics.asleep_min or smoothed stages) against the 85% clinical benchmark and 75% low efficiency boundary.",
+        method = "Tracks the share of time in bed you spend actually asleep (using stored efficiency or smoothed sleep stages) against the 85% target and 75% low efficiency line.",
         citation = "Ohayon 2017",
         headline = result.meanEfficiencyPct?.let { "${fmt(it, 0)}%" },
     ) {
@@ -285,10 +285,10 @@ fun LatencyWasoCard(result: LatencyAndWasoResult) {
 
     DomainCard(
         title = "Latency & WASO",
-        question = "How quickly do you fall asleep and how long are you awake mid night?",
+        question = "How fast do you fall asleep, and how long are you awake during the night?",
         state = result.state,
         source = "summary.nights (metrics.sol_min, metrics.waso_min, stages, in_bed_h), summary.profile.age",
-        method = "Reads Sleep Onset Latency (time from bedtime to first sleep epoch) and Wake After Sleep Onset (awake minutes between first and last sleep epoch) from NightRow.metrics or smoothed stages against age adjusted National Sleep Foundation guidelines.",
+        method = "Reads Sleep Onset Latency (time from getting into bed to falling asleep) and Wake After Sleep Onset (awake minutes between falling asleep and final wake) from stored sleep metrics or smoothed stages against age adjusted National Sleep Foundation guidelines.",
         citation = "Ohayon 2017",
         headline = headlineText,
     ) {
@@ -321,7 +321,7 @@ fun SleepFragmentationCard(result: SleepFragmentationResult) {
         question = "How broken up is your sleep by awakenings and stage shifts?",
         state = result.state,
         source = "summary.nights (metrics.frag_index, metrics.awakenings, stages, in_bed_h)",
-        method = "Computes sleep stage transitions per hour of asleep time and discrete wake bouts of at least 1 minute from NightRow.metrics or smoothed stages, compared against community hypnogram transition norms (typical 7.7 to 13.5 per hour).",
+        method = "Counts sleep stage switches per hour asleep and wake bouts lasting at least 1 minute from stored sleep metrics or smoothed stages, compared against typical community ranges (7.7 to 13.5 switches per hour).",
         citation = "Swihart 2008",
         headline = result.meanFragIndex?.let { "${fmt(it, 1)} /h" },
     ) {
@@ -354,7 +354,7 @@ fun StageAgeNormsCard(result: SleepArchitectureResult) {
         question = "How does your sleep stage mix compare with healthy norms for your age?",
         state = result.state,
         source = "summary.nights (deep_pct, light_pct, rem_pct, wake_pct, stages), summary.profile.age",
-        method = "Averages deep, REM, light, and wake stage shares across staged primary nights and compares each stage to age bracket polysomnography norms (Ohayon 2004, Boulos 2019). Ring staging agrees best with lab sleep studies on sleep vs wake and is noisier on deep sleep (de Zambotti 2019).",
+        method = "Averages deep, REM, light, and awake shares across staged main nights and compares each stage with age matched lab sleep study (PSG) norms (Ohayon 2004, Boulos 2019). Ring staging agrees best with sleep labs on sleep vs wake and is noisier on deep sleep (de Zambotti 2019).",
         citation = "Ohayon 2004",
         headline = "${result.stagesInNormCount}/4 in norm",
     ) {
@@ -388,10 +388,10 @@ fun UltradianBalanceCard(result: UltradianBalanceResult) {
 
     DomainCard(
         title = "Night Half Balance",
-        question = "Is your deep sleep front loaded and REM back loaded across the night?",
+        question = "Do you get most deep sleep in the first half of the night and REM in the second half?",
         state = result.state,
         source = "summary.nights (metrics.deep_first_half_pct, metrics.rem_first_half_pct, deep_pct, rem_pct, stages)",
-        method = "Splits each night at its midpoint to measure deep sleep share in the first half (typically 60% or higher) and REM share in the second half (typically 60% or higher), along with combined deep plus REM restorative share.",
+        method = "Splits each night at its midpoint to measure deep sleep share in the first half (typically 60% or higher) and REM share in the second half (typically 60% or higher), plus combined deep and REM restorative sleep.",
         citation = "Carskadon 2011",
         headline = headlineText,
     ) {
@@ -417,7 +417,7 @@ fun CyclesRemLatencyCard(result: CyclesAndRemLatencyResult) {
         question = "Are you completing normal sleep cycles and reaching REM on time?",
         state = result.state,
         source = "summary.nights (metrics.cycles, metrics.rem_latency_min, metrics.asleep_min, stages, in_bed_h)",
-        method = "Reads ultradian cycle counts (REM periods of at least 3 minutes merged across gaps under 15 minutes) and REM latency (minutes from sleep onset to first REM) from NightRow.metrics or smoothed stages against typical 4 to 6 cycle and 70 to 120 minute norms.",
+        method = "Reads sleep cycle counts (REM periods of at least 3 minutes merged across gaps under 15 minutes) and REM latency (minutes from sleep onset to first REM) from stored sleep metrics or smoothed stages against typical 4 to 6 cycles and 70 to 120 minute ranges.",
         citation = "Carskadon 2011",
         headline = result.meanCycles?.let { "${fmt(it, 1)} cycles" },
     ) {
@@ -428,7 +428,7 @@ fun CyclesRemLatencyCard(result: CyclesAndRemLatencyResult) {
                     "avg cycles" to fmt(result.meanCycles, 1),
                     "rem lat" to fmtMinutes(result.meanRemLatencyMin),
                     "cycle len" to fmtMinutes(result.meanCycleLenMin),
-                    "4-6 cyc" to "${result.normalCycleNights}/${result.nightCount}",
+                    "4 to 6 cyc" to "${result.normalCycleNights}/${result.nightCount}",
                 )
             )
             if (result.remLatencyStatus != null && result.remLatencyStatus != "typical range") {

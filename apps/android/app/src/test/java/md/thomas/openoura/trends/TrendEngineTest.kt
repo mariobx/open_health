@@ -378,7 +378,7 @@ class TrendEngineTest {
         assertEquals(50.0, bpNormal.lowerBand!!, 1e-9)
         assertEquals(70.0, bpNormal.upperBand!!, 1e-9)
         assertEquals((90.0 - 60.0) / (1.4826 * 10.0), bpNormal.robustZ!!, 1e-9)
-        assertEquals("Prior 14d P25–P75 (independent)", bpNormal.referenceKind)
+        assertEquals("Prior 14d P25 to P75 (independent)", bpNormal.referenceKind)
 
         // Zero same-day leakage: changing day d's value from 90 -> 5000 leaves prior baseline identical!
         assertEquals(bpNormal.baselineMedian, bpMutated.baselineMedian)
