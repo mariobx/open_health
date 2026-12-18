@@ -62,7 +62,6 @@ fun RootScreen(
     modifier: Modifier = Modifier,
     syncStatus: String = "",
     lastHubSyncStatus: String = "",
-    onOpenAggregations: () -> Unit = {},
 ) {
     val colors = Obs.colors
     val s = vm.summary

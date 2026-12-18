@@ -16,18 +16,6 @@ Gate: 8 primary nights with paired HRV and resting heart rate (7 causal prior ni
 
 Citation: Kiviniemi et al. (2007); Plews et al. (2013).
 
-### Overnight HR Drop
-
-Question: How early in the night did resting heart rate settle to its lowest point?
-
-Source: `summary.nights[].series.hr` (nocturnal heart rate curve) and `summary.nights[].in_bed_h`.
-
-Method: Each qualifying night must contain at least 6 valid heart rate samples between 25 and 220 bpm. The engine applies a 3 point centered moving average to remove single beat noise, finds the lowest heart rate nadir, and expresses its position as a percentage of the night and in hours after sleep start. It also measures the initial drop from first quarter median HR to the nadir and classifies the curve shape: Early nadir (`< 25%`), Hammock (`25%` to `65%`), Downward slope (`> 65%`), or Elevated / flat (initial drop under `2.0` bpm with nadir after `55%`). Tonight's nadir timing is compared against your causal prior 14 night median.
-
-Gate: 3 primary nights containing a nocturnal heart rate curve with at least 6 valid samples.
-
-Citation: Myllymaki et al. (2011); Trinder et al. (2001).
-
 ## Autonomic
 
 ### HRV SWC Corridor

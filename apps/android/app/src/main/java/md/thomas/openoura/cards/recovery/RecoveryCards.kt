@@ -38,7 +38,6 @@ fun buildRecoveryCards(ctx: CardContext): List<DomainCardEntry> {
 
     // Compute pure JVM engines once per composition pass
     val readiness = computeOpenReadiness(summary)
-    val hrDrop = computeOvernightHrDrop(summary)
     val corridor = computeLnRmssdCorridor(summary)
     val stability = computeHrvStability(summary)
     val rhrDev = computeRhrDeviation(summary)
@@ -74,43 +73,6 @@ fun buildRecoveryCards(ctx: CardContext): List<DomainCardEntry> {
                 headline = headline,
             ) {
                 OpenReadinessChart(readiness = readiness)
-            }
-        },
-
-        DomainCardEntry(key = "overnight_hr_drop", section = "Readiness") {
-            val state = CardState.gate(
-                what = "nights with overnight HR trace",
-                have = hrDrop.qualifyingNights,
-                need = OVERNIGHT_HR_DROP_MIN_NIGHTS,
-            )
-            val latest = hrDrop.latest
-            DomainCard(
-                title = "Overnight HR Drop",
-                question = "How early in the night did resting heart rate settle to its lowest point?",
-                state = state,
-                source = "summary.nights[].series.hr (nocturnal HR curve), summary.nights[].in_bed_h",
-                method = "Smooths each night's HR curve with a 3-point moving average, locates the minimum HR nadir as a percent of the sleep span, and classifies settling shape: Early (< 25%), Hammock (25-65%), Downward slope (> 65%), or Elevated / flat (drop < 2 bpm after 55%). Compares against your causal 14-night median nadir timing.",
-                citation = "Myllymaki 2011 / Trinder 2001",
-                headline = latest?.let { "${it.nadirPct.roundToInt()}% night" },
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OvernightHrDropChart(drop = hrDrop)
-                    if (latest != null) {
-                        val dropLabel = if (latest.dropFromStartBpm >= 0.05) {
-                            "-${fmt(latest.dropFromStartBpm, 1)} bpm"
-                        } else {
-                            "0.0 bpm"
-                        }
-                        StatRow(
-                            items = listOf(
-                                "nadir hr" to "${fmt(latest.nadirBpm)} bpm",
-                                "initial drop" to dropLabel,
-                                "time to low" to (latest.nadirHours?.let { "${fmt(it, 1)}h" } ?: "—"),
-                                "14d med" to (hrDrop.priorMedianNadirPct?.let { "${it.roundToInt()}%" } ?: "—"),
-                            )
-                        )
-                    }
-                }
             }
         },
 

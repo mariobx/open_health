@@ -199,73 +199,7 @@ class RecoveryAutonomicEngineTest {
         assertNotNull(res.score)
     }
 
-    // ── 2. Overnight HR Drop ─────────────────────────────────────────────────────────────────
-
-    @Test
-    fun overnightHrDropEmptyAndBelowGate() {
-        assertEquals(0, computeOvernightHrDrop(Summary()).qualifyingNights)
-        val two = nightsSequence(2, hrCurveAt = { listOf(64.0, 58.0, 52.0, 50.0, 51.0, 55.0, 60.0) })
-        val res = computeOvernightHrDrop(Summary(nights = two))
-        assertEquals(2, res.qualifyingNights)
-        assertNotNull(res.latest) // computed, card gates on qualifyingNights >= 3
-    }
-
-    @Test
-    fun overnightHrDropClassifiesHammockEarlyDownwardAndFlatShapes() {
-        // Hammock: drops to nadir at index 5/10 (50% of night) then rises into wake
-        val hammockCurve = listOf(66.0, 62.0, 58.0, 54.0, 51.0, 48.0, 50.0, 53.0, 56.0, 59.0, 62.0)
-        // Early nadir: drops fast to index 1/10 (10%)
-        val earlyCurve = listOf(64.0, 48.0, 49.0, 50.0, 52.0, 53.0, 55.0, 56.0, 58.0, 60.0, 62.0)
-        // Downward slope: keeps falling until index 9-10 (90-100%)
-        val downwardCurve = listOf(72.0, 70.0, 68.0, 65.0, 63.0, 60.0, 58.0, 55.0, 52.0, 49.0, 47.0)
-        // Flat / elevated: minimal drop (< 2 bpm) and minimum near end
-        val flatCurve = listOf(64.0, 64.5, 65.0, 65.0, 64.5, 64.0, 63.8, 63.5, 63.2, 63.0, 63.0)
-
-        val hRes = computeOvernightHrDrop(
-            Summary(nights = listOf(night(BASE_DATE, inBedH = 8.0, hrSeries = hammockCurve)))
-        )
-        assertEquals(HrDropShape.HAMMOCK, hRes.latest!!.shape)
-        assertEquals(50.0, hRes.latest!!.nadirPct, 1e-6)
-        assertEquals(4.0, hRes.latest!!.nadirHours!!, 1e-6)
-        assertTrue(hRes.latest!!.dropFromStartBpm > 10.0)
-        assertTrue(hRes.latest!!.reboundToWakeBpm > 5.0)
-
-        val eRes = computeOvernightHrDrop(
-            Summary(nights = listOf(night(BASE_DATE, inBedH = 8.0, hrSeries = earlyCurve)))
-        )
-        assertEquals(HrDropShape.EARLY, eRes.latest!!.shape)
-        assertTrue(eRes.latest!!.nadirPct < 25.0)
-
-        val dRes = computeOvernightHrDrop(
-            Summary(nights = listOf(night(BASE_DATE, inBedH = 8.0, hrSeries = downwardCurve)))
-        )
-        assertEquals(HrDropShape.DOWNWARD, dRes.latest!!.shape)
-        assertTrue(dRes.latest!!.nadirPct > 65.0)
-
-        val fRes = computeOvernightHrDrop(
-            Summary(nights = listOf(night(BASE_DATE, inBedH = 8.0, hrSeries = flatCurve)))
-        )
-        assertEquals(HrDropShape.FLAT, fRes.latest!!.shape)
-    }
-
-    @Test
-    fun overnightHrDropFiltersShortOrCorruptedTracesAndComputesCausalMedian() {
-        val goodCurve = listOf(65.0, 60.0, 55.0, 50.0, 48.0, 50.0, 54.0, 58.0, 62.0) // nadir at 50%
-        val lateCurve = listOf(70.0, 68.0, 65.0, 62.0, 59.0, 56.0, 53.0, 50.0, 48.0) // nadir at 100%
-        val nights = listOf(
-            night(BASE_DATE, hrSeries = listOf(60.0, 55.0, 50.0)), // < 6 samples -> ignored
-            night(BASE_DATE.plusDays(1), hrSeries = goodCurve + listOf(Double.NaN, -5.0, 300.0)),
-            night(BASE_DATE.plusDays(2), hrSeries = goodCurve),
-            night(BASE_DATE.plusDays(3), hrSeries = lateCurve),
-        )
-        val res = computeOvernightHrDrop(Summary(nights = nights))
-        assertEquals(3, res.qualifyingNights)
-        // Causal prior median uses nights 1 & 2 (both 50%), NOT night 3 (100%)
-        assertEquals(50.0, res.priorMedianNadirPct!!, 1e-6)
-        assertEquals(50.0, res.deltaFromMedianPct!!, 1e-6)
-    }
-
-    // ── 3. HRV Adaptation Stability (CV%) ────────────────────────────────────────────────────
+    // ── 2. HRV Adaptation Stability (CV%) ────────────────────────────────────────────────────
 
     @Test
     fun hrvStabilityEmptyAndBelowGate() {
@@ -472,25 +406,6 @@ class RecoveryAutonomicEngineTest {
         assertEquals(-1.5, res.sleepDeltaH!!, 1e-9)
         assertEquals(DayTypeRecommendation.EASY, res.dayType)
         assertTrue("Expected Easy score in 40..59.99, got ${res.score}", res.score!! in 40.0..59.99)
-    }
-
-    @Test
-    fun overnightHrDropHandlesConstantTraceAndDownsamplesLongCurves() {
-        val constant = List(12) { 58.0 }
-        val constRes = computeOvernightHrDrop(
-            Summary(nights = listOf(night(BASE_DATE, inBedH = 7.0, hrSeries = constant)))
-        )
-        assertEquals(0.0, constRes.latest!!.nadirPct, 1e-9)
-        assertEquals(0.0, constRes.latest!!.dropFromStartBpm, 1e-9)
-        assertEquals(58.0, constRes.latest!!.nadirBpm, 1e-9)
-
-        val longTrace = List(200) { i -> 64.0 - 12.0 * kotlin.math.sin(Math.PI * i / 199.0) }
-        val longRes = computeOvernightHrDrop(
-            Summary(nights = listOf(night(BASE_DATE, inBedH = 8.0, hrSeries = longTrace)))
-        )
-        assertEquals(48, longRes.latestCurveBpm.size)
-        assertNotNull(longRes.latestNadirIndex)
-        assertEquals(HrDropShape.HAMMOCK, longRes.latest!!.shape)
     }
 
     @Test

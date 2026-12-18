@@ -25,8 +25,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import md.thomas.openoura.aggregations.AggregationsScreen
-import md.thomas.openoura.aggregations.ResearchLabScreen
 import md.thomas.openoura.ble.RingSync
 import md.thomas.openoura.ble.RingSyncWorker
 import md.thomas.openoura.ble.SyncScheduler
@@ -50,11 +48,8 @@ import md.thomas.openoura.trends.TrendsScreen
 sealed interface DetailRoute {
     data class DayReport(val day: String, val sleep: Boolean) : DetailRoute
     data object AllDays : DetailRoute
-    data object SleepDebt : DetailRoute
     data class Trends(val initialMetric: TrendMetric = TrendMetric.HRV) : DetailRoute
     data class Vital(val kind: VitalKind) : DetailRoute
-    data object Aggregations : DetailRoute
-    data object ResearchLab : DetailRoute
     data object Dna : DetailRoute
     data class Domain(val domain: DataDomain) : DetailRoute
 }
@@ -150,21 +145,6 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
                         )
                     }
 
-                    DetailRoute.SleepDebt -> {
-                        val debt = s?.sleepDebt
-                        if (debt != null) {
-                            SleepDebtScreen(debt, onBack = ::pop)
-                        } else {
-                            Sheet("Sleep debt", onBack = ::pop) {
-                                Box(Modifier.fillMaxSize().padding(20.dp)) {
-                                    EmptyNote(
-                                        "Needs at least 5 recorded nights to compute your rolling 14-day sleep balance."
-                                    )
-                                }
-                            }
-                        }
-                    }
-
                     is DetailRoute.Trends -> if (s == null) {
                         pop()
                     } else {
@@ -182,29 +162,6 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
                             s = s,
                             kind = activeDetail.kind,
                             onBack = ::pop,
-                        )
-                    }
-
-                    DetailRoute.Aggregations -> if (s == null) {
-                        pop()
-                    } else {
-                        AggregationsScreen(
-                            s = s,
-                            hourlyHrRaw = vm.hourlyHrRaw,
-                            quickRaw = vm.quickRaw,
-                            onBack = ::pop,
-                            modifier = base,
-                        )
-                    }
-
-                    DetailRoute.ResearchLab -> if (s == null) {
-                        pop()
-                    } else {
-                        ResearchLabScreen(
-                            s = s,
-                            telemetry = vm.rawTelemetry,
-                            onBack = ::pop,
-                            modifier = base,
                         )
                     }
 
@@ -258,9 +215,8 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
                         },
                         onOpenDay = { day, sleep -> push(DetailRoute.DayReport(day, sleep)) },
                         onOpenAllDays = { push(DetailRoute.AllDays) },
-                        onOpenSleepDebt = { push(DetailRoute.SleepDebt) },
+                        onOpenSleepDebt = { push(DetailRoute.Domain(DataDomain.SLEEP)) },
                         onOpenTrends = { push(DetailRoute.Trends()) },
-                        onOpenAggregations = { push(DetailRoute.Aggregations) },
                         onOpenVital = { push(DetailRoute.Vital(it)) },
                         modifier = base,
                     )

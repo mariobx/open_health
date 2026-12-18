@@ -21,10 +21,9 @@ import kotlin.math.min
 /**
  * Pure JVM engines for Recovery Readiness and Autonomic cards:
  * 1. Open Transparent Readiness Estimate & Suggested Day Type
- * 2. Overnight HR Drop (nocturnal HR nadir timing & settling shape)
- * 3. HRV Stability (7-day rolling ln(RMSSD) CV% & adaptation direction)
- * 4. Resting HR Shift (causal 14d/60d baseline deviation & z-score)
- * 5. Autonomic Balance quadrant classification (wraps inherited PhysiologyShowcase)
+ * 2. HRV Stability (7-day rolling ln(RMSSD) CV% & adaptation direction)
+ * 3. Resting HR Shift (causal 14d/60d baseline deviation & z-score)
+ * 4. Autonomic Balance quadrant classification (wraps inherited PhysiologyShowcase)
  */
 
 // ═══════════════════════════════════════════════════════════════════════════════════════
@@ -222,132 +221,7 @@ fun computeOpenReadiness(summary: Summary): OpenReadinessSummary {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════════════
-// 2. Overnight HR Drop (Nocturnal HR Nadir Timing & Settling Shape)
-// ═══════════════════════════════════════════════════════════════════════════════════════
-
-enum class HrDropShape(val label: String) {
-    EARLY("Early nadir"),
-    HAMMOCK("Hammock"),
-    DOWNWARD("Downward slope"),
-    FLAT("Elevated / flat"),
-}
-
-data class OvernightHrDropNight(
-    val date: String,
-    val nadirPct: Double, // 0..100% through sleep window
-    val nadirHours: Double?,
-    val nadirBpm: Double,
-    val dropFromStartBpm: Double,
-    val reboundToWakeBpm: Double,
-    val shape: HrDropShape,
-)
-
-data class OvernightHrDropSummary(
-    val qualifyingNights: Int,
-    val latest: OvernightHrDropNight?,
-    val latestCurveBpm: List<Double>,
-    val latestNadirIndex: Int?,
-    val priorMedianNadirPct: Double?,
-    val deltaFromMedianPct: Double?,
-    val recentNights: List<OvernightHrDropNight>,
-)
-
-const val OVERNIGHT_HR_DROP_MIN_NIGHTS = 3
-private const val MIN_CURVE_SAMPLES = 6
-
-fun computeOvernightHrDrop(summary: Summary): OvernightHrDropSummary {
-    val primary = primaryNightsByWakeDay(summary)
-    val analyzed = ArrayList<Triple<LocalDate, OvernightHrDropNight, List<Double>>>()
-
-    for ((date, night) in primary) {
-        val raw = night.series?.hr.orEmpty()
-            .filter { it.isFinite() && it in RecoveryMath.MIN_HR_SAMPLE_BPM..RecoveryMath.MAX_HR_SAMPLE_BPM }
-        if (raw.size < MIN_CURVE_SAMPLES) continue
-
-        // 3-point centered moving average to reject single-beat noise
-        val smooth = DoubleArray(raw.size)
-        for (i in raw.indices) {
-            val lo = max(0, i - 1)
-            val hi = min(raw.lastIndex, i + 1)
-            var sum = 0.0
-            for (k in lo..hi) sum += raw[k]
-            smooth[i] = sum / (hi - lo + 1).toDouble()
-        }
-
-        var nadirIdx = 0
-        var nadirVal = smooth[0]
-        for (i in 1 until smooth.size) {
-            if (smooth[i] < nadirVal - 1e-9) {
-                nadirVal = smooth[i]
-                nadirIdx = i
-            }
-        }
-
-        val nadirPct = (nadirIdx.toDouble() / (smooth.size - 1).toDouble()) * 100.0
-        val inBed = validInBedH(night.inBedH)
-        val nadirHours = inBed?.let { it * nadirPct / 100.0 }
-
-        val qSize = max(1, smooth.size / 4)
-        val firstQ = medianOf(smooth.take(qSize)) ?: smooth.first()
-        val lastQ = medianOf(smooth.takeLast(qSize)) ?: smooth.last()
-        val dropFromStart = firstQ - nadirVal
-        val reboundToWake = lastQ - nadirVal
-
-        val shape = when {
-            dropFromStart < 2.0 && nadirPct > 55.0 -> HrDropShape.FLAT
-            nadirPct < 25.0 -> HrDropShape.EARLY
-            nadirPct <= 65.0 -> HrDropShape.HAMMOCK
-            else -> HrDropShape.DOWNWARD
-        }
-
-        val item = OvernightHrDropNight(
-            date = date.toString(),
-            nadirPct = nadirPct,
-            nadirHours = nadirHours,
-            nadirBpm = nadirVal,
-            dropFromStartBpm = dropFromStart,
-            reboundToWakeBpm = reboundToWake,
-            shape = shape,
-        )
-        analyzed.add(Triple(date, item, smooth.toList()))
-    }
-
-    if (analyzed.isEmpty()) {
-        return OvernightHrDropSummary(
-            qualifyingNights = 0,
-            latest = null,
-            latestCurveBpm = emptyList(),
-            latestNadirIndex = null,
-            priorMedianNadirPct = null,
-            deltaFromMedianPct = null,
-            recentNights = emptyList(),
-        )
-    }
-
-    val lastEntry = analyzed.last()
-    val latestDate = lastEntry.first
-    val latestNight = lastEntry.second
-    val latestCurve = RecoveryMath.downsampleUniform(lastEntry.third, 48)
-    val latestNadirIdx = latestCurve.indices.minByOrNull { latestCurve[it] }
-
-    val priorNadirSeries = analyzed.map { it.first to it.second.nadirPct }
-    val prior14 = priorWindow(priorNadirSeries, latestDate, 14L)
-    val priorMed = if (prior14.size >= 2) medianOf(prior14) else null
-    val deltaMed = priorMed?.let { latestNight.nadirPct - it }
-
-    return OvernightHrDropSummary(
-        qualifyingNights = analyzed.size,
-        latest = latestNight,
-        latestCurveBpm = latestCurve,
-        latestNadirIndex = latestNadirIdx,
-        priorMedianNadirPct = priorMed,
-        deltaFromMedianPct = deltaMed,
-        recentNights = analyzed.takeLast(14).map { it.second },
-    )
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════════════
-// 3. HRV Adaptation Stability (7d Rolling ln(RMSSD) CV%, Plews 2012 / Flatt & Esco 2016)
+// 2. HRV Adaptation Stability (7d Rolling ln(RMSSD) CV%, Plews 2012 / Flatt & Esco 2016)
 // ═══════════════════════════════════════════════════════════════════════════════════════
 
 enum class HrvStabilityState(val label: String) {
