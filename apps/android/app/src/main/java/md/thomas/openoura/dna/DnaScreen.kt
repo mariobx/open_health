@@ -1,7 +1,6 @@
 package md.thomas.openoura.dna
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,12 +15,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -38,8 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -49,7 +44,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -58,7 +52,6 @@ import kotlinx.coroutines.withContext
 import md.thomas.openoura.ui.ActionRow
 import md.thomas.openoura.ui.EmptyNote
 import md.thomas.openoura.ui.Obs
-import md.thomas.openoura.ui.ObsStat
 import md.thomas.openoura.ui.ObsTag
 import md.thomas.openoura.ui.Rule
 import md.thomas.openoura.ui.Segmented
@@ -67,21 +60,33 @@ import md.thomas.openoura.ui.obsCard
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
-private const val FILTER_ALL = "__all__"
-private const val FILTER_WATCH = "__watch__"
-private const val FILTER_GOOD = "__good__"
-private const val FILTER_SCORES = "__scores__"
+private enum class DnaTab(val label: String) {
+    OVERVIEW("Overview"),
+    PANELS("Panels"),
+    SCORES("Scores"),
+    TRAITS("Traits"),
+    LOOKUP("Lookup"),
+}
+
+private val EXAMPLE_LOOKUP_RSIDS = listOf(
+    "rs4988235", // Lactase
+    "rs429358",  // APOE
+    "rs1815739", // ACTN3
+    "rs4680",    // COMT
+    "rs762551",  // CYP1A2
+)
 
 /**
  * Native Android DNA Lab in the Quiet Ink idiom.
  *
- * Loads the private offline cache instantaneously on open, fetches updates from the user's
- * homelab `oura-dna` service over Basic Auth + `X-Oura-Dash: 1`, synthesizes APOE & MTHFR
- * compound insights, supports live lookup across all ~595k SNPs, and lets the user pull
- * public EBI PGS Catalog scores directly onto their hub.
+ * Organized into five non-duplicative sections:
+ * - Overview: Genome Call Quality and interactive 8-category Balance Matrix
+ * - Panels: 8 research-backed genetics panels (PGx, Cardiometabolic & ApoE, Nutrigenomics,
+ *   Sleep & Circadian, Athletic & Recovery, Neuro & Stress, Immune & Oxidative, Sensory Traits)
+ * - Scores: Horizontal gauges for all built-in composites and EBI PGS Catalog scores + Fetcher
+ * - Traits: Full searchable, filterable 113-SNP Trait Explorer
+ * - Lookup: Live 595k rsID / chr:pos lookup against the user's homelab hub
  */
 @Composable
 fun DnaScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
@@ -94,10 +99,16 @@ fun DnaScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     var loading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    var selectedFilter by remember { mutableStateOf(FILTER_ALL) }
+    var activeTab by remember { mutableStateOf(DnaTab.OVERVIEW) }
+
+    // Traits explorer state
+    var selectedTraitFilter by remember { mutableStateOf(DnaPanelsEngine.FILTER_ALL) }
+    var traitSearchQuery by remember { mutableStateOf("") }
     var showMissingTraits by remember { mutableStateOf(false) }
     var expandedTraitKeys by remember { mutableStateOf(emptySet<String>()) }
-    var expandedScoreIds by remember { mutableStateOf(emptySet<String>()) }
+
+    // Scores contributor expand state
+    var expandedScoreKeys by remember { mutableStateOf(emptySet<String>()) }
 
     // Live 595k SNP lookup state
     var lookupQuery by remember { mutableStateOf("") }
@@ -127,9 +138,12 @@ fun DnaScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         }
     }
 
-    fun runLookup() {
+    fun runLookup(explicitQuery: String? = null) {
         val activeFile = report?.file?.takeIf { it.isNotBlank() } ?: return
-        val q = lookupQuery.trim()
+        val q = (explicitQuery ?: lookupQuery).trim()
+        if (explicitQuery != null) {
+            lookupQuery = q
+        }
         if (q.isEmpty() || lookupBusy) return
         scope.launch {
             lookupBusy = true
@@ -155,12 +169,12 @@ fun DnaScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         }
         scope.launch {
             pgsBusy = true
-            pgsStatus = "Downloading $normalized onto hub…"
+            pgsStatus = "Downloading $normalized onto hub..."
             pgsStatusIsError = false
             val addRes = withContext(Dispatchers.IO) { DnaRepository.fetchPgsScore(context, normalized) }
             addRes.onSuccess { msg ->
                 pgsInput = ""
-                pgsStatus = "$msg — re-scoring genome…"
+                pgsStatus = "$msg. Re-scoring genome..."
                 pgsStatusIsError = false
                 loading = true
                 val reportRes = withContext(Dispatchers.IO) { DnaRepository.fetchFullReport(context) }
@@ -193,49 +207,34 @@ fun DnaScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         }
     }
 
-    val insights = remember(report) { report?.let { deriveInsights(it) } }
-    val dynamicCategories = remember(insights) {
-        insights?.categoryCounts?.keys?.toList() ?: emptyList()
+    val suite = remember(report) { report?.let { DnaPanelsEngine.buildSuite(it) } }
+    val dynamicCategories = remember(suite) {
+        suite?.insights?.categoryCounts?.keys?.toList() ?: emptyList()
     }
 
     // Reset filter if a refreshed report no longer contains the selected dynamic category.
     LaunchedEffect(dynamicCategories) {
-        if (selectedFilter !in setOf(FILTER_ALL, FILTER_WATCH, FILTER_GOOD, FILTER_SCORES) &&
-            selectedFilter !in dynamicCategories
+        val special = setOf(
+            DnaPanelsEngine.FILTER_ALL,
+            DnaPanelsEngine.FILTER_WATCH,
+            DnaPanelsEngine.FILTER_GOOD,
+        )
+        if (selectedTraitFilter !in special &&
+            dynamicCategories.none { it.equals(selectedTraitFilter, ignoreCase = true) }
         ) {
-            selectedFilter = FILTER_ALL
+            selectedTraitFilter = DnaPanelsEngine.FILTER_ALL
         }
     }
 
-    val visibleTraits = remember(report, insights, selectedFilter, showMissingTraits) {
+    val visibleTraits = remember(report, selectedTraitFilter, showMissingTraits, traitSearchQuery) {
         val r = report ?: return@remember emptyList<DnaTraitResult>()
-        val ins = insights ?: return@remember emptyList<DnaTraitResult>()
-        val base = when (selectedFilter) {
-            FILTER_SCORES -> emptyList()
-            FILTER_WATCH -> ins.watchHighlights
-            FILTER_GOOD -> ins.notableStrengths
-            FILTER_ALL -> if (showMissingTraits) r.traits else r.traits.filter { it.found && !it.noCall }
-            else -> r.traits.filter { trait ->
-                val cat = trait.category.trim().ifEmpty { "Other" }
-                cat == selectedFilter && (showMissingTraits || (trait.found && !trait.noCall))
-            }
-        }
-        if (selectedFilter == FILTER_WATCH || selectedFilter == FILTER_GOOD) {
-            base
-        } else {
-            base.sortedWith(
-                compareBy<DnaTraitResult>(
-                    { if (it.found && !it.noCall) 0 else 1 },
-                    { magnitudeSortRank(it.interp?.magnitude) },
-                    { it.category.lowercase(Locale.US) },
-                    { it.name.lowercase(Locale.US) },
-                )
-            )
-        }
+        DnaPanelsEngine.filterTraits(
+            report = r,
+            categoryFilter = selectedTraitFilter,
+            showMissing = showMissingTraits,
+            searchQuery = traitSearchQuery,
+        )
     }
-
-    val showScoresSection = report != null &&
-        (selectedFilter == FILTER_SCORES || selectedFilter == FILTER_ALL)
 
     val formattedCacheStamp = remember(cachedAtMs) {
         cachedAtMs?.let { SimpleDateFormat("MMM d, HH:mm", Locale.US).format(Date(it)) }
@@ -248,13 +247,13 @@ fun DnaScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
+                        .padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     val statusLine = when {
-                        loading && report == null -> "fetching genome report from hub…"
-                        loading -> "refreshing from hub…"
+                        loading && report == null -> "fetching genome report from hub..."
+                        loading -> "refreshing from hub..."
                         formattedCacheStamp != null -> "offline cache · $formattedCacheStamp"
                         else -> "self-hosted homelab genetics"
                     }
@@ -269,16 +268,16 @@ fun DnaScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     )
                     Spacer(Modifier.width(10.dp))
                     InlineActionPill(
-                        label = if (loading) "syncing…" else "refresh",
+                        label = if (loading) "syncing..." else "refresh",
                         enabled = !loading,
                         onClick = { refreshFromHub() },
                     )
                 }
 
                 val currentReport = report
-                val currentInsights = insights
+                val currentSuite = suite
 
-                if (currentReport == null || currentInsights == null) {
+                if (currentReport == null || currentSuite == null) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -291,7 +290,7 @@ fun DnaScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         ) {
                             ObsTag("DNA LAB")
                             if (loading) {
-                                EmptyNote("Scoring traits and polygenic models on your homelab hub…")
+                                EmptyNote("Scoring traits and polygenic models on your homelab hub...")
                             } else if (errorMessage != null) {
                                 Text(
                                     text = errorMessage ?: "",
@@ -308,9 +307,26 @@ fun DnaScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         }
                     }
                 } else {
+                    // Primary 5-section navigation chips matching DomainScreen style
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        for (tab in DnaTab.entries) {
+                            DnaSectionChip(
+                                text = tab.label,
+                                active = tab == activeTab,
+                                onClick = { activeTab = tab },
+                            )
+                        }
+                    }
+
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 40.dp),
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 40.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         if (errorMessage != null) {
@@ -328,162 +344,192 @@ fun DnaScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                             }
                         }
 
-                        // 1. Hero Summary Card
-                        item(key = "hero-summary") {
-                            HeroSummaryCard(report = currentReport, insights = currentInsights)
-                        }
-
-                        // 2. Compound Highlights Card (APOE / MTHFR)
-                        if (currentInsights.apoe != null || currentInsights.mthfr != null) {
-                            item(key = "compound-highlights") {
-                                CompoundHighlightsCard(
-                                    apoe = currentInsights.apoe,
-                                    mthfr = currentInsights.mthfr,
-                                )
-                            }
-                        }
-
-                        // 3. Live 595k SNP Lookup Box
-                        item(key = "snp-lookup") {
-                            SnpLookupCard(
-                                genomeFile = currentReport.file,
-                                query = lookupQuery,
-                                onQueryChange = { lookupQuery = it },
-                                busy = lookupBusy,
-                                result = lookupResult,
-                                error = lookupError,
-                                onLookup = { runLookup() },
-                                onClear = {
-                                    lookupQuery = ""
-                                    lookupResult = null
-                                    lookupError = null
-                                },
-                            )
-                        }
-
-                        // 4. Category Filter Strip
-                        item(key = "filter-strip") {
-                            CategoryFilterStrip(
-                                selected = selectedFilter,
-                                insights = currentInsights,
-                                scoreCount = currentReport.scores.size,
-                                categories = dynamicCategories,
-                                onSelect = { selectedFilter = it },
-                            )
-                        }
-
-                        // 5. Trait Section (hidden when filter == Scores)
-                        if (selectedFilter != FILTER_SCORES) {
-                            item(key = "traits-header") {
-                                val headerTitle = when (selectedFilter) {
-                                    FILTER_ALL -> "traits (${visibleTraits.size})"
-                                    FILTER_WATCH -> "watch list (${visibleTraits.size})"
-                                    FILTER_GOOD -> "notable strengths (${visibleTraits.size})"
-                                    else -> "${selectedFilter.lowercase(Locale.US)} (${visibleTraits.size})"
+                        when (activeTab) {
+                            DnaTab.OVERVIEW -> {
+                                item(key = "overview-coverage") {
+                                    GenomeCoverageCard(model = currentSuite.coverage)
                                 }
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Rule(headerTitle)
-                                    val canToggleMissing =
-                                        currentInsights.missingCount > 0 &&
-                                            selectedFilter != FILTER_WATCH &&
-                                            selectedFilter != FILTER_GOOD
-                                    if (canToggleMissing) {
-                                        Row(
-                                            Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                        ) {
-                                            Text(
-                                                text = if (showMissingTraits) {
-                                                    "showing matched + uncalled"
-                                                } else {
-                                                    "${currentInsights.missingCount} uncalled hidden"
-                                                },
-                                                fontFamily = Obs.mono,
-                                                fontSize = 11.sp,
-                                                color = colors.muted,
-                                            )
-                                            Segmented(
-                                                options = listOf("Matched", "All"),
-                                                selectedIndex = if (showMissingTraits) 1 else 0,
-                                                onSelect = { showMissingTraits = it == 1 },
-                                            )
+                                item(key = "overview-matrix") {
+                                    CategoryMatrixCard(
+                                        model = currentSuite.categoryMatrix,
+                                        onJumpToCategory = { cat ->
+                                            selectedTraitFilter = cat
+                                            traitSearchQuery = ""
+                                            activeTab = DnaTab.TRAITS
+                                        },
+                                        onJumpToWatch = {
+                                            selectedTraitFilter = DnaPanelsEngine.FILTER_WATCH
+                                            traitSearchQuery = ""
+                                            activeTab = DnaTab.TRAITS
+                                        },
+                                        onJumpToGood = {
+                                            selectedTraitFilter = DnaPanelsEngine.FILTER_GOOD
+                                            traitSearchQuery = ""
+                                            activeTab = DnaTab.TRAITS
+                                        },
+                                    )
+                                }
+                            }
+
+                            DnaTab.PANELS -> {
+                                item(key = "panel-pgx") {
+                                    PgxPanelCard(model = currentSuite.pgx)
+                                }
+                                item(key = "panel-cardio") {
+                                    CardioPanelCard(model = currentSuite.cardio)
+                                }
+                                item(key = "panel-nutri") {
+                                    NutrigenomicsPanelCard(model = currentSuite.nutrigenomics)
+                                }
+                                item(key = "panel-sleep") {
+                                    SleepPanelCard(model = currentSuite.sleep)
+                                }
+                                item(key = "panel-athletic") {
+                                    AthleticPanelCard(model = currentSuite.athletic)
+                                }
+                                item(key = "panel-neuro") {
+                                    NeuroPanelCard(model = currentSuite.neuro)
+                                }
+                                item(key = "panel-immune") {
+                                    ImmunePanelCard(model = currentSuite.immune)
+                                }
+                                item(key = "panel-sensory") {
+                                    SensoryTraitsCard(model = currentSuite.sensory)
+                                }
+                            }
+
+                            DnaTab.SCORES -> {
+                                item(key = "scores-gauges") {
+                                    CompositeScoresCard(
+                                        model = currentSuite.scores,
+                                        expandedScoreKeys = expandedScoreKeys,
+                                        onToggleScore = { key ->
+                                            expandedScoreKeys = if (key in expandedScoreKeys) {
+                                                expandedScoreKeys - key
+                                            } else {
+                                                expandedScoreKeys + key
+                                            }
+                                        },
+                                    )
+                                }
+                                item(key = "scores-pgs-fetcher") {
+                                    PgsFetcherCard(
+                                        pgsInput = pgsInput,
+                                        onInputChange = { pgsInput = it },
+                                        busy = pgsBusy,
+                                        status = pgsStatus,
+                                        statusIsError = pgsStatusIsError,
+                                        onFetch = { fetchAndScorePgs() },
+                                    )
+                                }
+                            }
+
+                            DnaTab.TRAITS -> {
+                                item(key = "traits-filter-strip") {
+                                    TraitFilterStrip(
+                                        selected = selectedTraitFilter,
+                                        insights = currentSuite.insights,
+                                        categories = dynamicCategories,
+                                        onSelect = { selectedTraitFilter = it },
+                                    )
+                                }
+                                item(key = "traits-search-and-header") {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        TraitSearchBar(
+                                            query = traitSearchQuery,
+                                            onQueryChange = { traitSearchQuery = it },
+                                            onClear = { traitSearchQuery = "" },
+                                        )
+                                        val headerTitle = when (selectedTraitFilter) {
+                                            DnaPanelsEngine.FILTER_ALL -> "traits (${visibleTraits.size})"
+                                            DnaPanelsEngine.FILTER_WATCH -> "watch list (${visibleTraits.size})"
+                                            DnaPanelsEngine.FILTER_GOOD -> "notable strengths (${visibleTraits.size})"
+                                            else -> "${selectedTraitFilter.lowercase(Locale.US)} (${visibleTraits.size})"
+                                        }
+                                        Rule(headerTitle)
+                                        val canToggleMissing =
+                                            currentSuite.insights.missingCount > 0 &&
+                                                selectedTraitFilter != DnaPanelsEngine.FILTER_WATCH &&
+                                                selectedTraitFilter != DnaPanelsEngine.FILTER_GOOD
+                                        if (canToggleMissing) {
+                                            Row(
+                                                Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                            ) {
+                                                Text(
+                                                    text = if (showMissingTraits) {
+                                                        "showing matched + uncalled"
+                                                    } else {
+                                                        "${currentSuite.insights.missingCount} uncalled hidden"
+                                                    },
+                                                    fontFamily = Obs.mono,
+                                                    fontSize = 11.sp,
+                                                    color = colors.muted,
+                                                )
+                                                Segmented(
+                                                    options = listOf("Matched", "All"),
+                                                    selectedIndex = if (showMissingTraits) 1 else 0,
+                                                    onSelect = { showMissingTraits = it == 1 },
+                                                )
+                                            }
                                         }
                                     }
                                 }
-                            }
 
-                            if (visibleTraits.isEmpty()) {
-                                item(key = "traits-empty") {
-                                    val msg = when (selectedFilter) {
-                                        FILTER_WATCH -> "No matched traits currently flagged as watch."
-                                        FILTER_GOOD -> "No matched traits flagged as notable strengths."
-                                        else -> "No matched traits in this category."
+                                if (visibleTraits.isEmpty()) {
+                                    item(key = "traits-empty") {
+                                        val msg = when {
+                                            traitSearchQuery.isNotBlank() ->
+                                                "No traits match \"${traitSearchQuery.trim()}\" in this filter."
+                                            selectedTraitFilter == DnaPanelsEngine.FILTER_WATCH ->
+                                                "No matched traits currently flagged as watch."
+                                            selectedTraitFilter == DnaPanelsEngine.FILTER_GOOD ->
+                                                "No matched traits flagged as notable strengths."
+                                            else -> "No matched traits in this category."
+                                        }
+                                        EmptyNote(msg)
                                     }
-                                    EmptyNote(msg)
+                                } else {
+                                    itemsIndexed(
+                                        items = visibleTraits,
+                                        key = { idx, t -> "trait-$idx-${t.id}-${t.rsid}" },
+                                    ) { _, trait ->
+                                        val cardKey = "${trait.id}:${trait.rsid}"
+                                        val expanded = cardKey in expandedTraitKeys
+                                        TraitCard(
+                                            trait = trait,
+                                            expanded = expanded,
+                                            onToggle = {
+                                                expandedTraitKeys = if (expanded) {
+                                                    expandedTraitKeys - cardKey
+                                                } else {
+                                                    expandedTraitKeys + cardKey
+                                                }
+                                            },
+                                        )
+                                    }
                                 }
-                            } else {
-                                itemsIndexed(
-                                    items = visibleTraits,
-                                    key = { idx, t -> "trait-$idx-${t.id}-${t.rsid}" },
-                                ) { _, trait ->
-                                    val cardKey = "${trait.id}:${trait.rsid}"
-                                    val expanded = cardKey in expandedTraitKeys
-                                    TraitCard(
-                                        trait = trait,
-                                        expanded = expanded,
-                                        onToggle = {
-                                            expandedTraitKeys = if (expanded) {
-                                                expandedTraitKeys - cardKey
-                                            } else {
-                                                expandedTraitKeys + cardKey
-                                            }
+                            }
+
+                            DnaTab.LOOKUP -> {
+                                item(key = "lookup-card") {
+                                    SnpLookupCard(
+                                        genomeFile = currentReport.file,
+                                        query = lookupQuery,
+                                        onQueryChange = { lookupQuery = it },
+                                        busy = lookupBusy,
+                                        result = lookupResult,
+                                        error = lookupError,
+                                        onLookup = { runLookup() },
+                                        onQuickLookup = { rsid -> runLookup(rsid) },
+                                        onClear = {
+                                            lookupQuery = ""
+                                            lookupResult = null
+                                            lookupError = null
                                         },
                                     )
                                 }
-                            }
-                        }
-
-                        // 6. Polygenic & Composite Scores Section
-                        if (showScoresSection) {
-                            item(key = "scores-header") {
-                                Rule("polygenic & composite scores (${currentReport.scores.size})")
-                            }
-
-                            if (currentReport.scores.isEmpty()) {
-                                item(key = "scores-empty") {
-                                    EmptyNote("No polygenic scores evaluated yet. Add a PGS Catalog ID below.")
-                                }
-                            } else {
-                                itemsIndexed(
-                                    items = currentReport.scores,
-                                    key = { idx, score -> "score-$idx-${score.source}-${score.id}" },
-                                ) { _, score ->
-                                    val scoreKey = "${score.source}:${score.id}"
-                                    val showAll = scoreKey in expandedScoreIds
-                                    ScoreCard(
-                                        score = score,
-                                        showAllContributors = showAll,
-                                        onToggleContributors = {
-                                            expandedScoreIds = if (showAll) {
-                                                expandedScoreIds - scoreKey
-                                            } else {
-                                                expandedScoreIds + scoreKey
-                                            }
-                                        },
-                                    )
-                                }
-                            }
-
-                            item(key = "pgs-fetcher") {
-                                PgsFetcherCard(
-                                    pgsInput = pgsInput,
-                                    onInputChange = { pgsInput = it },
-                                    busy = pgsBusy,
-                                    status = pgsStatus,
-                                    statusIsError = pgsStatusIsError,
-                                    onFetch = { fetchAndScorePgs() },
-                                )
                             }
                         }
                     }
@@ -493,225 +539,27 @@ fun DnaScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-// ── Section Composables ───────────────────────────────────────────────────────
+// ── Section Chip Bar ──────────────────────────────────────────────────────────
 
 @Composable
-private fun HeroSummaryCard(report: DnaReport, insights: DnaInsights) {
+private fun DnaSectionChip(text: String, active: Boolean, onClick: () -> Unit) {
     val colors = Obs.colors
-    Column(
-        modifier = Modifier.fillMaxWidth().obsCard(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            ObsTag("GENOME SUMMARY")
-            report.build?.takeIf { it.isNotBlank() }?.let { build ->
-                MonoBadge(text = build, accent = colors.ink2)
-            }
-        }
-
-        Text(
-            text = report.file.ifBlank { "Unnamed genome" },
-            fontFamily = Obs.serif,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Medium,
-            color = colors.ink,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = "${insights.matchedCount} / ${insights.totalCount}",
-                fontFamily = Obs.mono,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Medium,
-                color = colors.ink,
-            )
-            Text(
-                text = "traits matched",
-                fontFamily = Obs.mono,
-                fontSize = 12.sp,
-                color = colors.ink2,
-                modifier = Modifier.padding(bottom = 3.dp),
-            )
-            Spacer(Modifier.weight(1f))
-            if (report.scores.isNotEmpty()) {
-                Text(
-                    text = "${report.scores.size} scores",
-                    fontFamily = Obs.mono,
-                    fontSize = 12.sp,
-                    color = colors.muted,
-                    modifier = Modifier.padding(bottom = 3.dp),
-                )
-            }
-        }
-
-        MagnitudeBar(
-            good = insights.goodCount,
-            neutral = insights.neutralCount,
-            watch = insights.watchCount,
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CountLegendItem(color = colors.good, label = "Good", count = insights.goodCount)
-            CountLegendItem(
-                color = colors.chart.copy(alpha = 0.65f),
-                label = "Neutral",
-                count = insights.neutralCount,
-            )
-            CountLegendItem(color = colors.bad, label = "Watch", count = insights.watchCount)
-        }
-
-        if (insights.missingCount > 0) {
-            ObsStat("uncalled / not on chip", "${insights.missingCount}", accent = colors.muted)
-        }
-
-        Text(
-            text = "Educational only — not medical advice.",
-            fontFamily = Obs.prose,
-            fontSize = 11.sp,
-            color = colors.muted,
-        )
-    }
-}
-
-@Composable
-private fun MagnitudeBar(good: Int, neutral: Int, watch: Int, height: Dp = 10.dp) {
-    val colors = Obs.colors
-    val total = good + neutral + watch
-    Canvas(
+    Text(
+        text = text,
         modifier = Modifier
-            .fillMaxWidth()
-            .height(height)
-            .clip(RoundedCornerShape(height / 2)),
-    ) {
-        if (total <= 0) {
-            drawRect(colors.rule, size = size)
-            return@Canvas
-        }
-        val segments = listOf(
-            colors.good to good,
-            colors.chart.copy(alpha = 0.45f) to neutral,
-            colors.bad to watch,
-        ).filter { it.second > 0 }
-
-        var x = 0f
-        for ((color, count) in segments) {
-            val w = size.width * (count.toFloat() / total.toFloat())
-            drawRect(color = color, topLeft = Offset(x, 0f), size = Size(w + 0.5f, size.height))
-            x += w
-        }
-    }
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (active) colors.ink else colors.paper)
+            .border(BorderStroke(1.dp, if (active) colors.ink else colors.rule), RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        fontFamily = Obs.mono,
+        fontSize = 12.sp,
+        fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+        color = if (active) colors.paper else colors.ink2,
+    )
 }
 
-@Composable
-private fun CountLegendItem(color: Color, label: String, count: Int) {
-    val colors = Obs.colors
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Box(Modifier.size(8.dp).background(color, CircleShape))
-        Text(
-            text = "$label $count",
-            fontFamily = Obs.mono,
-            fontSize = 12.sp,
-            color = colors.ink2,
-        )
-    }
-}
-
-@Composable
-private fun CompoundHighlightsCard(apoe: ApoeSynthesis?, mthfr: MthfrSynthesis?) {
-    val colors = Obs.colors
-    Column(
-        modifier = Modifier.fillMaxWidth().obsCard(),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        ObsTag("COMPOUND HIGHLIGHTS")
-
-        apoe?.let { a ->
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "APOE Haplotype",
-                        fontFamily = Obs.serif,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.ink,
-                        modifier = Modifier.weight(1f),
-                    )
-                    MonoBadge(text = a.haplotype, accent = colors.ink)
-                    MagnitudePill(magnitude = a.magnitude)
-                }
-                Text(
-                    text = "rs429358 ${a.rs429358} · rs7412 ${a.rs7412}",
-                    fontFamily = Obs.mono,
-                    fontSize = 11.sp,
-                    color = colors.muted,
-                )
-                Text(
-                    text = a.summary,
-                    fontFamily = Obs.prose,
-                    fontSize = 13.sp,
-                    color = colors.ink2,
-                )
-            }
-        }
-
-        if (apoe != null && mthfr != null) {
-            Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.rule))
-        }
-
-        mthfr?.let { m ->
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "MTHFR Methylation",
-                        fontFamily = Obs.serif,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.ink,
-                        modifier = Modifier.weight(1f),
-                    )
-                    MagnitudePill(magnitude = m.magnitude)
-                }
-                Text(
-                    text = "${m.label} · rs1801133 ${m.c677tGenotype} · rs1801131 ${m.a1298cGenotype}",
-                    fontFamily = Obs.mono,
-                    fontSize = 11.sp,
-                    color = colors.muted,
-                )
-                Text(
-                    text = m.summary,
-                    fontFamily = Obs.prose,
-                    fontSize = 13.sp,
-                    color = colors.ink2,
-                )
-            }
-        }
-    }
-}
+// ── Live 595k SNP Lookup Card ─────────────────────────────────────────────────
 
 @Composable
 private fun SnpLookupCard(
@@ -722,14 +570,22 @@ private fun SnpLookupCard(
     result: DnaLookupResult?,
     error: String?,
     onLookup: () -> Unit,
+    onQuickLookup: (String) -> Unit,
     onClear: () -> Unit,
 ) {
     val colors = Obs.colors
     Column(
-        modifier = Modifier.fillMaxWidth().obsCard(padding = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxWidth().obsCard(padding = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         ObsTag("LIVE 595K SNP LOOKUP")
+        Text(
+            text = "Query any rsID or chromosome coordinate (chr:pos) directly across your full VCF on your homelab hub.",
+            fontFamily = Obs.prose,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            color = colors.ink2,
+        )
 
         Row(
             Modifier.fillMaxWidth(),
@@ -744,9 +600,9 @@ private fun SnpLookupCard(
             ) {
                 if (query.isEmpty()) {
                     Text(
-                        text = "Lookup any rsID (e.g. rs4988235)",
+                        text = "Lookup rsID (e.g. rs4988235) or chr:pos",
                         fontFamily = Obs.mono,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         color = colors.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -768,12 +624,29 @@ private fun SnpLookupCard(
                 )
             }
             InlineActionPill(
-                label = if (busy) "…" else "go",
+                label = if (busy) "..." else "go",
                 enabled = !busy && query.isNotBlank(),
                 onClick = onLookup,
             )
             if (query.isNotEmpty() || result != null || error != null) {
-                InlineActionPill(label = "×", enabled = !busy, onClick = onClear)
+                InlineActionPill(label = "x", enabled = !busy, onClick = onClear)
+            }
+        }
+
+        // Quick example rsID pills
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            for (sample in EXAMPLE_LOOKUP_RSIDS) {
+                FilterChip(
+                    label = sample,
+                    active = query.trim().equals(sample, ignoreCase = true),
+                    accent = colors.ink,
+                    onClick = { onQuickLookup(sample) },
+                )
             }
         }
 
@@ -787,7 +660,7 @@ private fun SnpLookupCard(
                 val geno = when {
                     v.noCall -> "no-call"
                     v.alleles.isNotEmpty() -> v.alleles.joinToString("")
-                    else -> "—"
+                    else -> "--"
                 }
                 val ann = result.annotation
                 Column(
@@ -810,9 +683,9 @@ private fun SnpLookupCard(
                             color = colors.ink,
                             modifier = Modifier.weight(1f),
                         )
-                        MonoBadge(text = geno, accent = if (v.noCall) colors.muted else colors.ink)
+                        DnaMonoBadge(text = geno, accent = if (v.noCall) colors.muted else colors.ink)
                         ann?.interp?.let { interp ->
-                            MagnitudePill(magnitude = interp.magnitude)
+                            DnaMagnitudePill(magnitude = interp.magnitude)
                         }
                     }
 
@@ -822,7 +695,7 @@ private fun SnpLookupCard(
                         }
                         if (!v.ref.isNullOrBlank() || !v.alt.isNullOrBlank()) {
                             if (isNotEmpty()) append(" · ")
-                            append("ref ${v.ref ?: "—"} / alt ${v.alt ?: "—"}")
+                            append("ref ${v.ref ?: "--"} / alt ${v.alt ?: "--"}")
                         }
                     }
                     if (locus.isNotEmpty()) {
@@ -860,14 +733,22 @@ private fun SnpLookupCard(
                 }
             }
         }
+
+        Text(
+            text = "All lookups stay between your phone and your self-hosted hub. Zero genome data is sent to third parties.",
+            fontFamily = Obs.prose,
+            fontSize = 11.sp,
+            color = colors.muted,
+        )
     }
 }
 
+// ── Trait Explorer Sub-Components ─────────────────────────────────────────────
+
 @Composable
-private fun CategoryFilterStrip(
+private fun TraitFilterStrip(
     selected: String,
     insights: DnaInsights,
-    scoreCount: Int,
     categories: List<String>,
     onSelect: (String) -> Unit,
 ) {
@@ -880,36 +761,78 @@ private fun CategoryFilterStrip(
     ) {
         FilterChip(
             label = "All (${insights.matchedCount})",
-            active = selected == FILTER_ALL,
+            active = selected == DnaPanelsEngine.FILTER_ALL,
             accent = colors.ink,
-            onClick = { onSelect(FILTER_ALL) },
+            onClick = { onSelect(DnaPanelsEngine.FILTER_ALL) },
         )
         FilterChip(
             label = "Watch (${insights.watchCount})",
-            active = selected == FILTER_WATCH,
+            active = selected == DnaPanelsEngine.FILTER_WATCH,
             accent = if (insights.watchCount > 0) colors.bad else colors.muted,
-            onClick = { onSelect(FILTER_WATCH) },
+            onClick = { onSelect(DnaPanelsEngine.FILTER_WATCH) },
         )
         FilterChip(
             label = "Good (${insights.goodCount})",
-            active = selected == FILTER_GOOD,
+            active = selected == DnaPanelsEngine.FILTER_GOOD,
             accent = if (insights.goodCount > 0) colors.good else colors.muted,
-            onClick = { onSelect(FILTER_GOOD) },
-        )
-        FilterChip(
-            label = "Scores ($scoreCount)",
-            active = selected == FILTER_SCORES,
-            accent = colors.ink,
-            onClick = { onSelect(FILTER_SCORES) },
+            onClick = { onSelect(DnaPanelsEngine.FILTER_GOOD) },
         )
         for (cat in categories) {
             val matched = insights.categoryCounts[cat]?.matched ?: 0
             FilterChip(
-                label = "${displayCategoryName(cat)} ($matched)",
-                active = selected == cat,
+                label = "${DnaPanelsEngine.displayCategoryName(cat)} ($matched)",
+                active = selected.equals(cat, ignoreCase = true),
                 accent = colors.ink,
                 onClick = { onSelect(cat) },
             )
+        }
+    }
+}
+
+@Composable
+private fun TraitSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onClear: () -> Unit,
+) {
+    val colors = Obs.colors
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .background(colors.rule.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        ) {
+            if (query.isEmpty()) {
+                Text(
+                    text = "Filter traits by gene, name, or rsID",
+                    fontFamily = Obs.mono,
+                    fontSize = 12.sp,
+                    color = colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = TextStyle(fontFamily = Obs.mono, fontSize = 12.sp, color = colors.ink),
+                cursorBrush = SolidColor(colors.ink),
+                keyboardOptions = KeyboardOptions(
+                    autoCorrectEnabled = false,
+                    keyboardType = KeyboardType.Ascii,
+                    imeAction = ImeAction.Done,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (query.isNotEmpty()) {
+            InlineActionPill(label = "x", enabled = true, onClick = onClear)
         }
     }
 }
@@ -947,13 +870,13 @@ private fun TraitCard(
     onToggle: () -> Unit,
 ) {
     val colors = Obs.colors
-    val isMatched = trait.found && !trait.noCall
+    val isMatched = DnaPanelsEngine.isMatched(trait)
     val mag = DnaRepository.normalizeMagnitude(trait.interp?.magnitude)
     val genoDisplay = when {
-        !trait.found -> "—"
+        !trait.found -> "--"
         trait.noCall -> "no-call"
         !trait.genotype.isNullOrBlank() -> trait.genotype
-        else -> "—"
+        else -> "--"
     }
 
     val interpNote = trait.interp?.note?.trim()?.takeIf { it.isNotEmpty() }
@@ -984,7 +907,7 @@ private fun TraitCard(
                 )
                 val meta = listOfNotNull(
                     trait.rsid.takeIf { it.isNotBlank() },
-                    trait.category.takeIf { it.isNotBlank() }?.let(::displayCategoryName),
+                    trait.category.takeIf { it.isNotBlank() }?.let(DnaPanelsEngine::displayCategoryName),
                 ).joinToString(" · ")
                 if (meta.isNotEmpty()) {
                     Text(meta, fontFamily = Obs.mono, fontSize = 11.sp, color = colors.muted)
@@ -994,14 +917,14 @@ private fun TraitCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                MonoBadge(
+                DnaMonoBadge(
                     text = genoDisplay,
                     accent = if (isMatched) colors.ink else colors.muted,
                 )
                 if (isMatched) {
-                    MagnitudePill(magnitude = mag)
+                    DnaMagnitudePill(magnitude = mag)
                 } else {
-                    MonoBadge(text = if (trait.noCall) "no-call" else "missing", accent = colors.muted)
+                    DnaMonoBadge(text = if (trait.noCall) "no-call" else "missing", accent = colors.muted)
                 }
             }
         }
@@ -1023,9 +946,9 @@ private fun TraitCard(
                 )
                 if (hasDetails) {
                     Text(
-                        text = if (expanded) "▴" else "▾",
+                        text = if (expanded) "less" else "more",
                         fontFamily = Obs.mono,
-                        fontSize = 12.sp,
+                        fontSize = 10.sp,
                         color = colors.muted,
                     )
                 }
@@ -1052,173 +975,7 @@ private fun TraitCard(
     }
 }
 
-@Composable
-private fun ScoreCard(
-    score: DnaScoreResult,
-    showAllContributors: Boolean,
-    onToggleContributors: () -> Unit,
-) {
-    val colors = Obs.colors
-    val band = score.band
-    val bandMag = DnaRepository.normalizeMagnitude(band?.magnitude)
-    val bandAccent = magnitudeColor(bandMag)
-
-    val coverageFrac = when {
-        score.fraction != null && score.fraction.isFinite() -> score.fraction.coerceIn(0.0, 1.0)
-        score.total > 0 -> (score.matched.toDouble() / score.total.toDouble()).coerceIn(0.0, 1.0)
-        else -> 0.0
-    }
-    val coveragePct = (coverageFrac * 100.0).roundToInt()
-
-    val sortedContributors = remember(score.contributors) {
-        score.contributors.sortedByDescending { abs(it.contribution) }
-    }
-    val shownContributors = if (showAllContributors) sortedContributors else sortedContributors.take(5)
-
-    Column(
-        modifier = Modifier.fillMaxWidth().obsCard(padding = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = score.name.ifBlank { score.id },
-                    fontFamily = Obs.serif,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.ink,
-                )
-                val meta = listOfNotNull(
-                    score.source.takeIf { it.isNotBlank() }?.uppercase(Locale.US),
-                    score.id.takeIf { it.isNotBlank() },
-                    score.category.takeIf { it.isNotBlank() }?.let(::displayCategoryName),
-                    score.genomeBuild?.takeIf { it.isNotBlank() },
-                ).joinToString(" · ")
-                if (meta.isNotEmpty()) {
-                    Text(meta, fontFamily = Obs.mono, fontSize = 10.sp, color = colors.muted)
-                }
-            }
-            band?.label?.takeIf { it.isNotBlank() }?.let { label ->
-                MagnitudePill(magnitude = bandMag, customLabel = label)
-            }
-        }
-
-        score.traitReported?.takeIf { it.isNotBlank() && !it.equals(score.name, ignoreCase = true) }?.let { reported ->
-            Text(reported, fontFamily = Obs.prose, fontSize = 12.sp, color = colors.muted)
-        }
-
-        // Value + metric readout
-        val metricLabel = listOfNotNull(
-            score.metric?.takeIf { it.isNotBlank() },
-            score.weightType?.takeIf { it.isNotBlank() },
-        ).joinToString(" · ").ifEmpty { "score" }
-        ObsStat(
-            label = metricLabel,
-            value = formatScoreValue(score.value),
-            accent = if (band != null) bandAccent else colors.ink,
-        )
-
-        // SNP Coverage bar
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(
-                    text = "${score.matched} / ${score.total} SNPs matched ($coveragePct%)",
-                    fontFamily = Obs.mono,
-                    fontSize = 11.sp,
-                    color = colors.ink2,
-                )
-                if (score.ambiguous > 0 || score.mismatched > 0) {
-                    Text(
-                        text = "${score.ambiguous} ambig · ${score.mismatched} mismatch",
-                        fontFamily = Obs.mono,
-                        fontSize = 10.sp,
-                        color = colors.muted,
-                    )
-                }
-            }
-            CoverageBar(fraction = coverageFrac.toFloat(), accent = bandAccent)
-        }
-
-        score.note?.takeIf { it.isNotBlank() }?.let { note ->
-            Text(note, fontFamily = Obs.prose, fontSize = 12.sp, color = colors.ink2)
-        }
-
-        if (shownContributors.isNotEmpty()) {
-            Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.rule))
-            ObsTag("TOP CONTRIBUTORS")
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                for (c in shownContributors) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = c.rsid.ifBlank { "—" },
-                            fontFamily = Obs.mono,
-                            fontSize = 11.sp,
-                            color = colors.ink,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = "${c.effectAllele} ×${c.dosage}",
-                            fontFamily = Obs.mono,
-                            fontSize = 11.sp,
-                            color = colors.muted,
-                        )
-                        val contribSign = if (c.contribution >= 0.0) "+" else ""
-                        val contribColor = when {
-                            abs(c.contribution) < 1e-6 -> colors.muted
-                            c.contribution > 0.0 -> colors.ink
-                            else -> colors.ink2
-                        }
-                        Text(
-                            text = "$contribSign${"%.3f".format(Locale.US, c.contribution)}",
-                            fontFamily = Obs.mono,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = contribColor,
-                        )
-                    }
-                }
-            }
-            if (sortedContributors.size > 5) {
-                Text(
-                    text = if (showAllContributors) {
-                        "show fewer contributors"
-                    } else {
-                        "show all ${sortedContributors.size} contributors"
-                    },
-                    fontFamily = Obs.mono,
-                    fontSize = 11.sp,
-                    color = colors.link,
-                    modifier = Modifier.clickable(onClick = onToggleContributors),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CoverageBar(fraction: Float, accent: Color, height: Dp = 6.dp) {
-    val colors = Obs.colors
-    Canvas(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(height)
-            .clip(RoundedCornerShape(height / 2)),
-    ) {
-        drawRect(colors.rule, size = size)
-        val clamped = fraction.coerceIn(0f, 1f)
-        if (clamped > 0f) {
-            drawRect(accent.copy(alpha = 0.78f), size = Size(size.width * clamped, size.height))
-        }
-    }
-}
+// ── EBI PGS Catalog Fetcher Card ──────────────────────────────────────────────
 
 @Composable
 private fun PgsFetcherCard(
@@ -1273,13 +1030,13 @@ private fun PgsFetcherCard(
                 )
             }
             InlineActionPill(
-                label = if (busy) "…" else "fetch",
+                label = if (busy) "..." else "fetch",
                 enabled = !busy && pgsInput.isNotBlank(),
                 onClick = onFetch,
             )
         }
         Text(
-            text = "Downloads public EBI PGS Catalog weights onto your hub and re-scores locally — zero DNA leaves your server.",
+            text = "Downloads public EBI PGS Catalog weights onto your hub and re-scores locally. Zero DNA leaves your server.",
             fontFamily = Obs.prose,
             fontSize = 12.sp,
             color = colors.muted,
@@ -1294,8 +1051,6 @@ private fun PgsFetcherCard(
         }
     }
 }
-
-// ── Quiet Ink Micro-Atoms & Formatting Helpers ────────────────────────────────
 
 @Composable
 private fun InlineActionPill(label: String, enabled: Boolean = true, onClick: () -> Unit) {
@@ -1314,74 +1069,4 @@ private fun InlineActionPill(label: String, enabled: Boolean = true, onClick: ()
         fontWeight = FontWeight.Medium,
         color = colors.ink,
     )
-}
-
-@Composable
-private fun MonoBadge(text: String, accent: Color) {
-    val colors = Obs.colors
-    val shape = RoundedCornerShape(5.dp)
-    Text(
-        text = text,
-        modifier = Modifier
-            .border(BorderStroke(1.dp, colors.rule), shape)
-            .background(colors.rule.copy(alpha = 0.25f), shape)
-            .padding(horizontal = 7.dp, vertical = 2.dp),
-        fontFamily = Obs.mono,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Medium,
-        color = accent,
-    )
-}
-
-@Composable
-private fun MagnitudePill(magnitude: String, customLabel: String? = null) {
-    val norm = DnaRepository.normalizeMagnitude(magnitude)
-    val accent = magnitudeColor(norm)
-    val label = customLabel ?: norm
-    val shape = RoundedCornerShape(5.dp)
-    Text(
-        text = label.lowercase(Locale.US),
-        modifier = Modifier
-            .border(BorderStroke(1.dp, accent.copy(alpha = 0.45f)), shape)
-            .background(accent.copy(alpha = 0.12f), shape)
-            .padding(horizontal = 7.dp, vertical = 2.dp),
-        fontFamily = Obs.mono,
-        fontSize = 10.sp,
-        fontWeight = FontWeight.Medium,
-        color = accent,
-    )
-}
-
-@Composable
-private fun magnitudeColor(magnitude: String): Color {
-    val colors = Obs.colors
-    return when (DnaRepository.normalizeMagnitude(magnitude)) {
-        "good" -> colors.good
-        "watch" -> colors.bad
-        else -> colors.muted
-    }
-}
-
-private fun magnitudeSortRank(magnitude: String?): Int = when (DnaRepository.normalizeMagnitude(magnitude)) {
-    "watch" -> 0
-    "good" -> 1
-    else -> 2
-}
-
-private fun displayCategoryName(raw: String): String {
-    val trimmed = raw.trim()
-    if (trimmed.isEmpty()) return "Other"
-    return trimmed.replaceFirstChar { ch ->
-        if (ch.isLowerCase()) ch.titlecase(Locale.US) else ch.toString()
-    }
-}
-
-private fun formatScoreValue(value: Double?): String {
-    if (value == null || !value.isFinite()) return "—"
-    val absVal = abs(value)
-    return when {
-        absVal >= 100.0 -> "%.1f".format(Locale.US, value)
-        absVal >= 10.0 -> "%.2f".format(Locale.US, value)
-        else -> "%.3f".format(Locale.US, value)
-    }
 }
