@@ -22,7 +22,7 @@ object DashboardPresetsEngine {
 
     private val NON_ALNUM_REGEX = Regex("[^a-z0-9]+")
 
-    /** Ten curated built-in presets shipped with every install in canonical display order. */
+    /** Twelve curated built-in presets shipped with every install in canonical display order. */
     val BUILT_IN_PRESETS: List<DashboardPreset> = listOf(
         DashboardPreset(
             id = "daily_overview",
@@ -182,6 +182,41 @@ object DashboardPresetsEngine {
                 "overview:vitals",
                 "trend:stored_average_hrv",
                 "ring:ring_battery_drain",
+            ),
+            builtIn = true,
+        ),
+        DashboardPreset(
+            id = "visual_studio",
+            name = "Visual Studio",
+            tagline = "Radar, polar clock, streamgraph, calendar grid, chord flow, and DNA synergy",
+            widgetIds = listOf(
+                "recovery:biometric_radar",
+                "recovery:daytime_restorative_ribbon",
+                "rhythm:polar_energy_rose",
+                "recovery:training_quadrant_trail",
+                "sleep:sleep_architecture_stream",
+                "rhythm:consistency_calendar_grid",
+                "sleep:sleep_stage_transitions",
+                "links:nocturnal_temp_hr_curve",
+                "links:bedtime_sweet_spot",
+                "dna:dna_ring_synergy",
+            ),
+            builtIn = true,
+        ),
+        DashboardPreset(
+            id = "oura_today",
+            name = "Oura Today",
+            tagline = "Today summary, daytime restorative state, pace cone, radar, and overnight curves",
+            widgetIds = listOf(
+                "overview:today",
+                "overview:vitals",
+                "recovery:daytime_restorative_ribbon",
+                "activity:intraday_pace_cone",
+                "recovery:biometric_radar",
+                "heart:nocturnal_hrv_curve",
+                "links:nocturnal_temp_hr_curve",
+                "sleep:overnight_restlessness",
+                "body:body_symptom_radar",
             ),
             builtIn = true,
         ),

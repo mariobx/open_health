@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import md.thomas.openoura.aggregations.SleepTimingBarsChart
 import md.thomas.openoura.aggregations.formatClockHour
+import md.thomas.openoura.cards.core.AllTimeSeriesData
 import md.thomas.openoura.cards.core.DomainCard
 import md.thomas.openoura.cards.core.StatRow
 import md.thomas.openoura.ui.Obs
@@ -32,7 +33,10 @@ private fun fmtSignedMinutes(min: Double?): String {
 // ── Section 1: Duration ─────────────────────────────────────────────────────────────────────
 
 @Composable
-fun SleepDurationNeedCard(result: SleepDurationNeedResult) {
+fun SleepDurationNeedCard(
+    result: SleepDurationNeedResult,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     DomainCard(
         title = "Sleep vs Need",
@@ -42,6 +46,7 @@ fun SleepDurationNeedCard(result: SleepDurationNeedResult) {
         method = "Sums your sleep per wake date over the latest 14 recorded days (time asleep when staged, otherwise time in bed) and compares each night with your 90 day personal need or age matched NSF target and the 7 hour adult minimum.",
         citation = "Watson 2015",
         headline = fmtHours(result.meanHours),
+        allTimeSeries = allTimeSeries,
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SleepDurationNeedChart(result)
@@ -250,7 +255,10 @@ fun SleepRegularityCard(result: SleepRegularityCardResult) {
 // ── Section 3: Continuity ───────────────────────────────────────────────────────────────────
 
 @Composable
-fun SleepEfficiencyCard(result: SleepEfficiencyResult) {
+fun SleepEfficiencyCard(
+    result: SleepEfficiencyResult,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     DomainCard(
         title = "Sleep Efficiency",
         question = "What share of your time in bed is spent actually asleep?",
@@ -259,6 +267,7 @@ fun SleepEfficiencyCard(result: SleepEfficiencyResult) {
         method = "Tracks the share of time in bed you spend actually asleep (using stored efficiency or smoothed sleep stages) against the 85% target and 75% low efficiency line.",
         citation = "Ohayon 2017",
         headline = result.meanEfficiencyPct?.let { "${fmt(it, 0)}%" },
+        allTimeSeries = allTimeSeries,
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SleepEfficiencyChart(result)

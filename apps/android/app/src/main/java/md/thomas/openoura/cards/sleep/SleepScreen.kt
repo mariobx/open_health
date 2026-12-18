@@ -7,6 +7,8 @@ import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.DataDomain
 import md.thomas.openoura.cards.core.DomainCardEntry
 import md.thomas.openoura.cards.core.DomainScreen
+import md.thomas.openoura.cards.core.SummaryAllTimeSeries
+import md.thomas.openoura.trends.TrendMetric
 
 private const val SEC_DURATION = "Duration"
 private const val SEC_TIMING = "Timing"
@@ -20,11 +22,14 @@ private val SLEEP_SECTIONS = listOf(
     SEC_STAGES,
 )
 
-/** Builds all 13 Sleep domain card entries lazily (each card computes only when composed). */
+/** Builds all 16 Sleep domain card entries lazily (each card computes only when composed). */
 fun buildSleepCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
     // Duration (4 cards)
     DomainCardEntry("sleep_duration_need", SEC_DURATION) {
-        SleepDurationNeedCard(remember(ctx.summary) { computeSleepDurationNeed(ctx.summary) })
+        SleepDurationNeedCard(
+            result = remember(ctx.summary) { computeSleepDurationNeed(ctx.summary) },
+            allTimeSeries = remember(ctx.summary) { SummaryAllTimeSeries.forTrend(ctx.summary, TrendMetric.SLEEP_DURATION) },
+        )
     },
     DomainCardEntry("sleep_debt", SEC_DURATION) {
         SleepDebtCard(remember(ctx.summary) { computeSleepDebtCard(ctx.summary) })
@@ -47,7 +52,10 @@ fun buildSleepCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
     },
     // Continuity (3 cards)
     DomainCardEntry("sleep_efficiency", SEC_CONTINUITY) {
-        SleepEfficiencyCard(remember(ctx.summary) { computeSleepEfficiency(ctx.summary) })
+        SleepEfficiencyCard(
+            result = remember(ctx.summary) { computeSleepEfficiency(ctx.summary) },
+            allTimeSeries = remember(ctx.summary) { SummaryAllTimeSeries.sleepEfficiency(ctx.summary) },
+        )
     },
     DomainCardEntry("sleep_sol_waso", SEC_CONTINUITY) {
         LatencyWasoCard(remember(ctx.summary) { computeLatencyAndWaso(ctx.summary) })
@@ -65,9 +73,9 @@ fun buildSleepCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
     DomainCardEntry("sleep_cycles_rem_latency", SEC_STAGES) {
         CyclesRemLatencyCard(remember(ctx.summary) { computeCyclesAndRemLatency(ctx.summary) })
     },
-)
+) + buildExtraSleepCards(ctx)
 
-/** Sleep domain screen: 13 research-backed cards across Duration, Timing, Continuity, and Stages. */
+/** Sleep domain screen: 16 research-backed cards across Duration, Timing, Continuity, and Stages. */
 @Composable
 fun SleepScreen(ctx: CardContext, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val cards = remember(ctx) { buildSleepCardEntries(ctx) }

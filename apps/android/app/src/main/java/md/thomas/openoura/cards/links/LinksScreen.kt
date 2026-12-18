@@ -55,10 +55,10 @@ fun buildLinksCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
     DomainCardEntry("links_lag_explorer", "Dynamics") {
         LagExplorerCard(remember(ctx.summary) { buildLagExplorer(ctx.summary) })
     },
-)
+) + buildExtraLinksCards(ctx)
 
 /**
- * Links domain screen: 13 cross-metric cards organized into Overview, Drivers, Experiments,
+ * Links domain screen: 15 cross-metric cards organized into Overview, Drivers, Experiments,
  * and Dynamics. Every card analyzes relationships between two or more distinct metrics.
  */
 @Composable

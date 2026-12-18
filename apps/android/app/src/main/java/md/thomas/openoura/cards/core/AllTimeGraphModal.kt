@@ -53,6 +53,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import md.thomas.openoura.data.Summary
+import md.thomas.openoura.trends.IncreaseEffect
+import md.thomas.openoura.trends.SummaryTrendAdapter
+import md.thomas.openoura.trends.TrendMetric
+import md.thomas.openoura.trends.TrendTimeRange
 import md.thomas.openoura.ui.Obs
 import md.thomas.openoura.ui.monotonePath
 import md.thomas.openoura.ui.obsCard
@@ -98,6 +103,88 @@ data class AllTimeWindowStats(
     val endDay: String,
     val totalRecordedDays: Int,
 )
+
+/**
+ * Convenience extractors building full all-time [AllTimeSeriesData] directly from [Summary]
+ * so Domain cards and Trend widgets can offer 1-tap full-screen 7D / 30D / 90D / 1Y / ALL zoom.
+ */
+object SummaryAllTimeSeries {
+
+    fun forTrend(summary: Summary, metric: TrendMetric): AllTimeSeriesData? {
+        val full = SummaryTrendAdapter.buildBundle(
+            summary = summary,
+            metric = metric,
+            range = TrendTimeRange.ALL,
+        )
+        val pts = full.points.mapNotNull { pt ->
+            val v = pt.value
+            if (v.isFinite()) {
+                AllTimePoint(
+                    day = pt.localDay.toString(),
+                    value = v,
+                    label = metric.formatValue(v),
+                )
+            } else {
+                null
+            }
+        }
+        if (pts.isEmpty()) return null
+        return AllTimeSeriesData(
+            title = "${metric.title} All Time",
+            unit = metric.unit,
+            points = pts,
+            higherIsBetter = metric.increaseEffect == IncreaseEffect.GOOD,
+        )
+    }
+
+    fun sleepEfficiency(summary: Summary): AllTimeSeriesData? {
+        val byDay = linkedMapOf<String, Pair<Double, Double>>()
+        for (night in summary.nights) {
+            val day = night.end?.take(10) ?: night.start?.take(10) ?: continue
+            val eff = night.efficiency?.takeIf { it.isFinite() && it in 1.0..100.0 } ?: continue
+            val weight = night.inBedH?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+            val prev = byDay[day]
+            if (prev == null || weight > prev.first) {
+                byDay[day] = weight to eff
+            }
+        }
+        val pts = byDay.entries
+            .sortedBy { it.key }
+            .map { (day, pair) -> AllTimePoint(day = day, value = pair.second, label = "${pair.second.roundToInt()}%") }
+        if (pts.isEmpty()) return null
+        return AllTimeSeriesData(
+            title = "Sleep Efficiency All Time",
+            unit = "%",
+            points = pts,
+            higherIsBetter = true,
+        )
+    }
+
+    fun breathRate(summary: Summary): AllTimeSeriesData? {
+        val byDay = linkedMapOf<String, Pair<Double, Double>>()
+        for (night in summary.nights) {
+            val day = night.end?.take(10) ?: night.start?.take(10) ?: continue
+            val br = night.breathRate?.takeIf { it.isFinite() && it in 5.0..40.0 } ?: continue
+            val weight = night.inBedH?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+            val prev = byDay[day]
+            if (prev == null || weight > prev.first) {
+                byDay[day] = weight to br
+            }
+        }
+        val pts = byDay.entries
+            .sortedBy { it.key }
+            .map { (day, pair) ->
+                AllTimePoint(day = day, value = pair.second, label = String.format(Locale.US, "%.1f br/m", pair.second))
+            }
+        if (pts.isEmpty()) return null
+        return AllTimeSeriesData(
+            title = "Breath Rate All Time",
+            unit = "br/m",
+            points = pts,
+            higherIsBetter = false,
+        )
+    }
+}
 
 /**
  * Pure-JVM windowing, percentile summary, and peak-preserving downsampling engine

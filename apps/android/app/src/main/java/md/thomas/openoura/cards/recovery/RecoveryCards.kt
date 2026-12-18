@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -21,6 +22,8 @@ import md.thomas.openoura.cards.core.CardState
 import md.thomas.openoura.cards.core.DomainCard
 import md.thomas.openoura.cards.core.DomainCardEntry
 import md.thomas.openoura.cards.core.StatRow
+import md.thomas.openoura.cards.core.SummaryAllTimeSeries
+import md.thomas.openoura.trends.TrendMetric
 import md.thomas.openoura.ui.Obs
 import md.thomas.openoura.ui.fmt
 import kotlin.math.roundToInt
@@ -95,6 +98,7 @@ fun buildRecoveryCards(ctx: CardContext): List<DomainCardEntry> {
                 method = "Takes the natural log of nightly RMSSD and plots your 7 day rolling average (at least 4 nights) against a prior 28 day Smallest Worthwhile Change band (mean +/- 0.5 SD, using at least 7 prior nights).",
                 citation = "Plews 2013 / Buchheit 2014",
                 headline = corridor.state,
+                allTimeSeries = remember(summary) { SummaryAllTimeSeries.forTrend(summary, TrendMetric.HRV) },
             ) {
                 LnRmssdCorridorChart(corridor = corridor)
             }
@@ -151,6 +155,7 @@ fun buildRecoveryCards(ctx: CardContext): List<DomainCardEntry> {
                 method = "Compares tonight's resting HR against your prior 14 day and 60 day medians using a MAD scaled z score (1.4826 * MAD, minimum scale 1.5 bpm). Flags Rested (<= -0.5 SD), Normal, Elevated (1.0 to 2.0 SD), or High strain (>= 2.0 SD above usual).",
                 citation = "Buchheit 2014",
                 headline = rhrDev.delta60Bpm?.let { "%+.1f bpm".format(it) },
+                allTimeSeries = remember(summary) { SummaryAllTimeSeries.forTrend(summary, TrendMetric.RESTING_HR) },
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     RhrDeviationChart(rhr = rhrDev)
@@ -411,7 +416,7 @@ fun buildRecoveryCards(ctx: CardContext): List<DomainCardEntry> {
                 }
             }
         },
-    )
+    ) + buildExtraRecoveryCards(ctx)
 }
 
 private fun formatCompactLoad(v: Double?): String {

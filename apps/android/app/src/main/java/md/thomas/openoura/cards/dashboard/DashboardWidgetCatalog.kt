@@ -5,8 +5,8 @@ import md.thomas.openoura.trends.TrendMetric
 import java.util.Locale
 
 /**
- * Pure JVM registry of all 128 pinnable Dashboard widgets across Overview summaries (5),
- * the 8 wearable data domains (103), Trend Engine charts (9), and DNA Lab panels (11).
+ * Pure JVM registry of all 142 pinnable Dashboard widgets across Overview summaries (5),
+ * the 8 wearable data domains (116), Trend Engine charts (9), and DNA Lab panels (12).
  *
  * Every ID uses a stable `<namespace>:<key>` format matching the real entry keys emitted
  * by each domain builder, [TrendMetric.id], and DNA Lab panel renderer.
@@ -181,6 +181,22 @@ object DashboardWidgetCatalog {
             domain = DataDomain.HEART,
             dayOneLive = false,
         ),
+        DashboardWidgetSpec(
+            id = "${HEART_PREFIX}nocturnal_hrv_curve",
+            title = "Overnight HRV Curve",
+            subtitle = "Hour by hour overnight HRV curve compared with your 14 night normal range.",
+            group = WidgetGroup.HEART,
+            domain = DataDomain.HEART,
+            dayOneLive = false,
+        ),
+        DashboardWidgetSpec(
+            id = "${HEART_PREFIX}aerobic_efficiency",
+            title = "Aerobic Efficiency",
+            subtitle = "Daily movement output per beat above resting heart rate across 30d, 90d, and all time.",
+            group = WidgetGroup.HEART,
+            domain = DataDomain.HEART,
+            dayOneLive = false,
+        ),
     )
 
     private val sleepWidgets: List<DashboardWidgetSpec> = listOf(
@@ -284,6 +300,30 @@ object DashboardWidgetCatalog {
             id = "${SLEEP_PREFIX}sleep_cycles_rem_latency",
             title = "Cycles & REM Latency",
             subtitle = "Completed 90 minute sleep cycles and minutes until first REM.",
+            group = WidgetGroup.SLEEP,
+            domain = DataDomain.SLEEP,
+            dayOneLive = false,
+        ),
+        DashboardWidgetSpec(
+            id = "${SLEEP_PREFIX}sleep_architecture_stream",
+            title = "Sleep Stage Stream",
+            subtitle = "Stacked Deep, REM, Light, and Awake streamgraph across 7d, 30d, 90d, and all time.",
+            group = WidgetGroup.SLEEP,
+            domain = DataDomain.SLEEP,
+            dayOneLive = false,
+        ),
+        DashboardWidgetSpec(
+            id = "${SLEEP_PREFIX}sleep_stage_transitions",
+            title = "Stage Transitions",
+            subtitle = "Directed chord flow showing how your sleep shifts between Deep, REM, Light, and Awake.",
+            group = WidgetGroup.SLEEP,
+            domain = DataDomain.SLEEP,
+            dayOneLive = false,
+        ),
+        DashboardWidgetSpec(
+            id = "${SLEEP_PREFIX}overnight_restlessness",
+            title = "Overnight Restlessness",
+            subtitle = "Minute by minute overnight movement spikes and stillness consolidation strip.",
             group = WidgetGroup.SLEEP,
             domain = DataDomain.SLEEP,
             dayOneLive = false,
@@ -395,6 +435,14 @@ object DashboardWidgetCatalog {
             domain = DataDomain.ACTIVITY,
             dayOneLive = false,
         ),
+        DashboardWidgetSpec(
+            id = "${ACTIVITY_PREFIX}intraday_pace_cone",
+            title = "Daily Movement Pace",
+            subtitle = "Cumulative daytime movement pace vs your 14 day band with bedtime projection.",
+            group = WidgetGroup.ACTIVITY,
+            domain = DataDomain.ACTIVITY,
+            dayOneLive = true,
+        ),
     )
 
     private val recoveryWidgets: List<DashboardWidgetSpec> = listOf(
@@ -482,6 +530,30 @@ object DashboardWidgetCatalog {
             id = "${RECOVERY_PREFIX}parasympathetic_rebound",
             title = "Rebound Speed",
             subtitle = "Days for nightly HRV to bounce back after heavy training blocks.",
+            group = WidgetGroup.RECOVERY,
+            domain = DataDomain.RECOVERY,
+            dayOneLive = false,
+        ),
+        DashboardWidgetSpec(
+            id = "${RECOVERY_PREFIX}biometric_radar",
+            title = "Biometric Balance",
+            subtitle = "6 axis spider radar comparing Sleep, HRV, RHR, Temp, Efficiency, and Activity to baseline.",
+            group = WidgetGroup.RECOVERY,
+            domain = DataDomain.RECOVERY,
+            dayOneLive = false,
+        ),
+        DashboardWidgetSpec(
+            id = "${RECOVERY_PREFIX}daytime_restorative_ribbon",
+            title = "Daytime Restorative State",
+            subtitle = "15 minute daytime river separating Restored, Relaxed, Engaged, and High Load zones.",
+            group = WidgetGroup.RECOVERY,
+            domain = DataDomain.RECOVERY,
+            dayOneLive = true,
+        ),
+        DashboardWidgetSpec(
+            id = "${RECOVERY_PREFIX}training_quadrant_trail",
+            title = "Training Zone Trail",
+            subtitle = "2D Primed, Build, Recover, and Overreach map with a 14 day trajectory trail.",
             group = WidgetGroup.RECOVERY,
             domain = DataDomain.RECOVERY,
             dayOneLive = false,
@@ -708,6 +780,22 @@ object DashboardWidgetCatalog {
             domain = DataDomain.RHYTHM,
             dayOneLive = false,
         ),
+        DashboardWidgetSpec(
+            id = "${RHYTHM_PREFIX}polar_energy_rose",
+            title = "24h Energy Clock",
+            subtitle = "24 petal polar rose plotting hourly movement intensity, pulse, and sleep arc.",
+            group = WidgetGroup.RHYTHM,
+            domain = DataDomain.RHYTHM,
+            dayOneLive = true,
+        ),
+        DashboardWidgetSpec(
+            id = "${RHYTHM_PREFIX}consistency_calendar_grid",
+            title = "Consistency Calendar",
+            subtitle = "Multi week calendar heatmap tracking Sleep, HRV, and Steps across 30d, 90d, and all time.",
+            group = WidgetGroup.RHYTHM,
+            domain = DataDomain.RHYTHM,
+            dayOneLive = false,
+        ),
     )
 
     private val linksWidgets: List<DashboardWidgetSpec> = listOf(
@@ -811,6 +899,22 @@ object DashboardWidgetCatalog {
             id = "${LINKS_PREFIX}links_lag_explorer",
             title = "Lag Explorer",
             subtitle = "Same evening (Lag 0) vs next day carryover (Lag 1) correlations.",
+            group = WidgetGroup.LINKS,
+            domain = DataDomain.LINKS,
+            dayOneLive = false,
+        ),
+        DashboardWidgetSpec(
+            id = "${LINKS_PREFIX}nocturnal_temp_hr_curve",
+            title = "Overnight Temp & HR",
+            subtitle = "Dual axis overnight skin temperature warming overlaid with heart rate drop.",
+            group = WidgetGroup.LINKS,
+            domain = DataDomain.LINKS,
+            dayOneLive = false,
+        ),
+        DashboardWidgetSpec(
+            id = "${LINKS_PREFIX}bedtime_sweet_spot",
+            title = "Bedtime Sweet Spot",
+            subtitle = "Smoothed curve pinpointing the 60 minute bedtime window with your best recovery.",
             group = WidgetGroup.LINKS,
             domain = DataDomain.LINKS,
             dayOneLive = false,
@@ -1016,10 +1120,18 @@ object DashboardWidgetCatalog {
             domain = null,
             dayOneLive = true,
         ),
+        DashboardWidgetSpec(
+            id = "${DNA_PREFIX}dna_ring_synergy",
+            title = "DNA vs Ring Synergy",
+            subtitle = "Nature vs nurture comparison matching your genetic tendencies against ring metrics.",
+            group = WidgetGroup.DNA,
+            domain = null,
+            dayOneLive = true,
+        ),
     )
 
-    /** Complete ordered catalog of all 128 pinnable Dashboard widgets. */
-    val all: List<DashboardWidgetSpec> = buildList(128) {
+    /** Complete ordered catalog of all 142 pinnable Dashboard widgets. */
+    val all: List<DashboardWidgetSpec> = buildList(142) {
         addAll(overviewWidgets)
         addAll(heartWidgets)
         addAll(sleepWidgets)

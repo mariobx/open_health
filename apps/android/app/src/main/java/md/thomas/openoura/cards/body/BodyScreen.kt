@@ -7,6 +7,8 @@ import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.DataDomain
 import md.thomas.openoura.cards.core.DomainCardEntry
 import md.thomas.openoura.cards.core.DomainScreen
+import md.thomas.openoura.cards.core.SummaryAllTimeSeries
+import md.thomas.openoura.trends.TrendMetric
 
 private const val SECTION_TEMPERATURE = "Temperature"
 private const val SECTION_BREATHING = "Breathing"
@@ -32,7 +34,10 @@ fun buildBodyCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
         RawThermalTraceCard(remember(ctx.telemetry.tempsC) { buildRawThermalCardData(ctx.telemetry.tempsC) })
     },
     DomainCardEntry("body_nightly_temp_deviation", SECTION_TEMPERATURE) {
-        NightlyTempDeviationCard(remember(ctx.summary) { computeNightlyTempDeviation(ctx.summary) })
+        NightlyTempDeviationCard(
+            data = remember(ctx.summary) { computeNightlyTempDeviation(ctx.summary) },
+            allTimeSeries = remember(ctx.summary) { SummaryAllTimeSeries.forTrend(ctx.summary, TrendMetric.SKIN_TEMP) },
+        )
     },
     DomainCardEntry("body_thermal_stability", SECTION_TEMPERATURE) {
         ThermalStabilityCard(remember(ctx.summary) { computeThermalStability(ctx.summary) })
@@ -42,14 +47,20 @@ fun buildBodyCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
     },
     // Breathing (2 cards)
     DomainCardEntry("body_respiratory_rate", SECTION_BREATHING) {
-        NocturnalBreathRateCard(remember(ctx.summary) { computeRespiratoryRate(ctx.summary) })
+        NocturnalBreathRateCard(
+            data = remember(ctx.summary) { computeRespiratoryRate(ctx.summary) },
+            allTimeSeries = remember(ctx.summary) { SummaryAllTimeSeries.breathRate(ctx.summary) },
+        )
     },
     DomainCardEntry("body_respiratory_stability", SECTION_BREATHING) {
         BreathRateStabilityCard(remember(ctx.summary) { computeRespiratoryStability(ctx.summary) })
     },
     // Oxygen (2 cards)
     DomainCardEntry("body_spo2_summary", SECTION_OXYGEN) {
-        BloodOxygenSummaryCard(remember(ctx.summary) { computeBloodOxygenSummary(ctx.summary) })
+        BloodOxygenSummaryCard(
+            data = remember(ctx.summary) { computeBloodOxygenSummary(ctx.summary) },
+            allTimeSeries = remember(ctx.summary) { SummaryAllTimeSeries.forTrend(ctx.summary, TrendMetric.BLOOD_OXYGEN) },
+        )
     },
     DomainCardEntry("body_spo2_dips", SECTION_OXYGEN) {
         OvernightOxygenDipsCard(remember(ctx.summary) { computeOvernightOxygenDips(ctx.summary) })

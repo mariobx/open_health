@@ -432,10 +432,10 @@ fun buildRhythmCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
             }
         }
     },
-)
+) + buildExtraRhythmCards(ctx)
 
 /**
- * Rhythm domain screen: 14 chronobiology, 24-hour clock, stability, and calendar cards
+ * Rhythm domain screen: 16 chronobiology, 24 hour clock, stability, and calendar cards
  * organized into four sections (`Clocks`, `Circadian`, `Stability`, `Calendar`).
  */
 @Composable

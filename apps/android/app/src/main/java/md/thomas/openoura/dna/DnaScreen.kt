@@ -49,6 +49,8 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import md.thomas.openoura.cards.core.CardContext
+import md.thomas.openoura.cards.dna.DnaSynergyCardView
 import md.thomas.openoura.ui.ActionRow
 import md.thomas.openoura.ui.EmptyNote
 import md.thomas.openoura.ui.Obs
@@ -89,7 +91,11 @@ private val EXAMPLE_LOOKUP_RSIDS = listOf(
  * - Lookup: Live 595k rsID / chr:pos lookup against the user's homelab hub
  */
 @Composable
-fun DnaScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun DnaScreen(
+    onBack: () -> Unit,
+    ctx: CardContext? = null,
+    modifier: Modifier = Modifier,
+) {
     val colors = Obs.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -346,6 +352,11 @@ fun DnaScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
 
                         when (activeTab) {
                             DnaTab.OVERVIEW -> {
+                                if (ctx != null) {
+                                    item(key = "overview-dna-ring-synergy") {
+                                        DnaSynergyCardView(ctx = ctx, dnaSuite = currentSuite)
+                                    }
+                                }
                                 item(key = "overview-coverage") {
                                     GenomeCoverageCard(model = currentSuite.coverage)
                                 }

@@ -274,10 +274,25 @@ fun AppNav(
                     )
                 }
 
-                DetailRoute.Dna -> DnaScreen(
-                    onBack = ::pop,
-                    modifier = base,
-                )
+                DetailRoute.Dna -> {
+                    val dnaCtx = s?.let { summary ->
+                        remember(summary, vm.hourlyHrRaw, vm.quickRaw, vm.livePulse, vm.rawTelemetry, vm.rawEvents) {
+                            CardContext(
+                                summary = summary,
+                                hourlyHrRaw = vm.hourlyHrRaw,
+                                quickRaw = vm.quickRaw,
+                                livePulse = vm.livePulse,
+                                telemetry = vm.rawTelemetry,
+                                events = vm.rawEvents,
+                            )
+                        }
+                    }
+                    DnaScreen(
+                        onBack = ::pop,
+                        ctx = dnaCtx,
+                        modifier = base,
+                    )
+                }
 
                 is DetailRoute.Domain -> if (s == null) {
                     pop()

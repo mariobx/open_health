@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import md.thomas.openoura.aggregations.RawThermalTraceChart
 import md.thomas.openoura.aggregations.ThermalDriftBarsChart
+import md.thomas.openoura.cards.core.AllTimeSeriesData
 import md.thomas.openoura.cards.core.DomainCard
 import md.thomas.openoura.cards.core.StatRow
 import md.thomas.openoura.ui.Obs
@@ -155,7 +156,10 @@ fun RawThermalTraceCard(data: RawThermalCardData) {
 }
 
 @Composable
-fun NightlyTempDeviationCard(data: NightlyTempDeviationResult) {
+fun NightlyTempDeviationCard(
+    data: NightlyTempDeviationResult,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     val dotTone = when {
         data.outsideUsualRange -> colors.bad
@@ -177,6 +181,7 @@ fun NightlyTempDeviationCard(data: NightlyTempDeviationResult) {
         method = "Converts nightly skin temperature to °F and compares each night against your median from up to 30 prior days (excluding tonight). Flags shifts outside your usual range at ±0.9°F (±0.5°C) or at least 2.0 MAD scaled standard deviations (1.4826 × MAD).",
         citation = "Mason 2022",
         headline = fmtSignedF(data.latestDeltaF, 1),
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             StatusLine(
@@ -281,7 +286,10 @@ fun OvernightTempCurveCard(data: OvernightTempCurveResult) {
 // ── Section 2: Breathing ────────────────────────────────────────────────────────────────────
 
 @Composable
-fun NocturnalBreathRateCard(data: RespiratoryRateResult) {
+fun NocturnalBreathRateCard(
+    data: RespiratoryRateResult,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     val dotTone = when (data.status) {
         "outside typical adult range", "above personal baseline" -> colors.bad
@@ -297,6 +305,7 @@ fun NocturnalBreathRateCard(data: RespiratoryRateResult) {
         method = "Keeps valid sleep rates (6 to 40 br/min), compares the latest night against your prior 30 day median, and plots against the typical healthy adult sleep range (12 to 20 br/min).",
         citation = "Natarajan 2021 · Chourpiliadis 2023",
         headline = data.latestRpm?.let { "${fmt(it, 1)} br/m" },
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             StatusLine(
@@ -360,7 +369,10 @@ fun BreathRateStabilityCard(data: RespiratoryStabilityResult) {
 // ── Section 3: Oxygen ───────────────────────────────────────────────────────────────────────
 
 @Composable
-fun BloodOxygenSummaryCard(data: BloodOxygenSummaryResult) {
+fun BloodOxygenSummaryCard(
+    data: BloodOxygenSummaryResult,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     val dotTone = when (data.status) {
         "below typical range" -> colors.alert
@@ -376,6 +388,7 @@ fun BloodOxygenSummaryCard(data: BloodOxygenSummaryResult) {
         method = "Keeps valid readings (70 to 100%) and reports your latest nightly average SpO2, overnight low point, personal multi night median, share at or above 95%, and wearable T90 (share below 90%).",
         citation = "Gries & Brooks 1996",
         headline = data.latestMeanPct?.let { "${fmt(it, 0)}%" },
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             StatusLine(

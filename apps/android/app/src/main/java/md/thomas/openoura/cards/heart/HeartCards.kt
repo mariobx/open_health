@@ -17,6 +17,8 @@ import md.thomas.openoura.cards.core.CardState
 import md.thomas.openoura.cards.core.DomainCard
 import md.thomas.openoura.cards.core.DomainCardEntry
 import md.thomas.openoura.cards.core.StatRow
+import md.thomas.openoura.cards.core.SummaryAllTimeSeries
+import md.thomas.openoura.trends.TrendMetric
 import md.thomas.openoura.ui.Obs
 import md.thomas.openoura.ui.fmt
 import kotlin.math.abs
@@ -59,7 +61,7 @@ fun buildHeartCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
     // Section 4: Fitness (inherited VO2max and vascular age enriched with reference norms)
     DomainCardEntry("vo2max_fitness", HEART_SECTION_FITNESS) { Vo2MaxFitnessCard(ctx) },
     DomainCardEntry("vascular_age", HEART_SECTION_FITNESS) { VascularAgeCard(ctx) },
-)
+) + buildExtraHeartCards(ctx)
 
 @Composable
 private fun CardFootnote(text: String) {
@@ -374,6 +376,7 @@ private fun RestingHrCard(ctx: CardContext) {
         method = "Tracks one lowest sleeping heart rate per wake date, calculates your median, range, and 30 day trend (with 7+ nights), and compares your median with Ostchega (2011) NHANES adult resting pulse percentiles. Sleeping lows are usually 5 to 8 bpm lower than seated daytime readings.",
         citation = "Ostchega 2011",
         headline = data.latestRhrBpm?.let { "${it.roundToInt()} bpm" },
+        allTimeSeries = remember(ctx.summary) { SummaryAllTimeSeries.forTrend(ctx.summary, TrendMetric.RESTING_HR) },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             RestingHrHistoryChart(data)

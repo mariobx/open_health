@@ -324,22 +324,25 @@ class RecoveryLoadEngineTest {
     // ── Inherited Engines & Card Wiring Verification ─────────────────────────────────────────
 
     @Test
-    fun buildRecoveryCardsCoversAllElevenUniqueKeysAndFourSections() {
+    fun buildRecoveryCardsCoversAllFourteenUniqueKeysAndFourSections() {
         val ctx = dayOneLiveContext()
         val cards = buildRecoveryCards(ctx)
 
-        assertEquals(11, cards.size)
+        assertEquals(14, cards.size)
         val keys = cards.map { it.key }.distinct()
-        assertEquals(11, keys.size)
+        assertEquals(14, keys.size)
         assertTrue("Overnight HR Drop belongs in Heart, not Recovery", "overnight_hr_drop" !in keys)
+        assertTrue("biometric_radar" in keys)
+        assertTrue("daytime_restorative_ribbon" in keys)
+        assertTrue("training_quadrant_trail" in keys)
         assertEquals(setOf("Readiness", "Autonomic", "Load", "Balance"), RECOVERY_SECTIONS.toSet())
         for (card in cards) {
             assertTrue("Unexpected section ${card.section}", card.section in RECOVERY_SECTIONS)
         }
-        assertEquals(1, cards.count { it.section == "Readiness" })
+        assertEquals(2, cards.count { it.section == "Readiness" })
         assertEquals(4, cards.count { it.section == "Autonomic" })
         assertEquals(3, cards.count { it.section == "Load" })
-        assertEquals(3, cards.count { it.section == "Balance" })
+        assertEquals(5, cards.count { it.section == "Balance" })
     }
 
     @Test

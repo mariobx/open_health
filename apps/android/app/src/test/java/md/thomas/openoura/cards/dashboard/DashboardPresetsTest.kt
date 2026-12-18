@@ -33,33 +33,33 @@ class DashboardPresetsTest {
     // ── A. Catalog Integrity & Live Domain Cross-Checks ──────────────────────────────────────
 
     @Test
-    fun `catalog contains exactly 128 widgets with zero duplicate IDs`() {
+    fun `catalog contains exactly 142 widgets with zero duplicate IDs`() {
         val all = DashboardWidgetCatalog.all
-        assertEquals(128, all.size)
+        assertEquals(142, all.size)
         val uniqueIds = all.map { it.id }.toSet()
-        assertEquals(128, uniqueIds.size)
+        assertEquals(142, uniqueIds.size)
     }
 
     @Test
     fun `catalog has exact expected counts per WidgetGroup`() {
         val expected = mapOf(
             WidgetGroup.OVERVIEW to 5,
-            WidgetGroup.HEART to 14,
-            WidgetGroup.SLEEP to 13,
-            WidgetGroup.ACTIVITY to 13,
-            WidgetGroup.RECOVERY to 11,
+            WidgetGroup.HEART to 16,
+            WidgetGroup.SLEEP to 16,
+            WidgetGroup.ACTIVITY to 14,
+            WidgetGroup.RECOVERY to 14,
             WidgetGroup.BODY to 13,
-            WidgetGroup.RHYTHM to 14,
-            WidgetGroup.LINKS to 13,
+            WidgetGroup.RHYTHM to 16,
+            WidgetGroup.LINKS to 15,
             WidgetGroup.RING to 12,
             WidgetGroup.TRENDS to 9,
-            WidgetGroup.DNA to 11,
+            WidgetGroup.DNA to 12,
         )
         assertEquals(WidgetGroup.entries.size, expected.size)
         for ((group, count) in expected) {
             assertEquals("Mismatch for $group", count, DashboardWidgetCatalog.byGroup(group).size)
         }
-        assertEquals(128, expected.values.sum())
+        assertEquals(142, expected.values.sum())
     }
 
     @Test
@@ -182,7 +182,7 @@ class DashboardPresetsTest {
     }
 
     @Test
-    fun `all 11 dna catalog keys exist and are marked Day-1 live`() {
+    fun `all 12 dna catalog keys exist and are marked Day-1 live`() {
         val expectedDnaKeys = listOf(
             "coverage",
             "category_matrix",
@@ -195,6 +195,7 @@ class DashboardPresetsTest {
             "immune",
             "sensory",
             "scores",
+            "dna_ring_synergy",
         )
         val dnaWidgets = DashboardWidgetCatalog.byGroup(WidgetGroup.DNA)
         assertEquals(expectedDnaKeys, dnaWidgets.map { it.id.removePrefix("dna:") })
@@ -204,18 +205,18 @@ class DashboardPresetsTest {
     @Test
     fun `dayOneWidgets returns exact Day-1 live widgets across all groups`() {
         val dayOne = DashboardWidgetCatalog.dayOneWidgets()
-        assertEquals(52, dayOne.size)
+        assertEquals(56, dayOne.size)
         assertEquals(5, dayOne.count { it.group == WidgetGroup.OVERVIEW })
         assertEquals(10, dayOne.count { it.group == WidgetGroup.HEART })
         assertEquals(0, dayOne.count { it.group == WidgetGroup.SLEEP })
-        assertEquals(6, dayOne.count { it.group == WidgetGroup.ACTIVITY })
-        assertEquals(0, dayOne.count { it.group == WidgetGroup.RECOVERY })
+        assertEquals(7, dayOne.count { it.group == WidgetGroup.ACTIVITY })
+        assertEquals(1, dayOne.count { it.group == WidgetGroup.RECOVERY })
         assertEquals(5, dayOne.count { it.group == WidgetGroup.BODY })
-        assertEquals(2, dayOne.count { it.group == WidgetGroup.RHYTHM })
+        assertEquals(3, dayOne.count { it.group == WidgetGroup.RHYTHM })
         assertEquals(2, dayOne.count { it.group == WidgetGroup.LINKS })
         assertEquals(11, dayOne.count { it.group == WidgetGroup.RING })
         assertEquals(0, dayOne.count { it.group == WidgetGroup.TRENDS })
-        assertEquals(11, dayOne.count { it.group == WidgetGroup.DNA })
+        assertEquals(12, dayOne.count { it.group == WidgetGroup.DNA })
         assertFalse(DashboardWidgetCatalog.byId("ring:ring_charge_cycles")!!.dayOneLive)
         assertTrue(DashboardWidgetCatalog.byId("heart:vo2max_fitness")!!.dayOneLive)
         assertFalse(DashboardWidgetCatalog.byId("heart:vascular_age")!!.dayOneLive)
@@ -331,9 +332,9 @@ class DashboardPresetsTest {
     // ── C. Built-in Presets & Default Config ─────────────────────────────────────────────────
 
     @Test
-    fun `BUILT_IN_PRESETS contains all 10 curated presets with unique IDs and builtIn true`() {
+    fun `BUILT_IN_PRESETS contains all 12 curated presets with unique IDs and builtIn true`() {
         val builtIns = DashboardPresetsEngine.BUILT_IN_PRESETS
-        assertEquals(10, builtIns.size)
+        assertEquals(12, builtIns.size)
         assertEquals(
             listOf(
                 "daily_overview",
@@ -346,6 +347,8 @@ class DashboardPresetsTest {
                 "science_links",
                 "ring_ops",
                 "minimal",
+                "visual_studio",
+                "oura_today",
             ),
             builtIns.map { it.id },
         )
@@ -382,10 +385,10 @@ class DashboardPresetsTest {
     }
 
     @Test
-    fun `defaultConfig activates daily_overview with all 10 built-ins`() {
+    fun `defaultConfig activates daily_overview with all 12 built-ins`() {
         val cfg = DashboardPresetsEngine.defaultConfig()
         assertEquals("daily_overview", cfg.activePresetId)
-        assertEquals(10, cfg.presets.size)
+        assertEquals(12, cfg.presets.size)
         assertEquals("Daily Overview", DashboardPresetsEngine.activePreset(cfg).name)
     }
 
@@ -496,12 +499,12 @@ class DashboardPresetsTest {
             presets = listOf(editedMinimal),
         )
         val clean = DashboardPresetsEngine.sanitize(raw)
-        assertEquals(10, clean.presets.size)
+        assertEquals(12, clean.presets.size)
         assertEquals(
             DashboardPresetsEngine.BUILT_IN_PRESETS.map { it.id },
             clean.presets.map { it.id },
         )
-        val minimalAfter = clean.presets.last()
+        val minimalAfter = clean.presets.first { it.id == "minimal" }
         assertEquals("minimal", minimalAfter.id)
         assertTrue(minimalAfter.builtIn)
         assertEquals(listOf("overview:today", "dna:pgx"), minimalAfter.widgetIds)
@@ -528,7 +531,7 @@ class DashboardPresetsTest {
                 presets = listOf(custom, legacyBuiltIn),
             )
         )
-        assertEquals(11, migrated.presets.size)
+        assertEquals(13, migrated.presets.size)
         assertEquals("custom_race_week", migrated.activePresetId)
         assertEquals(
             DashboardPresetsEngine.BUILT_IN_PRESETS.map { it.id } + "custom_race_week",
@@ -852,7 +855,7 @@ class DashboardPresetsTest {
         for (builtIn in DashboardPresetsEngine.BUILT_IN_PRESETS) {
             val after = DashboardPresetsEngine.deletePreset(cfg, builtIn.id)
             assertEquals(cfg, after)
-            assertEquals(10, after.presets.size)
+            assertEquals(12, after.presets.size)
         }
     }
 
@@ -905,7 +908,7 @@ class DashboardPresetsTest {
         """.trimIndent()
         val decoded = DashboardPresetsEngine.decodeConfig(raw)
         assertEquals("custom_old", decoded.activePresetId)
-        assertEquals(11, decoded.presets.size)
+        assertEquals(13, decoded.presets.size)
         val legacy = decoded.presets.first { it.id == "custom_old" }
         assertEquals(listOf("overview:today", "heart:live_hr"), legacy.widgetIds)
     }
@@ -928,7 +931,7 @@ class DashboardPresetsTest {
         """.trimIndent()
         val migrated = DashboardPresetsEngine.decodeConfig(raw)
         assertEquals("minimal", migrated.activePresetId)
-        assertEquals(10, migrated.presets.size)
+        assertEquals(12, migrated.presets.size)
         assertEquals(
             DashboardPresetsEngine.BUILT_IN_PRESETS.map { it.id },
             migrated.presets.map { it.id },

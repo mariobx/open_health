@@ -15,6 +15,8 @@ import md.thomas.openoura.aggregations.ActivityZonesStackedChart
 import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.DomainCard
 import md.thomas.openoura.cards.core.StatRow
+import md.thomas.openoura.cards.core.SummaryAllTimeSeries
+import md.thomas.openoura.trends.TrendMetric
 import md.thomas.openoura.data.Units
 import md.thomas.openoura.ui.Obs
 import md.thomas.openoura.ui.ObsStat
@@ -168,6 +170,7 @@ fun StepsTierCard(ctx: CardContext) {
         method = "Places your latest daily step count on the Tudor-Locke scale (<5k Sedentary, 5k to 7.5k Low Active, 7.5k to 10k Somewhat Active, 10k to 12.5k Active, 12.5k+ Highly Active) alongside 7 day and 30 day averages.",
         citation = "Tudor-Locke 2011",
         headline = formatStepsCompact(result.latestSteps),
+        allTimeSeries = remember(ctx.summary) { SummaryAllTimeSeries.forTrend(ctx.summary, TrendMetric.STEPS) },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             result.latestTier?.let { tier ->
@@ -210,6 +213,7 @@ fun DistanceMilesCard(ctx: CardContext) {
         source = "Daily distance and step totals from your synced activity summary.",
         method = "Converts daily meters to US miles (meters / 1609.344), totals a rolling 7 calendar day window from your latest day, and estimates stride length in feet when both distance and steps are recorded.",
         headline = result.latestMiles?.let { "%.1f mi".format(it) },
+        allTimeSeries = remember(ctx.summary) { SummaryAllTimeSeries.forTrend(ctx.summary, TrendMetric.DISTANCE) },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             DistanceMilesBarChart(result)
@@ -244,6 +248,7 @@ fun EnergyPalCard(ctx: CardContext) {
         method = "Computes resting calories as total minus active and checks your Physical Activity Level (PAL = total / resting) against FAO/WHO/UNU bands: <1.40 Very Low, 1.40 to 1.69 Sedentary or Light, 1.70 to 1.99 Moderately Active, and 2.00 to 2.40 Vigorously Active.",
         citation = "FAO/WHO/UNU 2004",
         headline = result.latestPal?.let { "%.2f PAL".format(it) },
+        allTimeSeries = remember(ctx.summary) { SummaryAllTimeSeries.forTrend(ctx.summary, TrendMetric.ACTIVE_CALORIES) },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             result.latestBand?.let { band ->

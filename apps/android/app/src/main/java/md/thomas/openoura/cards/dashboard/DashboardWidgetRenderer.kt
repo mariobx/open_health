@@ -33,6 +33,8 @@ import md.thomas.openoura.cards.core.CardState
 import md.thomas.openoura.cards.core.DataDomain
 import md.thomas.openoura.cards.core.DomainCard
 import md.thomas.openoura.cards.core.DomainCardEntry
+import md.thomas.openoura.cards.core.SummaryAllTimeSeries
+import md.thomas.openoura.cards.dna.DnaSynergyCardView
 import md.thomas.openoura.cards.heart.buildHeartCardEntries
 import md.thomas.openoura.cards.links.buildLinksCardEntries
 import md.thomas.openoura.cards.recovery.buildRecoveryCards
@@ -122,8 +124,8 @@ class DashboardDomainCache(private val ctx: CardContext) {
 }
 
 /**
- * Renders any of the 128 cataloged Dashboard widgets: Overview cards (5), Data domain cards (103),
- * Trend Engine charts (9), and DNA Lab panels (11).
+ * Renders any of the 142 cataloged Dashboard widgets: Overview cards (5), Data domain cards (116),
+ * Trend Engine charts (9), and DNA Lab panels (12).
  */
 @Composable
 fun DashboardWidgetItem(
@@ -179,6 +181,7 @@ fun DashboardWidgetItem(
     if (dnaKey != null) {
         DnaDashboardWidget(
             panelKey = dnaKey,
+            ctx = ctx,
             dnaSuite = dnaSuite,
             onOpenDna = actions.onOpenDna,
             modifier = modifier,
@@ -198,6 +201,7 @@ fun DashboardPresetStrip(
     modifier: Modifier = Modifier,
 ) {
     val colors = Obs.colors
+    val ringDark = Obs.isRingDark
     val active = DashboardPresetsEngine.activePreset(config)
     val pillShape = RoundedCornerShape(999.dp)
 
@@ -210,24 +214,22 @@ fun DashboardPresetStrip(
     ) {
         for (preset in config.presets) {
             val selected = preset.id == active.id
+            val activeBg = if (ringDark) colors.accentAction else colors.ink
+            val inactiveBg = if (ringDark) colors.surfaceElevated else colors.rule.copy(alpha = 0.22f)
+            val activeFg = if (ringDark) colors.paper else colors.paper
+            val borderCol = if (selected) activeBg else colors.rule.copy(alpha = 0.7f)
             Text(
                 text = preset.name,
                 modifier = Modifier
                     .clip(pillShape)
-                    .background(if (selected) colors.ink else colors.rule.copy(alpha = 0.22f))
-                    .border(
-                        BorderStroke(
-                            1.dp,
-                            if (selected) colors.ink else colors.rule.copy(alpha = 0.7f),
-                        ),
-                        pillShape,
-                    )
+                    .background(if (selected) activeBg else inactiveBg)
+                    .border(BorderStroke(1.dp, borderCol), pillShape)
                     .clickable { onSelectPreset(preset.id) }
                     .padding(horizontal = 14.dp, vertical = 7.dp),
                 fontFamily = Obs.mono,
                 fontSize = 12.sp,
-                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                color = if (selected) colors.paper else colors.ink2,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (selected) activeFg else colors.ink2,
                 maxLines = 1,
                 softWrap = false,
             )
@@ -237,14 +239,17 @@ fun DashboardPresetStrip(
             text = "+ edit",
             modifier = Modifier
                 .clip(pillShape)
-                .background(colors.rule.copy(alpha = 0.30f))
-                .border(BorderStroke(1.dp, colors.ink2.copy(alpha = 0.45f)), pillShape)
+                .background(if (ringDark) colors.surfaceElevated else colors.rule.copy(alpha = 0.30f))
+                .border(
+                    BorderStroke(1.dp, if (ringDark) colors.accentAction.copy(alpha = 0.55f) else colors.ink2.copy(alpha = 0.45f)),
+                    pillShape,
+                )
                 .clickable(onClick = onOpenEditor)
                 .padding(horizontal = 14.dp, vertical = 7.dp),
             fontFamily = Obs.mono,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
-            color = colors.ink,
+            color = if (ringDark) colors.link else colors.ink,
             maxLines = 1,
             softWrap = false,
         )
@@ -392,6 +397,7 @@ private fun DashboardTrendWidget(
     modifier: Modifier = Modifier,
 ) {
     val colors = Obs.colors
+    val ringDark = Obs.isRingDark
     var selectedRange by remember(metric) { mutableStateOf(TrendTimeRange.DAYS_30) }
     val bundle = remember(summary, metric, selectedRange) {
         SummaryTrendAdapter.buildBundle(
@@ -399,6 +405,9 @@ private fun DashboardTrendWidget(
             metric = metric,
             range = selectedRange,
         )
+    }
+    val allTimeSeries = remember(summary, metric) {
+        SummaryAllTimeSeries.forTrend(summary, metric)
     }
     val hasPoints = bundle.points.isNotEmpty()
     val latestValue = bundle.points.lastOrNull()?.value
@@ -425,6 +434,7 @@ private fun DashboardTrendWidget(
             source = "Summary (${metric.provenance.label.lowercase(Locale.US)})",
             method = "Prior 14 day rolling median and P25 to P75 band over ${selectedRange.label}. Missing days stay as visual gaps.",
             headline = if (hasPoints) metric.formatValue(latestValue) else null,
+            allTimeSeries = allTimeSeries,
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -442,15 +452,17 @@ private fun DashboardTrendWidget(
                         val active = range == selectedRange
                         val chipShape = RoundedCornerShape(999.dp)
                         val label = if (range == TrendTimeRange.ALL) "All" else range.shortLabel
+                        val activeBg = if (ringDark) colors.accentAction else colors.ink
+                        val inactiveBg = if (ringDark) colors.surfaceElevated else colors.rule.copy(alpha = 0.22f)
                         Text(
                             text = label,
                             modifier = Modifier
                                 .clip(chipShape)
-                                .background(if (active) colors.ink else colors.rule.copy(alpha = 0.22f))
+                                .background(if (active) activeBg else inactiveBg)
                                 .border(
                                     BorderStroke(
                                         1.dp,
-                                        if (active) colors.ink else colors.rule.copy(alpha = 0.7f),
+                                        if (active) activeBg else colors.rule.copy(alpha = 0.7f),
                                     ),
                                     chipShape,
                                 )
@@ -458,7 +470,7 @@ private fun DashboardTrendWidget(
                                 .padding(horizontal = 9.dp, vertical = 4.dp),
                             fontFamily = Obs.mono,
                             fontSize = 10.sp,
-                            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (active) colors.paper else colors.ink2,
                             maxLines = 1,
                             softWrap = false,
@@ -486,6 +498,7 @@ private fun DashboardTrendWidget(
 @Composable
 private fun DnaDashboardWidget(
     panelKey: String,
+    ctx: CardContext,
     dnaSuite: DnaPanelsEngine.DnaSuiteSnapshot?,
     onOpenDna: () -> Unit,
     modifier: Modifier = Modifier,
@@ -555,6 +568,7 @@ private fun DnaDashboardWidget(
                     },
                 )
             }
+            "dna_ring_synergy" -> DnaSynergyCardView(ctx = ctx, dnaSuite = dnaSuite)
         }
     }
 }

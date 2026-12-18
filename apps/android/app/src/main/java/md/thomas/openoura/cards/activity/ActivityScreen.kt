@@ -39,7 +39,7 @@ fun buildActivityCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
     DomainCardEntry("activity_sitting_bouts", SECTION_BOUTS) { SittingBoutsCard(ctx) },
     DomainCardEntry("activity_active_hours", SECTION_BOUTS) { ActiveHoursCard(ctx) },
     DomainCardEntry("activity_workouts", SECTION_BOUTS) { DetectedWorkoutsCard(ctx) },
-)
+) + buildExtraActivityCards(ctx)
 
 /** Activity domain screen: movement amount, intensity zones, sitting bouts, and workouts. */
 @Composable
