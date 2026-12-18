@@ -90,7 +90,9 @@ private fun buildAlignedData(summary: Summary): AlignedData {
         val wakeStr = summary.wakeYmd(night) ?: night.ymd ?: continue
         val wakeDate = parseStoredLocalDay(wakeStr) ?: continue
         val prev = primaryNights[wakeDate]
-        if (prev == null || (night.inBedH ?: 0.0) > (prev.inBedH ?: 0.0)) {
+        val curDur = night.inBedH?.takeIf { it.isFinite() && it >= 0.0 } ?: -1.0
+        val prevDur = prev?.inBedH?.takeIf { it.isFinite() && it >= 0.0 } ?: -1.0
+        if (prev == null || curDur > prevDur) {
             primaryNights[wakeDate] = night
         }
     }
@@ -917,7 +919,7 @@ private fun buildActivityRecoveryExperiment(
     if (minArm < MIN_EXPERIMENT_PER_GROUP) {
         return Nof1ExperimentResult(
             state = CardState.gate("balanced high and low step days per arm", minArm, MIN_EXPERIMENT_PER_GROUP),
-            splitThresholdLabel = "${"%,d".format(medSteps.roundToInt())} steps",
+            splitThresholdLabel = "${"%,d".format(Math.round(medSteps))} steps",
             groupALabel = "High steps",
             groupBLabel = "Low steps",
             nGroupA = highRows.size,
@@ -956,7 +958,7 @@ private fun buildActivityRecoveryExperiment(
 
     return Nof1ExperimentResult(
         state = CardState.Ready,
-        splitThresholdLabel = "median ${"%,d".format(medSteps.roundToInt())} steps",
+        splitThresholdLabel = "median ${"%,d".format(Math.round(medSteps))} steps",
         groupALabel = "High steps",
         groupBLabel = "Low steps",
         nGroupA = highRows.size,

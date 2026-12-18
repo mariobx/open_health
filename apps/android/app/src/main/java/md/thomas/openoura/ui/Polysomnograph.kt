@@ -223,14 +223,16 @@ private fun HypnoCanvas(stages: List<Int>, colors: ObsColors) {
 @Composable
 private fun SignalCanvas(s: SignalLane, ruleColor: Color) {
     Canvas(Modifier.fillMaxSize()) {
-        val v = s.v
-        if (v.size <= 1) return@Canvas
+        val v = s.v.filter { it.isFinite() }
+        if (v.size <= 1 || size.width <= 0f || size.height <= 0f) return@Canvas
+        val spanStart = s.span.getOrNull(0)?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0) ?: 0.0
+        val spanEnd = s.span.getOrNull(1)?.takeIf { it.isFinite() }?.coerceIn(spanStart, 1.0) ?: 1.0
         val lo = v.min()
         val hi = v.max()
         val rng = max(hi - lo, 1e-6)
         val pad = 5f
         fun pt(i: Int) = Offset(
-            (size.width * (s.span[0] + (s.span[1] - s.span[0]) * i / (v.size - 1).toDouble())).toFloat(),
+            (size.width * (spanStart + (spanEnd - spanStart) * i / (v.size - 1).toDouble())).toFloat(),
             pad + (1f - ((v[i] - lo) / rng).toFloat()) * (size.height - 2 * pad),
         )
 
@@ -238,8 +240,8 @@ private fun SignalCanvas(s: SignalLane, ruleColor: Color) {
             moveTo(pt(0).x, pt(0).y)
             for (i in 1 until v.size) lineTo(pt(i).x, pt(i).y)
         }
-        val x0 = (size.width * s.span[0]).toFloat()
-        val x1 = (size.width * s.span[1]).toFloat()
+        val x0 = (size.width * spanStart).toFloat()
+        val x1 = (size.width * spanEnd).toFloat()
         val area = Path().apply {
             addPath(line)
             lineTo(x1, size.height)
@@ -290,15 +292,22 @@ private fun gutterValue(lane: Lane, cursorF: Float?): String {
         return stageName(code)
     }
     val s = lane.signal ?: return ""
-    fun format(x: Double) = if (s.dp > 0) "%.${s.dp}f".format(x) else "${x.roundToInt()}"
+    fun format(x: Double): String {
+        if (!x.isFinite()) return "—"
+        return if (s.dp > 0) "%.${s.dp}f".format(x) else "${x.roundToInt()}"
+    }
     if (cursorF != null) {
+        if (!cursorF.isFinite()) return "—"
         val f = cursorF.toDouble()
-        if (f < s.span[0] || f > s.span[1]) return "—"
+        if (f < s.span[0] || f > s.span[1] || s.v.isEmpty()) return "—"
         val local = (f - s.span[0]) / max(1e-9, s.span[1] - s.span[0])
         val v = s.v[(local * (s.v.size - 1)).toInt().coerceIn(0, s.v.size - 1)]
+        if (!v.isFinite()) return "—"
         return "${format(v)} ${lane.unit}"
     }
-    return "${format(s.v.sum() / s.v.size)} ${lane.unit}"
+    val finite = s.v.filter { it.isFinite() }
+    if (finite.isEmpty()) return "—"
+    return "${format(finite.sum() / finite.size)} ${lane.unit}"
 }
 
 // ── time helpers (ports of the private helpers in Reports.swift) ─────────────
@@ -307,7 +316,9 @@ internal class NightWindow(val a: Int, val b: Int, val span: Int)
 
 internal fun hm2min(s: String?): Int {
     val p = (s ?: "0:0").split(":").map { it.toIntOrNull() ?: 0 }
-    return (p.firstOrNull() ?: 0) * 60 + (if (p.size > 1) p[1] else 0)
+    val h = (p.firstOrNull() ?: 0).coerceIn(0, 23)
+    val m = (if (p.size > 1) p[1] else 0).coerceIn(0, 59)
+    return h * 60 + m
 }
 
 internal fun nightWindow(n: NightRow): NightWindow {
@@ -318,14 +329,17 @@ internal fun nightWindow(n: NightRow): NightWindow {
 }
 
 internal fun clockAt(win: NightWindow, f: Double): String {
-    val t = (win.a + (win.span * f).roundToInt()) % 1440
+    if (!f.isFinite()) return "--:--"
+    val offset = (win.span.toDouble() * f).let { if (it.isFinite()) Math.round(it) else 0L }
+    val t = Math.floorMod(win.a.toLong() + offset, 1440L).toInt()
     return "%02d:%02d".format(t / 60, t % 60)
 }
 
 internal fun hourTicks(win: NightWindow): List<Int> {
+    if (win.b < win.a) return emptyList()
     var t = ((win.a + 59) / 60) * 60
     val out = ArrayList<Int>()
-    while (t <= win.b) {
+    while (t <= win.b && out.size < 48) {
         out.add(t)
         t += 60
     }

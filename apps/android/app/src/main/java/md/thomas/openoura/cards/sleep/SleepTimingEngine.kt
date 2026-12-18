@@ -227,10 +227,11 @@ private fun parseSriEpisode(night: NightRow): Pair<Long, Long>? {
 
     val onsetDayEpoch = onsetDate.toEpochDay()
     val startEpochMin = onsetDayEpoch * 1440L + startMin
+    val finiteInBedH = night.inBedH?.takeIf { it.isFinite() && it > 0.0 && it <= 24.0 }
     val endEpochMin = when {
         endMin < startMin -> (onsetDayEpoch + 1L) * 1440L + endMin
-        endMin == startMin && (night.inBedH ?: 0.0) > 0.0 ->
-            startEpochMin + ((night.inBedH ?: 0.0) * 60.0).roundToLong()
+        endMin == startMin && finiteInBedH != null ->
+            startEpochMin + (finiteInBedH * 60.0).roundToLong()
         else -> onsetDayEpoch * 1440L + endMin
     }
     val duration = endEpochMin - startEpochMin

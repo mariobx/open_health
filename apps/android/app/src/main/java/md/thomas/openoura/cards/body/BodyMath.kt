@@ -42,7 +42,9 @@ internal fun primaryNightsByWakeDate(summary: Summary): List<Pair<LocalDate, Nig
         val wakeStr = summary.wakeYmd(night) ?: night.ymd ?: continue
         val wakeDate = parseStoredLocalDay(wakeStr) ?: continue
         val prev = best[wakeDate]
-        if (prev == null || (night.inBedH ?: 0.0) > (prev.inBedH ?: 0.0)) {
+        val curDur = night.inBedH?.takeIf { it.isFinite() && it >= 0.0 } ?: -1.0
+        val prevDur = prev?.inBedH?.takeIf { it.isFinite() && it >= 0.0 } ?: -1.0
+        if (prev == null || curDur > prevDur) {
             best[wakeDate] = night
         }
     }

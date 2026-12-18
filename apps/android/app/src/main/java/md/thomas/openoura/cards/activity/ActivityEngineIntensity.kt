@@ -61,41 +61,75 @@ private fun sortedValidProfiles(summary: Summary): List<ValidProfileDay> {
     return out
 }
 
+private class WakingWindowLookup(summary: Summary) {
+    private val wakeEndByDay = HashMap<String, Pair<Double, Double?>>() // day -> (inBedH, endHour)
+    private val legacyNoYmdNights = ArrayList<Pair<String, Double?>>()
+    private val eveningBedByDay = HashMap<String, Pair<Double, Double>>() // day -> (inBedH, startHour)
+    private val medianWake: Double?
+    private val medianBedRaw: Double?
+
+    init {
+        val mainWakeHours = ArrayList<Double>()
+        val mainBedHours = ArrayList<Double>()
+        for (n in summary.nights) {
+            val dur = n.inBedH?.takeIf { it.isFinite() && it >= 0.0 } ?: -1.0
+            val endHour = parseClockHour(n.end)
+            val startHour = parseClockHour(n.start)
+
+            val wakeDay = summary.wakeYmd(n)
+            if (wakeDay != null) {
+                val prev = wakeEndByDay[wakeDay]
+                if (prev == null || dur > prev.first) {
+                    wakeEndByDay[wakeDay] = dur to endHour
+                }
+            }
+            if (n.ymd == null) {
+                legacyNoYmdNights.add((n.date ?: "") to endHour)
+            }
+            if (dur >= 3.0) {
+                if (endHour != null) mainWakeHours.add(endHour)
+                if (startHour != null) {
+                    mainBedHours.add(if (startHour < 12.0) startHour + 24.0 else startHour)
+                    val ymd = n.ymd
+                    if (ymd != null && startHour >= 12.0) {
+                        val prevEv = eveningBedByDay[ymd]
+                        if (prevEv == null || dur > prevEv.first) {
+                            eveningBedByDay[ymd] = dur to startHour
+                        }
+                    }
+                }
+            }
+        }
+        medianWake = exactMedian(mainWakeHours)
+        medianBedRaw = exactMedian(mainBedHours)
+    }
+
+    fun resolve(dayStr: String): Pair<Double, Double> {
+        val observedWake = wakeEndByDay[dayStr]?.second
+            ?: if (legacyNoYmdNights.isNotEmpty()) {
+                val suffix = dayStr.takeLast(5)
+                legacyNoYmdNights.firstOrNull { it.first.endsWith(suffix) }?.second
+            } else {
+                null
+            }
+        val wake = (observedWake ?: medianWake ?: DEFAULT_WAKE_HOUR).coerceIn(0.0, 18.0)
+        val observedBedRaw = eveningBedByDay[dayStr]?.second
+        val bedUnwrapped = when {
+            observedBedRaw != null -> if (observedBedRaw <= wake) observedBedRaw + 24.0 else observedBedRaw
+            medianBedRaw != null -> if (medianBedRaw <= wake) medianBedRaw + 24.0 else medianBedRaw
+            else -> DEFAULT_BED_HOUR
+        }
+        val bed = min(24.0, max(wake + 4.0, bedUnwrapped))
+        return wake to bed
+    }
+}
+
 /**
  * Resolves the waking clock interval `[wakeHour, bedHour]` within `[0.0, 24.0]` for [dayStr]
  * so waking-only sedentary & active-hour metrics never count overnight sleep as sitting.
  */
-internal fun resolveWakingWindow(summary: Summary, dayStr: String): Pair<Double, Double> {
-    val mainSleeps = summary.nights.filter { (it.inBedH ?: 0.0) >= 3.0 }
-    val medianWake = exactMedian(mainSleeps.mapNotNull { parseClockHour(it.end) })
-    val wake = (
-        parseClockHour(summary.nightForDay(dayStr)?.end)
-            ?: medianWake
-            ?: DEFAULT_WAKE_HOUR
-        ).coerceIn(0.0, 18.0)
-
-    val eveningMain = summary.nights
-        .filter { n ->
-            n.ymd == dayStr &&
-                (n.inBedH ?: 0.0) >= 3.0 &&
-                (parseClockHour(n.start)?.let { it >= 12.0 } == true)
-        }
-        .maxByOrNull { it.inBedH ?: 0.0 }
-    val observedBedRaw = parseClockHour(eveningMain?.start)
-    val medianBedRaw = exactMedian(
-        mainSleeps.mapNotNull { n ->
-            parseClockHour(n.start)?.let { if (it < 12.0) it + 24.0 else it }
-        }
-    )
-
-    val bedUnwrapped = when {
-        observedBedRaw != null -> if (observedBedRaw <= wake) observedBedRaw + 24.0 else observedBedRaw
-        medianBedRaw != null -> if (medianBedRaw <= wake) medianBedRaw + 24.0 else medianBedRaw
-        else -> DEFAULT_BED_HOUR
-    }
-    val bed = min(24.0, max(wake + 4.0, bedUnwrapped))
-    return wake to bed
-}
+internal fun resolveWakingWindow(summary: Summary, dayStr: String): Pair<Double, Double> =
+    WakingWindowLookup(summary).resolve(dayStr)
 
 // ── 8. Daily Intensity Zones (Inherited Stacked Chart + 4-Zone Breakdown) ────────────────────
 
@@ -424,13 +458,14 @@ data class SittingBoutsResult(
 
 fun computeSittingBouts(summary: Summary): SittingBoutsResult {
     val profiles = sortedValidProfiles(summary)
+    val wakingLookup = WakingWindowLookup(summary)
     val daily = ArrayList<DailySittingSummary>(profiles.size)
     var latestStrip: List<WakingBinState> = emptyList()
     var latestWake: Double? = null
     var latestBed: Double? = null
 
     for (p in profiles) {
-        val (wakeH, bedH) = resolveWakingWindow(summary, p.dateStr)
+        val (wakeH, bedH) = wakingLookup.resolve(p.dateStr)
         val n = p.bins.size
         val bucketH = 24.0 / n.toDouble()
         val wakingBins = ArrayList<WakingBinState>()
@@ -555,10 +590,11 @@ data class ActiveHoursResult(
 
 fun computeActiveHours(summary: Summary): ActiveHoursResult {
     val profiles = sortedValidProfiles(summary)
+    val wakingLookup = WakingWindowLookup(summary)
     val daily = ArrayList<DailyActiveHoursPoint>(profiles.size)
 
     for (p in profiles) {
-        val (wakeH, bedH) = resolveWakingWindow(summary, p.dateStr)
+        val (wakeH, bedH) = wakingLookup.resolve(p.dateStr)
         val n = p.bins.size
         val bucketH = 24.0 / n.toDouble()
         val hourMaxMet = HashMap<Int, Double>()

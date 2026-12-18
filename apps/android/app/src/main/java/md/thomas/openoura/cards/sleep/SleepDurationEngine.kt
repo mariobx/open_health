@@ -381,11 +381,12 @@ fun computeSleepDebtCard(summary: Summary): SleepDebtCardResult {
     val gateHave = if (debt.valid) max(safeValidDays, 5) else min(safeValidDays, 4)
     val cardState = CardState.gate("staged sleep days", have = gateHave, need = 5)
 
+    val fallbackNeedMin = debt.needH.takeIf { it.isFinite() && it > 0.0 }?.times(60.0) ?: 480.0
     val points = debt.days.map { d: SleepDebtDay ->
         SleepDebtPoint(
             date = d.date,
             totalSleepMin = d.totalSleepMin?.takeIf { it.isFinite() && it >= 0.0 },
-            sleepNeedMin = d.sleepNeedMin.takeIf { it.isFinite() && it > 0.0 } ?: (debt.needH * 60.0),
+            sleepNeedMin = d.sleepNeedMin.takeIf { it.isFinite() && it > 0.0 } ?: fallbackNeedMin,
             shortfallMin = d.shortfallMin?.takeIf { it.isFinite() },
             cumulativeDebtMin = d.cumulativeDebtMin?.takeIf { it.isFinite() && it >= 0.0 },
         )

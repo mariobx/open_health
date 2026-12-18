@@ -596,12 +596,13 @@ fun computeLnRmssdCorridor(summary: Summary): LnRmssdCorridorSummary {
         val vals7 = ArrayList<Double>()
         val valsPrior28 = ArrayList<Double>()
 
-        for (j in 0..i) {
+        for (j in i downTo 0) {
             val cand = series[j]
+            if (cand.date.isBefore(prior28Start)) break
             if (!cand.date.isBefore(win7Start) && !cand.date.isAfter(cur.date)) {
                 vals7.add(cand.lnVal)
             }
-            if (j < i && !cand.date.isBefore(prior28Start) && !cand.date.isAfter(prior28End)) {
+            if (j < i && !cand.date.isAfter(prior28End)) {
                 valsPrior28.add(cand.lnVal)
             }
         }
@@ -1003,10 +1004,11 @@ private fun parseSleepEpisode(night: NightRow): SleepEpisode? {
 
     val onsetDayEpoch = onsetDate.toEpochDay()
     val startEpochMin = onsetDayEpoch * 1440L + startMin
+    val finiteInBedH = night.inBedH?.takeIf { it.isFinite() && it > 0.0 && it <= 24.0 }
     val endEpochMin = when {
         endMin < startMin -> (onsetDayEpoch + 1L) * 1440L + endMin
-        endMin == startMin && (night.inBedH ?: 0.0) > 0.0 ->
-            startEpochMin + ((night.inBedH ?: 0.0) * 60.0).roundToLong()
+        endMin == startMin && finiteInBedH != null ->
+            startEpochMin + (finiteInBedH * 60.0).roundToLong()
         else -> onsetDayEpoch * 1440L + endMin
     }
     val duration = endEpochMin - startEpochMin

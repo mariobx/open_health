@@ -112,12 +112,21 @@ internal object RecoveryMath {
         anchor: LocalDate,
         lookbackDays: Long,
     ): List<T> {
+        if (series.isEmpty()) return emptyList()
         val start = anchor.minusDays(lookbackDays)
+        var lo = 0
+        var hi = series.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (series[mid].first.isBefore(start)) lo = mid + 1 else hi = mid
+        }
         val out = ArrayList<T>()
-        for ((d, v) in series) {
-            if (d.isBefore(start)) continue
+        var idx = lo
+        while (idx < series.size) {
+            val (d, v) = series[idx]
             if (!d.isBefore(anchor)) break
             out.add(v)
+            idx++
         }
         return out
     }

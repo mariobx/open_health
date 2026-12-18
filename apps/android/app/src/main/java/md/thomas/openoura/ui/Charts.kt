@@ -26,61 +26,92 @@ import kotlin.math.sqrt
 // keeps the look bespoke and the app dependency-free offline.
 
 /**
+ * Pure-JVM Fritsch-Carlson monotone cubic tangent solver.
+ * Returns `null` when points have degenerate X spacing (`|dx| <= 1e-6f`) or non-finite slopes,
+ * signaling callers to fall back to a straight polyline.
+ */
+internal fun computeMonotoneTangents(xs: FloatArray, ys: FloatArray): FloatArray? {
+    val n = min(xs.size, ys.size)
+    if (n < 2) return null
+    val deltas = FloatArray(n - 1)
+    for (i in 0 until n - 1) {
+        val dx = xs[i + 1] - xs[i]
+        if (!dx.isFinite() || abs(dx) <= 1e-6f) return null
+        val delta = (ys[i + 1] - ys[i]) / dx
+        if (!delta.isFinite()) return null
+        deltas[i] = delta
+    }
+
+    val tangents = FloatArray(n)
+    tangents[0] = deltas[0]
+    tangents[n - 1] = deltas[n - 2]
+    if (n > 2) {
+        for (i in 1 until n - 1) {
+            val dPrev = deltas[i - 1]
+            val dCurr = deltas[i]
+            val prod = dPrev.toDouble() * dCurr.toDouble()
+            tangents[i] = if (prod <= 0.0) {
+                0f
+            } else {
+                ((dPrev.toDouble() + dCurr.toDouble()) / 2.0).toFloat()
+                    .let { if (it.isFinite()) it else 0f }
+            }
+        }
+    }
+    for (i in deltas.indices) {
+        val d = deltas[i]
+        if (d == 0f) {
+            tangents[i] = 0f
+            tangents[i + 1] = 0f
+            continue
+        }
+        val a = tangents[i].toDouble() / d.toDouble()
+        val b = tangents[i + 1].toDouble() / d.toDouble()
+        val norm = kotlin.math.hypot(a, b)
+        if (!norm.isFinite()) {
+            tangents[i] = 0f
+            tangents[i + 1] = 0f
+        } else if (norm > 3.0) {
+            val scale = 3.0 / norm
+            tangents[i] = (scale * a * d.toDouble()).toFloat().let { if (it.isFinite()) it else 0f }
+            tangents[i + 1] = (scale * b * d.toDouble()).toFloat().let { if (it.isFinite()) it else 0f }
+        }
+    }
+    return tangents
+}
+
+/**
  * Fritsch-Carlson-style monotone cubic interpolation. Sign changes flatten the tangent,
  * and the slope limiter keeps each Bézier segment inside its data interval — smoother
  * than a polyline, but it never invents a peak the data does not contain.
  */
 fun monotonePath(points: List<Offset>): Path {
     val path = Path()
-    if (points.size < 2) {
-        if (points.size == 1) path.moveTo(points[0].x, points[0].y)
+    val clean = points.filter { it.x.isFinite() && it.y.isFinite() }
+    if (clean.size < 2) {
+        if (clean.size == 1) path.moveTo(clean[0].x, clean[0].y)
         return path
     }
 
-    val deltas = ArrayList<Float>(points.size - 1)
-    for (i in 0 until points.size - 1) {
-        val dx = points[i + 1].x - points[i].x
-        if (abs(dx) <= 1e-6f) {
-            // Degenerate spacing: fall back to a polyline rather than divide by ~0.
-            path.moveTo(points[0].x, points[0].y)
-            for (p in points.drop(1)) path.lineTo(p.x, p.y)
-            return path
-        }
-        deltas.add((points[i + 1].y - points[i].y) / dx)
+    val xs = FloatArray(clean.size) { clean[it].x }
+    val ys = FloatArray(clean.size) { clean[it].y }
+    val tangents = computeMonotoneTangents(xs, ys)
+    if (tangents == null) {
+        // Degenerate spacing or overflow slope: fall back to a polyline rather than emit NaN.
+        path.moveTo(clean[0].x, clean[0].y)
+        for (i in 1 until clean.size) path.lineTo(clean[i].x, clean[i].y)
+        return path
     }
 
-    val tangents = FloatArray(points.size)
-    tangents[0] = deltas.first()
-    tangents[points.size - 1] = deltas.last()
-    if (points.size > 2) {
-        for (i in 1 until points.size - 1) {
-            tangents[i] =
-                if (deltas[i - 1] * deltas[i] <= 0f) 0f else (deltas[i - 1] + deltas[i]) / 2f
-        }
-    }
-    for (i in deltas.indices) {
-        if (deltas[i] == 0f) {
-            tangents[i] = 0f
-            tangents[i + 1] = 0f
-            continue
-        }
-        val a = tangents[i] / deltas[i]
-        val b = tangents[i + 1] / deltas[i]
-        val magnitude = a * a + b * b
-        if (magnitude > 9f) {
-            val scale = 3f / sqrt(magnitude)
-            tangents[i] = scale * a * deltas[i]
-            tangents[i + 1] = scale * b * deltas[i]
-        }
-    }
-
-    path.moveTo(points[0].x, points[0].y)
-    for (i in 0 until points.size - 1) {
-        val width = points[i + 1].x - points[i].x
+    path.moveTo(clean[0].x, clean[0].y)
+    for (i in 0 until clean.size - 1) {
+        val width = clean[i + 1].x - clean[i].x
+        val c1y = (clean[i].y + tangents[i] * width / 3f).let { if (it.isFinite()) it else clean[i].y }
+        val c2y = (clean[i + 1].y - tangents[i + 1] * width / 3f).let { if (it.isFinite()) it else clean[i + 1].y }
         path.cubicTo(
-            points[i].x + width / 3f, points[i].y + tangents[i] * width / 3f,
-            points[i + 1].x - width / 3f, points[i + 1].y - tangents[i + 1] * width / 3f,
-            points[i + 1].x, points[i + 1].y,
+            clean[i].x + width / 3f, c1y,
+            clean[i + 1].x - width / 3f, c2y,
+            clean[i + 1].x, clean[i + 1].y,
         )
     }
     return path
@@ -180,13 +211,17 @@ fun Hypnogram(stages: List<Int>, height: Dp = 40.dp, modifier: Modifier = Modifi
 fun MovementRidge(profile: List<Double>, height: Dp = 44.dp, modifier: Modifier = Modifier) {
     val chart = Obs.colors.chart
     Canvas(modifier.fillMaxWidth().height(height)) {
-        if (profile.size < 2) return@Canvas
-        val peak = max(profile.max(), 0.5)
+        if (profile.size < 2 || size.width <= 0f || size.height <= 0f) return@Canvas
+        val peak = max(profile.asSequence().filter { it.isFinite() && it >= 0.0 }.maxOrNull() ?: 0.0, 0.5)
         val n = profile.size
-        fun pt(i: Int) = Offset(
-            size.width * i / (n - 1).toFloat(),
-            size.height * (1f - min(1.0, profile[i] / peak).toFloat()),
-        )
+        fun pt(i: Int): Offset {
+            val v = profile[i].takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+            val frac = (v / peak).coerceIn(0.0, 1.0).toFloat()
+            return Offset(
+                size.width * i / (n - 1).toFloat(),
+                size.height * (1f - frac),
+            )
+        }
 
         val area = Path().apply {
             moveTo(0f, size.height)
@@ -247,19 +282,31 @@ fun RangeTrack(
 ) {
     val colors = Obs.colors
     Canvas(modifier.fillMaxWidth().height(height)) {
-        val span = max(upper - lower, 1e-6)
+        if (size.width <= 0f || size.height <= 0f ||
+            !value.isFinite() || !lower.isFinite() || !upper.isFinite()
+        ) {
+            return@Canvas
+        }
+        val lo = min(lower, upper)
+        val hi = max(lower, upper)
+        val span = max(hi - lo, 1e-6)
         // Show a full range-width of headroom either side, so an out-of-range value has
         // somewhere to sit instead of being clamped onto the band's edge.
-        val domainLo = lower - span
+        val domainLo = lo - span
         val domainSpan = span * 3
-        fun x(v: Double) = (size.width * ((v - domainLo) / domainSpan)).toFloat().coerceIn(0f, size.width)
+        fun x(v: Double): Float {
+            val raw = (size.width * ((v - domainLo) / domainSpan)).toFloat()
+            return if (raw.isFinite()) raw.coerceIn(0f, size.width) else 0f
+        }
 
         val midY = size.height / 2
         drawLine(colors.rule, Offset(0f, midY), Offset(size.width, midY), strokeWidth = 1f)
+        val xLo = x(lo)
+        val xHi = x(hi)
         drawRect(
             color = colors.chart.copy(alpha = 0.18f),
-            topLeft = Offset(x(lower), midY - size.height * 0.3f),
-            size = Size(x(upper) - x(lower), size.height * 0.6f),
+            topLeft = Offset(xLo, midY - size.height * 0.3f),
+            size = Size(max(0f, xHi - xLo), size.height * 0.6f),
         )
         drawCircle(
             color = if (outOfRange) colors.bad else colors.chart,

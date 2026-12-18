@@ -561,12 +561,12 @@ fun exactMedian(values: List<Double>): Double? {
  * (`p in [0.0, 1.0]`).
  */
 fun linearQuantile(sortedValues: List<Double>, q: Double): Double? {
-    if (sortedValues.isEmpty()) return null
+    if (sortedValues.isEmpty() || !q.isFinite()) return null
     val p = q.coerceIn(0.0, 1.0)
     if (sortedValues.size == 1) return sortedValues[0]
     val idx = p * (sortedValues.size - 1)
-    val lo = floor(idx).toInt()
-    val hi = ceil(idx).toInt()
+    val lo = floor(idx).toInt().coerceIn(0, sortedValues.lastIndex)
+    val hi = ceil(idx).toInt().coerceIn(0, sortedValues.lastIndex)
     return sortedValues[lo] + (sortedValues[hi] - sortedValues[lo]) * (idx - lo)
 }
 
@@ -587,8 +587,10 @@ fun computePersonalBaselines(
     window: DateWindow,
     config: BaselineConfig = BaselineConfig(),
 ): List<BaselinePoint> {
-    val loPct = (config.lowerQuantile * 100.0).roundToInt()
-    val hiPct = (config.upperQuantile * 100.0).roundToInt()
+    val lowerQ = if (config.lowerQuantile.isFinite()) config.lowerQuantile.coerceIn(0.0, 1.0) else 0.25
+    val upperQ = if (config.upperQuantile.isFinite()) config.upperQuantile.coerceIn(0.0, 1.0) else 0.75
+    val loPct = (lowerQ * 100.0).roundToInt()
+    val hiPct = (upperQ * 100.0).roundToInt()
     val refKind = "Prior ${config.windowDays}d P$loPct–P$hiPct (independent)"
 
     val out = ArrayList<BaselinePoint>(window.inclusiveDays)
@@ -634,12 +636,12 @@ fun computePersonalBaselines(
             val mad = exactMedian(absDeviations)!!
             val zeroSpread = mad <= 0.0
             val robustZ = if (observed != null && !zeroSpread) {
-                (observed - median) / (MAD_CONSISTENCY_FACTOR * mad)
+                ((observed - median) / (MAD_CONSISTENCY_FACTOR * mad)).takeIf { it.isFinite() }
             } else {
                 null
             }
-            val lowerBand = linearQuantile(sorted, config.lowerQuantile)
-            val upperBand = linearQuantile(sorted, config.upperQuantile)
+            val lowerBand = linearQuantile(sorted, lowerQ)
+            val upperBand = linearQuantile(sorted, upperQ)
 
             out.add(
                 BaselinePoint(
@@ -679,12 +681,16 @@ fun normalizeY(
     availableHeight: Float,
 ): Float {
     if (!availableHeight.isFinite()) return 0f
+    val span = upperBound - lowerBound
     if (!value.isFinite() || !lowerBound.isFinite() || !upperBound.isFinite() ||
-        abs(upperBound - lowerBound) <= 1e-12
+        !span.isFinite() || abs(span) <= 1e-12
     ) {
         return availableHeight / 2f
     }
-    return (((upperBound - value) * availableHeight.toDouble()) / (upperBound - lowerBound)).toFloat()
+    val frac = (upperBound - value) / span
+    val scaled = frac * availableHeight.toDouble()
+    if (!scaled.isFinite()) return availableHeight / 2f
+    return scaled.coerceIn(-Float.MAX_VALUE.toDouble(), Float.MAX_VALUE.toDouble()).toFloat()
 }
 
 // ── 7. Sleep-Regularity Display Converter (Section 12.2 — Exact IEEE-754 Float32) ───────────
@@ -788,26 +794,35 @@ fun buildCubicBezierSegments(
     points: List<Point2D>,
     config: BezierConfig = BezierConfig(),
 ): List<CubicSegment> {
-    if (points.size < 2) return emptyList()
-    val t = config.intensity.coerceIn(0.05f, 1.0f)
+    val clean = points.filter { it.x.isFinite() && it.y.isFinite() }
+    if (clean.size < 2) return emptyList()
+    val t = if (config.intensity.isFinite()) config.intensity.coerceIn(0.05f, 1.0f) else 0.25f
     var prevOffset = Point2D(0f, 0f)
-    val segments = ArrayList<CubicSegment>(points.size - 1)
+    val segments = ArrayList<CubicSegment>(clean.size - 1)
 
-    for (i in 1 until points.size) {
-        val pPrev = points[i - 1]
-        val pCurr = points[i]
-        val pNext = if (i + 1 < points.size) points[i + 1] else pCurr
+    for (i in 1 until clean.size) {
+        val pPrev = clean[i - 1]
+        val pCurr = clean[i]
+        val pNext = if (i + 1 < clean.size) clean[i + 1] else pCurr
 
         val di = Point2D(
-            x = t * (pNext.x - pPrev.x) / 2f,
-            y = t * (pNext.y - pPrev.y) / 2f,
+            x = (t * (pNext.x - pPrev.x) / 2f).let { if (it.isFinite()) it else 0f },
+            y = (t * (pNext.y - pPrev.y) / 2f).let { if (it.isFinite()) it else 0f },
         )
-        var c1 = Point2D(pPrev.x + prevOffset.x, pPrev.y + prevOffset.y)
-        var c2 = Point2D(pCurr.x - di.x, pCurr.y - di.y)
+        var c1 = Point2D(
+            x = (pPrev.x + prevOffset.x).let { if (it.isFinite()) it else pPrev.x },
+            y = (pPrev.y + prevOffset.y).let { if (it.isFinite()) it else pPrev.y },
+        )
+        var c2 = Point2D(
+            x = (pCurr.x - di.x).let { if (it.isFinite()) it else pCurr.x },
+            y = (pCurr.y - di.y).let { if (it.isFinite()) it else pCurr.y },
+        )
 
         if (config.clampControlPoints) {
-            val loY = config.clampMinY ?: min(pPrev.y, pCurr.y)
-            val hiY = config.clampMaxY ?: max(pPrev.y, pCurr.y)
+            val rawLoY = config.clampMinY?.takeIf { it.isFinite() } ?: min(pPrev.y, pCurr.y)
+            val rawHiY = config.clampMaxY?.takeIf { it.isFinite() } ?: max(pPrev.y, pCurr.y)
+            val loY = min(rawLoY, rawHiY)
+            val hiY = max(rawLoY, rawHiY)
             c1 = c1.copy(y = c1.y.coerceIn(loY, hiY))
             c2 = c2.copy(y = c2.y.coerceIn(loY, hiY))
         }
@@ -1084,8 +1099,8 @@ enum class TrendMetric(
             SLEEP_DURATION -> {
                 if (value <= 0.0) "—"
                 else {
-                    val totalMin = Math.round(value * 60.0).toInt()
-                    "${totalMin / 60}h ${"%02d".format(totalMin % 60)}m"
+                    val totalMin = Math.round(value * 60.0)
+                    "${totalMin / 60L}h ${"%02d".format(totalMin % 60L)}m"
                 }
             }
             POST_ONSET_AWAKE -> Units.fmtDurationSeconds(value)
@@ -1176,8 +1191,8 @@ object SummaryTrendAdapter {
             storedDay = wakeDay,
             startEpochSec = startSec,
             endEpochSec = endSec,
-            durationHours = night.inBedH,
-            isMainCandidate = (night.inBedH ?: 0.0) >= 3.0,
+            durationHours = night.inBedH?.takeIf { it.isFinite() && it > 0.0 },
+            isMainCandidate = (night.inBedH?.takeIf { it.isFinite() } ?: 0.0) >= 3.0,
         )
     }
 
@@ -1199,7 +1214,9 @@ object SummaryTrendAdapter {
     ): Map<LocalDate, DailyPoint> {
         // Order shortest-to-longest so LAST_WINS naturally favors the main sleep on single-record
         // nightly vitals (matching Summary.nightlySeries longest-night precedence).
-        val nightsByDurAsc = summary.nights.sortedBy { it.inBedH ?: 0.0 }
+        val nightsByDurAsc = summary.nights.sortedBy {
+            it.inBedH?.takeIf { h -> h.isFinite() && h >= 0.0 } ?: -1.0
+        }
 
         return when (metric) {
             TrendMetric.HRV -> buildStoredAverageHrvSeries(
@@ -1239,8 +1256,8 @@ object SummaryTrendAdapter {
                 daySelector = { summary.wakeYmd(it) ?: it.ymd },
                 awakeMinutesSelector = { night ->
                     val stages = night.stages?.takeIf { it.size > 1 } ?: return@buildPostOnsetAwakeSecondsSeries null
-                    val inBedSec = (night.inBedH ?: 0.0) * 3600.0
-                    if (inBedSec <= 0.0) return@buildPostOnsetAwakeSecondsSeries null
+                    val inBedSec = (night.inBedH?.takeIf { it.isFinite() && it > 0.0 && it <= 24.0 }
+                        ?: return@buildPostOnsetAwakeSecondsSeries null) * 3600.0
                     val smoothed = Sleep.smooth(stages, 5)
                     Sleep.metrics(smoothed, inBedSec)?.wasoMin
                 },

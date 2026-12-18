@@ -10,9 +10,10 @@ import md.thomas.openoura.aggregations.computeCircadianBiomarkers
 import md.thomas.openoura.aggregations.decodeHourlyHr
 import md.thomas.openoura.aggregations.wrapClockHour
 import md.thomas.openoura.cards.core.CardState
+import md.thomas.openoura.cards.core.isValidEpochSec
+import md.thomas.openoura.cards.core.safeInstantOfEpochSecond
 import md.thomas.openoura.data.Summary
 import md.thomas.openoura.data.Units
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.PI
@@ -162,9 +163,9 @@ fun computeCircadianTempProfile(
     var validSamples = 0
 
     for ((unixSec, tempC) in tempsC) {
-        if (unixSec <= 0L || !tempC.isFinite()) continue
+        if (!isValidEpochSec(unixSec) || !tempC.isFinite()) continue
         if (tempC !in MIN_PHYSIO_SKIN_TEMP_C..MAX_PHYSIO_SKIN_TEMP_C) continue
-        val zdt = Instant.ofEpochSecond(unixSec).atZone(zone)
+        val zdt = safeInstantOfEpochSecond(unixSec).atZone(zone)
         val date = zdt.toLocalDate()
         val hour = zdt.hour
         val tempF = Units.cToF(tempC)

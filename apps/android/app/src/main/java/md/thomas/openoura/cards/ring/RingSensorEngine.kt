@@ -10,8 +10,9 @@ import md.thomas.openoura.aggregations.SensorStreamRow
 import md.thomas.openoura.aggregations.buildSensorStreamBreakdown
 import md.thomas.openoura.aggregations.decodeQuickSummary
 import md.thomas.openoura.cards.core.CardState
+import md.thomas.openoura.cards.core.isValidEpochSec
+import md.thomas.openoura.cards.core.safeInstantOfEpochSecond
 import md.thomas.openoura.data.EventStore
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.abs
@@ -359,8 +360,8 @@ fun computePpgSignalQuality(
         val n = maxOf(ibis.size, qualities.size)
         if (n == 0) continue
 
-        val hourAcc = pkt.unixSec?.let { u ->
-            val zdt = Instant.ofEpochSecond(u).atZone(zoneId)
+        val hourAcc = pkt.unixSec?.takeIf(::isValidEpochSec)?.let { u ->
+            val zdt = safeInstantOfEpochSecond(u).atZone(zoneId)
             byHour.getOrPut(zdt.toLocalDate() to zdt.hour) { HourAcc() }
         }
 

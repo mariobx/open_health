@@ -4,6 +4,18 @@ import md.thomas.openoura.aggregations.RawRingTelemetry
 import md.thomas.openoura.core.Core
 import md.thomas.openoura.data.EventStore
 import md.thomas.openoura.data.Summary
+import java.time.Instant
+
+/** Plausible wall-clock Unix epoch bounds (`1970-01-01T00:00:01Z` .. `3000-01-01T00:00:00Z`). */
+const val MIN_VALID_EPOCH_SEC: Long = 1L
+const val MAX_VALID_EPOCH_SEC: Long = 32_503_680_000L
+
+/** True iff [unixSec] is a plausible positive wall-clock Unix timestamp safe for `Instant` and ISO dates. */
+fun isValidEpochSec(unixSec: Long): Boolean = unixSec in MIN_VALID_EPOCH_SEC..MAX_VALID_EPOCH_SEC
+
+/** Converts [unixSec] to an [Instant], clamping out-of-range values so `DateTimeException` is never thrown. */
+fun safeInstantOfEpochSecond(unixSec: Long): Instant =
+    Instant.ofEpochSecond(unixSec.coerceIn(0L, MAX_VALID_EPOCH_SEC))
 
 /**
  * The eight Data tab domains. Every card in the app lives in exactly ONE domain, picked
@@ -113,7 +125,11 @@ data class CardContext(
     fun unixOf(ev: EventStore.Ev): Long? {
         val clock = ringClock ?: return null
         val t = runCatching { clock.unixSeconds(ev.ds, ev.cu) }.getOrNull() ?: return null
-        return if (t.isFinite() && t > 0) t.toLong() else null
+        return if (t.isFinite() && t >= MIN_VALID_EPOCH_SEC.toDouble() && t <= MAX_VALID_EPOCH_SEC.toDouble()) {
+            t.toLong()
+        } else {
+            null
+        }
     }
 }
 

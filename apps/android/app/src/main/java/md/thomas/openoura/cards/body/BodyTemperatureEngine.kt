@@ -4,9 +4,10 @@ import md.thomas.openoura.aggregations.RawThermalSummary
 import md.thomas.openoura.aggregations.ThermalDriftPoint
 import md.thomas.openoura.aggregations.computeRawThermalStats
 import md.thomas.openoura.cards.core.CardState
+import md.thomas.openoura.cards.core.isValidEpochSec
+import md.thomas.openoura.cards.core.safeInstantOfEpochSecond
 import md.thomas.openoura.data.Summary
 import md.thomas.openoura.data.Units
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -58,7 +59,7 @@ fun computeLiveSkinTemp(
 ): LiveSkinTempResult {
     val validF = tempsC
         .asSequence()
-        .filter { (ts, c) -> ts > 0L && c.isFinite() && c in MIN_PHYSIO_SKIN_TEMP_C..MAX_PHYSIO_SKIN_TEMP_C }
+        .filter { (ts, c) -> isValidEpochSec(ts) && c.isFinite() && c in MIN_PHYSIO_SKIN_TEMP_C..MAX_PHYSIO_SKIN_TEMP_C }
         .sortedBy { it.first }
         .map { (ts, c) -> ts to Units.cToF(c) }
         .toList()
@@ -82,9 +83,9 @@ fun computeLiveSkinTemp(
         )
     }
 
-    val todayDate = Instant.ofEpochSecond(nowUnix).atZone(zone).toLocalDate()
+    val todayDate = safeInstantOfEpochSecond(nowUnix).atZone(zone).toLocalDate()
     val todayReadings = validF.filter { (ts, _) ->
-        Instant.ofEpochSecond(ts).atZone(zone).toLocalDate() == todayDate
+        safeInstantOfEpochSecond(ts).atZone(zone).toLocalDate() == todayDate
     }
 
     val targetDate: LocalDate
@@ -95,9 +96,9 @@ fun computeLiveSkinTemp(
         dayReadings = todayReadings
         isToday = true
     } else {
-        targetDate = Instant.ofEpochSecond(validF.last().first).atZone(zone).toLocalDate()
+        targetDate = safeInstantOfEpochSecond(validF.last().first).atZone(zone).toLocalDate()
         dayReadings = validF.filter { (ts, _) ->
-            Instant.ofEpochSecond(ts).atZone(zone).toLocalDate() == targetDate
+            safeInstantOfEpochSecond(ts).atZone(zone).toLocalDate() == targetDate
         }
         isToday = false
     }
@@ -123,8 +124,8 @@ fun computeLiveSkinTemp(
         null
     }
 
-    val ageMinutes = if (latestUnix <= nowUnix + 300L) {
-        max(0.0, (nowUnix - latestUnix).toDouble() / 60.0)
+    val ageMinutes = if (isValidEpochSec(nowUnix) && latestUnix.toDouble() <= nowUnix.toDouble() + 300.0) {
+        max(0.0, (nowUnix.toDouble() - latestUnix.toDouble()) / 60.0)
     } else {
         null
     }
@@ -233,9 +234,10 @@ fun computeNightlyTempDeviation(summary: Summary): NightlyTempDeviationResult {
         val (curDate, tempF) = raw[i]
         val cutoff = curDate.minusDays(TEMP_BASELINE_LOOKBACK_DAYS)
         val priors = ArrayList<Double>()
-        for (j in 0 until i) {
+        for (j in i - 1 downTo 0) {
             val (pDate, pTempF) = raw[j]
-            if (!pDate.isBefore(cutoff) && pDate.isBefore(curDate)) {
+            if (pDate.isBefore(cutoff)) break
+            if (pDate.isBefore(curDate)) {
                 priors.add(pTempF)
             }
         }

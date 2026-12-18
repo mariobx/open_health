@@ -2,10 +2,11 @@ package md.thomas.openoura.cards.ring
 
 import md.thomas.openoura.aggregations.decodeQuickSummary
 import md.thomas.openoura.cards.core.CardState
+import md.thomas.openoura.cards.core.isValidEpochSec
+import md.thomas.openoura.cards.core.safeInstantOfEpochSecond
 import md.thomas.openoura.core.Core
 import md.thomas.openoura.data.EventStore
 import md.thomas.openoura.data.Summary
-import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
@@ -67,20 +68,20 @@ fun computeBleSyncCadence(
         when (ev.tag) {
             TAG_BLE_CONNECTION -> {
                 bleCount += 1
-                val u = unixOf(ev) ?: ev.cu.takeIf { it > 0L }
-                if (u != null && u > 0L) stamps.add(RawSyncStamp(u, isBle = true))
+                val u = unixOf(ev)?.takeIf(::isValidEpochSec) ?: ev.cu.takeIf(::isValidEpochSec)
+                if (u != null) stamps.add(RawSyncStamp(u, isBle = true))
             }
             TAG_TIME_SYNC -> {
                 timeSyncCount += 1
-                val u = ev.long("unix_time")?.takeIf { it > 0L }
-                    ?: unixOf(ev)
-                    ?: ev.cu.takeIf { it > 0L }
-                if (u != null && u > 0L) stamps.add(RawSyncStamp(u, isBle = false))
+                val u = ev.long("unix_time")?.takeIf(::isValidEpochSec)
+                    ?: unixOf(ev)?.takeIf(::isValidEpochSec)
+                    ?: ev.cu.takeIf(::isValidEpochSec)
+                if (u != null) stamps.add(RawSyncStamp(u, isBle = false))
             }
         }
     }
 
-    val pulseSync = livePulse.lastSyncUnix?.takeIf { it > 0L }
+    val pulseSync = livePulse.lastSyncUnix?.takeIf(::isValidEpochSec)
     if (pulseSync != null) {
         stamps.add(RawSyncStamp(pulseSync, isBle = false))
     }
@@ -115,8 +116,8 @@ fun computeBleSyncCadence(
     }
 
     val lastSyncUnix = listOfNotNull(pulseSync, sessions.lastOrNull()?.endUnix).maxOrNull()
-    val minSince = if (lastSyncUnix != null && nowUnix > 0L) {
-        max(0.0, (nowUnix - lastSyncUnix).toDouble() / 60.0)
+    val minSince = if (lastSyncUnix != null && isValidEpochSec(nowUnix)) {
+        max(0.0, (nowUnix.toDouble() - lastSyncUnix.toDouble()) / 60.0)
     } else {
         null
     }
@@ -134,7 +135,7 @@ fun computeBleSyncCadence(
         timeSyncCount = timeSyncCount,
         sessionCount = sessions.size,
         lastSyncUnix = lastSyncUnix,
-        lastSyncLabel = lastSyncUnix?.let { Instant.ofEpochSecond(it).atZone(zoneId).format(SYNC_HM_FMT) },
+        lastSyncLabel = lastSyncUnix?.let { safeInstantOfEpochSecond(it).atZone(zoneId).format(SYNC_HM_FMT) },
         minutesSinceLastSync = minSince,
         medianIntervalMin = exactMedianDouble(intervalsMin),
         minIntervalMin = intervalsMin.minOrNull(),
@@ -230,7 +231,9 @@ fun computeRtcClockHealth(
     val anchors = ArrayList<AnchorRecord>()
 
     for (ev in events) {
-        if (epochCount == 0 || ev.ds < curMaxDs - RTC_EPOCH_RESET_SLACK_DS) {
+        if (epochCount == 0 ||
+            (curMaxDs > Long.MIN_VALUE + RTC_EPOCH_RESET_SLACK_DS && ev.ds < curMaxDs - RTC_EPOCH_RESET_SLACK_DS)
+        ) {
             epochCount += 1
             curMaxDs = ev.ds
         } else if (ev.ds > curMaxDs) {
@@ -240,7 +243,7 @@ fun computeRtcClockHealth(
         if (ev.tag == TAG_RING_START) {
             bootMarkers += 1
         } else if (ev.tag == TAG_RTC_BEACON || ev.tag == TAG_TIME_SYNC) {
-            val u = ev.long("unix_time")?.takeIf { it > 0L } ?: continue
+            val u = ev.long("unix_time")?.takeIf(::isValidEpochSec) ?: continue
             val isPhone = ev.tag == TAG_TIME_SYNC && ev.string("source") == "phone"
             when {
                 isPhone -> phoneFallbacks += 1
@@ -269,10 +272,10 @@ fun computeRtcClockHealth(
                 residualsAbs.add(abs(pred - a.unixTime.toDouble()))
             }
         }
-        if (a.capturedUnix > 0L) {
-            val diff = a.capturedUnix - a.unixTime
-            if (abs(diff) <= LIVE_CAPTURE_MAX_LAG_SEC) {
-                liveOffsets.add(diff.toDouble())
+        if (isValidEpochSec(a.capturedUnix)) {
+            val diff = a.capturedUnix.toDouble() - a.unixTime.toDouble()
+            if (abs(diff) <= LIVE_CAPTURE_MAX_LAG_SEC.toDouble()) {
+                liveOffsets.add(diff)
             }
         }
     }
@@ -288,10 +291,10 @@ fun computeRtcClockHealth(
             val prev = sorted[i - 1]
             val curr = sorted[i]
             val wallSec = curr.unixTime - prev.unixTime
-            val deltaDs = curr.ds - prev.ds
-            if (wallSec < RTC_MIN_DRIFT_SPAN_SEC || deltaDs <= 0L) continue
+            val deltaDsD = curr.ds.toDouble() - prev.ds.toDouble()
+            if (wallSec < RTC_MIN_DRIFT_SPAN_SEC || deltaDsD <= 0.0 || !deltaDsD.isFinite()) continue
 
-            val counterSec = deltaDs.toDouble() / 10.0
+            val counterSec = deltaDsD / 10.0
             val driftSec = counterSec - wallSec.toDouble()
             val tolerance = max(RTC_AGREEMENT_BASE_SEC, counterSec * RTC_AGREEMENT_FRACTION)
             if (abs(driftSec) > tolerance) {

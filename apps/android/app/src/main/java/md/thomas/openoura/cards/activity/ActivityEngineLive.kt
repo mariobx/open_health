@@ -5,7 +5,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.CardState
-import java.time.Instant
+import md.thomas.openoura.cards.core.isValidEpochSec
+import md.thomas.openoura.cards.core.safeInstantOfEpochSecond
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.TreeMap
@@ -57,12 +58,13 @@ internal fun extractTimedMetMinutes(
     val byMinute = TreeMap<Long, Pair<Long, Double>>()
     for (ev in events) {
         val baseUnix = ctx.unixOf(ev) ?: continue
-        if (baseUnix <= 0L) continue
+        if (!isValidEpochSec(baseUnix)) continue
         val metArr = ev.json?.get("met") as? JsonArray ?: continue
         metArr.forEachIndexed { idx, elem ->
             val v = (elem as? JsonPrimitive)?.doubleOrNull ?: return@forEachIndexed
             if (!v.isFinite() || v !in MIN_VALID_MET..MAX_VALID_MET) return@forEachIndexed
             val sampleUnix = baseUnix + idx.toLong() * 60L
+            if (!isValidEpochSec(sampleUnix)) return@forEachIndexed
             val minuteEpoch = Math.floorDiv(sampleUnix, 60L)
             byMinute[minuteEpoch] = sampleUnix to v
         }
@@ -72,7 +74,7 @@ internal fun extractTimedMetMinutes(
     val out = ArrayList<TimedMetMinute>(byMinute.size)
     for ((minuteEpoch, pair) in byMinute) {
         val (unixSec, met) = pair
-        val zdt = Instant.ofEpochSecond(unixSec).atZone(zone)
+        val zdt = safeInstantOfEpochSecond(unixSec).atZone(zone)
         val localHour = zdt.hour + zdt.minute / 60.0 + zdt.second / 3600.0
         out.add(
             TimedMetMinute(
@@ -129,7 +131,7 @@ fun computeLiveMetStream(
     zone: ZoneId = ZoneId.systemDefault(),
 ): LiveMetStreamResult {
     val allMinutes = extractTimedMetMinutes(ctx, zone)
-    val today = Instant.ofEpochSecond(ctx.nowUnix).atZone(zone).toLocalDate()
+    val today = safeInstantOfEpochSecond(ctx.nowUnix).atZone(zone).toLocalDate()
     val targetDay = allMinutes.maxOfOrNull { it.localDay }
     val dayMinutes = if (targetDay != null) {
         allMinutes.filter { it.localDay == targetDay }
@@ -252,20 +254,20 @@ fun computeLiveMotion(
     ctx: CardContext,
     zone: ZoneId = ZoneId.systemDefault(),
 ): LiveMotionResult {
-    val today = Instant.ofEpochSecond(ctx.nowUnix).atZone(zone).toLocalDate()
+    val today = safeInstantOfEpochSecond(ctx.nowUnix).atZone(zone).toLocalDate()
 
     val rawMotion = ArrayList<RawMotionPoint>()
     val tag71Events = ctx.eventsWithTag(TAG_MOTION_EVENT)
     if (tag71Events.isNotEmpty()) {
         for (ev in tag71Events) {
             val unix = ctx.unixOf(ev) ?: continue
-            if (unix <= 0L) continue
+            if (!isValidEpochSec(unix)) continue
             val ms = ev.num("motion_seconds")?.takeIf { it.isFinite() && it >= 0.0 }
             val low = ev.num("low_intensity")?.takeIf { it.isFinite() && it >= 0.0 }
             if (ms == null && low == null) continue
             val clampedMs = (ms ?: 0.0).coerceIn(0.0, 30.0)
             val clampedLow = (low ?: 0.0).coerceIn(0.0, 30.0)
-            val zdt = Instant.ofEpochSecond(unix).atZone(zone)
+            val zdt = safeInstantOfEpochSecond(unix).atZone(zone)
             rawMotion.add(
                 RawMotionPoint(
                     unixSec = unix,
@@ -278,11 +280,11 @@ fun computeLiveMotion(
         }
     } else {
         for (sample in ctx.telemetry.motionSamples) {
-            if (sample.unixSec <= 0L) continue
+            if (!isValidEpochSec(sample.unixSec)) continue
             val ms = sample.motionSeconds?.takeIf { it.isFinite() && it >= 0.0 }
             val low = sample.lowIntensity?.takeIf { it.isFinite() && it >= 0.0 }
             if (ms == null && low == null) continue
-            val zdt = Instant.ofEpochSecond(sample.unixSec).atZone(zone)
+            val zdt = safeInstantOfEpochSecond(sample.unixSec).atZone(zone)
             rawMotion.add(
                 RawMotionPoint(
                     unixSec = sample.unixSec,
@@ -299,11 +301,11 @@ fun computeLiveMotion(
     val rawPeriods = ArrayList<RawMotionLevelPoint>()
     for (ev in ctx.eventsWithTag(TAG_MOTION_PERIOD)) {
         val unix = ctx.unixOf(ev) ?: continue
-        if (unix <= 0L) continue
+        if (!isValidEpochSec(unix)) continue
         val arr = ev.json?.get("motion_levels") as? JsonArray ?: continue
         val vals = arr.mapNotNull { (it as? JsonPrimitive)?.doubleOrNull?.takeIf { v -> v.isFinite() && v >= 0.0 } }
         if (vals.isEmpty()) continue
-        val zdt = Instant.ofEpochSecond(unix).atZone(zone)
+        val zdt = safeInstantOfEpochSecond(unix).atZone(zone)
         rawPeriods.add(
             RawMotionLevelPoint(
                 unixSec = unix,
@@ -496,7 +498,7 @@ fun computeVigorousBursts(
     zone: ZoneId = ZoneId.systemDefault(),
 ): VigorousBurstsResult {
     val allMinutes = extractTimedMetMinutes(ctx, zone)
-    val today = Instant.ofEpochSecond(ctx.nowUnix).atZone(zone).toLocalDate()
+    val today = safeInstantOfEpochSecond(ctx.nowUnix).atZone(zone).toLocalDate()
     val byDay = allMinutes.groupBy { it.localDay }.toSortedMap()
     val targetDay = byDay.keys.lastOrNull()
     val dayMinutes = targetDay?.let { byDay[it] }.orEmpty()

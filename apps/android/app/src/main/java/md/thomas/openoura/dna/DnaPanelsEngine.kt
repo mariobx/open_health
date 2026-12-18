@@ -1541,13 +1541,15 @@ object DnaPanelsEngine {
 
     fun isMatched(trait: DnaTraitResult): Boolean = trait.found && !trait.noCall
 
+    private val DIPLOID_GENOTYPE_REGEX =
+        Regex("^\\s*([ACGT])\\s*[/|\\s]?\\s*([ACGT])\\s*$", RegexOption.IGNORE_CASE)
+
     fun normalizeDiploidAlleles(raw: String?): String? {
         if (raw.isNullOrBlank()) return null
-        val alleles = raw.uppercase(Locale.US).filter { it == 'A' || it == 'C' || it == 'G' || it == 'T' }
-        if (alleles.length != 2) return null
-        val chars = alleles.toCharArray()
-        chars.sort()
-        return String(chars)
+        val match = DIPLOID_GENOTYPE_REGEX.matchEntire(raw) ?: return null
+        val a = match.groupValues[1].uppercase(Locale.US)[0]
+        val b = match.groupValues[2].uppercase(Locale.US)[0]
+        return if (a <= b) "$a$b" else "$b$a"
     }
 
     fun displayCategoryName(raw: String): String {

@@ -2,10 +2,11 @@ package md.thomas.openoura.cards.ring
 
 import md.thomas.openoura.aggregations.decodeQuickSummary
 import md.thomas.openoura.cards.core.CardState
+import md.thomas.openoura.cards.core.isValidEpochSec
+import md.thomas.openoura.cards.core.safeInstantOfEpochSecond
 import md.thomas.openoura.core.Core
 import md.thomas.openoura.data.EventStore
 import md.thomas.openoura.data.Summary
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -166,15 +167,15 @@ fun computeWearAndStateTimeline(
     var latestAnyDatedUnix: Long? = null
 
     for (ev in events) {
-        val u = unixOf(ev)
-        if (u != null && u > 0L) {
+        val u = unixOf(ev)?.takeIf(::isValidEpochSec)
+        if (u != null) {
             if (latestAnyDatedUnix == null || u > latestAnyDatedUnix) {
                 latestAnyDatedUnix = u
             }
         }
         if (ev.tag == TAG_WEAR_EVENT || ev.tag == TAG_STATE_CHANGE) {
             if (ev.tag == TAG_WEAR_EVENT) wearCount += 1 else stateCount += 1
-            if (u != null && u > 0L) {
+            if (u != null) {
                 rawTransitions.add(
                     RawTransition(
                         unixSec = u,
@@ -218,7 +219,7 @@ fun computeWearAndStateTimeline(
     val transitions = rawTransitions.map { rt ->
         val phase = classifyWearTransition(rt.tag, rt.stateCode, rt.text, currentPhase)
         currentPhase = phase
-        val hm = Instant.ofEpochSecond(rt.unixSec).atZone(zoneId).format(HM_FMT)
+        val hm = safeInstantOfEpochSecond(rt.unixSec).atZone(zoneId).format(HM_FMT)
         WearTransition(
             unixSec = rt.unixSec,
             timeLabel = hm,
@@ -230,13 +231,14 @@ fun computeWearAndStateTimeline(
     }
 
     val lastTransition = transitions.last()
-    val todayDate = if (nowUnix > 0L) {
-        Instant.ofEpochSecond(nowUnix).atZone(zoneId).toLocalDate()
+    val validNow = nowUnix.takeIf(::isValidEpochSec)
+    val todayDate = if (validNow != null) {
+        safeInstantOfEpochSecond(validNow).atZone(zoneId).toLocalDate()
     } else {
-        Instant.ofEpochSecond(lastTransition.unixSec).atZone(zoneId).toLocalDate()
+        safeInstantOfEpochSecond(lastTransition.unixSec).atZone(zoneId).toLocalDate()
     }
-    val latestTransitionDate = Instant.ofEpochSecond(lastTransition.unixSec).atZone(zoneId).toLocalDate()
-    val latestEventDate = latestAnyDatedUnix?.let { Instant.ofEpochSecond(it).atZone(zoneId).toLocalDate() }
+    val latestTransitionDate = safeInstantOfEpochSecond(lastTransition.unixSec).atZone(zoneId).toLocalDate()
+    val latestEventDate = latestAnyDatedUnix?.let { safeInstantOfEpochSecond(it).atZone(zoneId).toLocalDate() }
 
     // Prefer today if either a transition or any ring event landed today; else use the latest transition day.
     val targetDate = when {
@@ -258,10 +260,10 @@ fun computeWearAndStateTimeline(
         val hasOtherEvents = events.size > rawTransitions.size
         val rawEnd = when {
             hasOtherEvents && latestAnyDatedUnix != null -> max(lastTransUnix, latestAnyDatedUnix)
-            nowUnix > 0L -> min(nowUnix, lastTransUnix + 24L * 3600L)
+            validNow != null -> min(validNow, lastTransUnix + 24L * 3600L)
             else -> lastTransUnix
         }
-        val cappedByNow = if (nowUnix > 0L) min(rawEnd, max(nowUnix, lastTransUnix)) else rawEnd
+        val cappedByNow = if (validNow != null) min(rawEnd, max(validNow, lastTransUnix)) else rawEnd
         cappedByNow.coerceIn(dayStartUnix, dayEndUnix)
     }
 
@@ -384,8 +386,8 @@ fun computeHourlyCoverageHeatmap(
 
     for (ev in events) {
         val u = unixOf(ev) ?: continue
-        if (u <= 0L) continue
-        val zdt = Instant.ofEpochSecond(u).atZone(zoneId)
+        if (!isValidEpochSec(u)) continue
+        val zdt = safeInstantOfEpochSecond(u).atZone(zoneId)
         val day = zdt.toLocalDate()
         val hour = zdt.hour.coerceIn(0, 23)
         val arr = grid.getOrPut(day) { IntArray(24) }
@@ -537,10 +539,10 @@ fun computeStorageInventory(
 
     for (ev in events) {
         val u = unixOf(ev) ?: continue
-        if (u <= 0L) continue
+        if (!isValidEpochSec(u)) continue
         if (earliest == null || u < earliest) earliest = u
         if (latest == null || u > latest) latest = u
-        calendarDays.add(Instant.ofEpochSecond(u).atZone(zoneId).toLocalDate())
+        calendarDays.add(safeInstantOfEpochSecond(u).atZone(zoneId).toLocalDate())
     }
 
     for (dayStr in summary.days) {
@@ -568,8 +570,8 @@ fun computeStorageInventory(
         null
     }
 
-    val earliestLabel = earliest?.let { Instant.ofEpochSecond(it).atZone(zoneId).format(SHORT_DT_FMT) }
-    val latestLabel = latest?.let { Instant.ofEpochSecond(it).atZone(zoneId).format(SHORT_DT_FMT) }
+    val earliestLabel = earliest?.let { safeInstantOfEpochSecond(it).atZone(zoneId).format(SHORT_DT_FMT) }
+    val latestLabel = latest?.let { safeInstantOfEpochSecond(it).atZone(zoneId).format(SHORT_DT_FMT) }
 
     val have = totalEvents.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     return StorageInventorySummary(

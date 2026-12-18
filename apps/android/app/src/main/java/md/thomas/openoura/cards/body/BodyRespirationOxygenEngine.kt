@@ -70,9 +70,10 @@ fun computeRespiratoryRate(summary: Summary): RespiratoryRateResult {
         val (curDate, rr) = raw[i]
         val cutoff = curDate.minusDays(RR_BASELINE_LOOKBACK_DAYS)
         val priors = ArrayList<Double>()
-        for (j in 0 until i) {
+        for (j in i - 1 downTo 0) {
             val (pDate, pRr) = raw[j]
-            if (!pDate.isBefore(cutoff) && pDate.isBefore(curDate)) {
+            if (pDate.isBefore(cutoff)) break
+            if (pDate.isBefore(curDate)) {
                 priors.add(pRr)
             }
         }
@@ -177,9 +178,10 @@ fun computeRespiratoryStability(summary: Summary): RespiratoryStabilityResult {
         val (curDate, rr) = raw[globalIdx]
         val cutoff = curDate.minusDays(RR_BASELINE_LOOKBACK_DAYS)
         val priors = ArrayList<Double>()
-        for (j in 0 until globalIdx) {
+        for (j in globalIdx - 1 downTo 0) {
             val (pDate, pRr) = raw[j]
-            if (!pDate.isBefore(cutoff) && pDate.isBefore(curDate)) {
+            if (pDate.isBefore(cutoff)) break
+            if (pDate.isBefore(curDate)) {
                 priors.add(pRr)
             }
         }

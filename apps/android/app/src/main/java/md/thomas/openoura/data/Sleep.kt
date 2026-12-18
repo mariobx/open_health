@@ -67,7 +67,7 @@ object Sleep {
             val sum = HashMap<Int, Double>()
             val cnt = HashMap<Int, Int>()
             series.forEachIndexed { i, v ->
-                if (v > 0) {
+                if (v.isFinite() && v > 0) {
                     val f = i.toDouble() / (series.size - 1)
                     val s = stages[min((f * stages.size).toInt(), stages.size - 1)]
                     sum[s] = (sum[s] ?: 0.0) + v
@@ -148,9 +148,9 @@ object Sleep {
 
     fun metrics(stages: List<Int>, inBedS: Double): SleepMetrics? {
         val n = stages.size
-        if (n == 0) return null
+        if (n == 0 || !inBedS.isFinite() || inBedS <= 0.0) return null
         val epochMin = inBedS / 60.0 / n
-        if (epochMin <= 0) return null
+        if (!epochMin.isFinite() || epochMin <= 0.0) return null
         val isSleep = { c: Int -> c in 1..3 }
 
         val onset = stages.indexOfFirst(isSleep)
@@ -173,7 +173,11 @@ object Sleep {
         val cycles = periods(span, 3, mergeGap, minRem)
 
         val transitions = (0 until span.size - 1).count { span[it] != span[it + 1] }
-        val fragIndex = if (asleepMin > 0) transitions / (asleepMin / 60.0) else 0.0
+        val fragIndex = if (asleepMin > 0.0) {
+            (transitions / (asleepMin / 60.0)).takeIf { it.isFinite() } ?: 0.0
+        } else {
+            0.0
+        }
 
         val mid = onset + (finalSleep - onset) / 2
         fun halfPct(code: Int): Double? {
@@ -199,9 +203,10 @@ object Sleep {
     /** Asleep seconds for a night from its (smoothed) stages. */
     fun asleepS(stages: List<Int>, inBedS: Double): Int {
         val n = stages.size
-        if (n == 0) return 0
+        if (n == 0 || !inBedS.isFinite() || inBedS <= 0.0) return 0
         val epochS = inBedS / n
-        return (stages.count { it in 1..3 } * epochS).toInt()
+        val total = stages.count { it in 1..3 } * epochS
+        return if (total.isFinite() && total > 0.0) total.coerceAtMost(Int.MAX_VALUE.toDouble()).toInt() else 0
     }
 }
 
@@ -217,7 +222,8 @@ fun Summary.stagedSleepDebt(): SleepDebtSummary? {
         val st = n.stages ?: continue
         if (st.size <= 1) continue
         val day = wakeYmd(n) ?: continue
-        val actual = Sleep.asleepS(Sleep.smooth(st, 5), (n.inBedH ?: 0.0) * 3600).toDouble()
+        val inBedH = n.inBedH?.takeIf { it.isFinite() && it > 0.0 && it <= 24.0 } ?: continue
+        val actual = Sleep.asleepS(Sleep.smooth(st, 5), inBedH * 3600.0).toDouble()
         if (actual > 0) byDay[day] = (byDay[day] ?: 0.0) + actual
     }
     val anchor = byDay.keys.maxOrNull() ?: return null

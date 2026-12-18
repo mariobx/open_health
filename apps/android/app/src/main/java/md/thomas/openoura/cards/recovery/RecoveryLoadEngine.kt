@@ -581,10 +581,7 @@ fun computeReboundSpeed(summary: Summary): ReboundSpeedSummary {
     for ((loadDate, ratio) in blockEnds) {
         val d1Hrv = hrvMap[loadDate.plusDays(1)] ?: continue
         // Pre-load HRV baseline: wake dates in [loadDate - 13d, loadDate] (strictly before workout recovery)
-        val baseStart = loadDate.minusDays(13)
-        val preHrv = hrvByWake
-            .filter { (wd, _) -> !wd.isBefore(baseStart) && !wd.isAfter(loadDate) }
-            .map { it.second }
+        val preHrv = priorWindow(hrvByWake, loadDate.plusDays(1), 14L)
         if (preHrv.size < 5) continue
         val baseHrv = medianOf(preHrv) ?: continue
         if (baseHrv <= 1e-6) continue

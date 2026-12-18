@@ -2,6 +2,7 @@ package md.thomas.openoura.data
 
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /**
  * US Imperial display conversions and formatters.
@@ -40,18 +41,18 @@ object Units {
 
     /** Feet + inches to metres. */
     fun ftInToMeters(feet: Int, inches: Int): Double =
-        (feet.coerceAtLeast(0) * 12 + inches.coerceAtLeast(0)) * METERS_PER_INCH
+        (feet.coerceAtLeast(0).toLong() * 12L + inches.coerceAtLeast(0).toLong()) * METERS_PER_INCH
 
     /** Format Celsius input as Fahrenheit number only (e.g. `97.5`). */
     fun fmtTempFNumber(celsius: Double?, decimals: Int = 1): String {
         if (celsius == null || !celsius.isFinite()) return "—"
-        return "%.${decimals}f".format(cToF(celsius))
+        return "%.${decimals.coerceAtLeast(0)}f".format(cToF(celsius))
     }
 
     /** Format Celsius input as Fahrenheit with unit (e.g. `97.5°F`). */
     fun fmtTempF(celsius: Double?, decimals: Int = 1): String {
         if (celsius == null || !celsius.isFinite()) return "—"
-        return "%.${decimals}f°F".format(cToF(celsius))
+        return "%.${decimals.coerceAtLeast(0)}f°F".format(cToF(celsius))
     }
 
     /** Format Celsius deviation input as signed delta Fahrenheit (e.g. `+0.5°F`, `-0.4°F`). */
@@ -60,7 +61,7 @@ object Units {
         val df = deltaCToF(deltaCelsius)
         val normalized = if (abs(df) < 1e-12) 0.0 else df
         val sign = if (normalized >= 0.0) "+" else "-"
-        return "$sign%.${decimals}f°F".format(abs(normalized))
+        return "$sign%.${decimals.coerceAtLeast(0)}f°F".format(abs(normalized))
     }
 
     /** Format metres as miles (e.g. `3.4 mi`). */
@@ -78,14 +79,14 @@ object Units {
     /** Format a duration stored in seconds (e.g. post-onset awake seconds) cleanly. */
     fun fmtDurationSeconds(seconds: Double?): String {
         if (seconds == null || !seconds.isFinite()) return "—"
-        val totalSec = abs(seconds).roundToInt()
+        val totalSec = abs(seconds).roundToLong()
         val sign = if (seconds < 0.0) "-" else ""
-        val hours = totalSec / 3600
-        val mins = (totalSec % 3600) / 60
-        val secs = totalSec % 60
+        val hours = totalSec / 3600L
+        val mins = (totalSec % 3600L) / 60L
+        val secs = totalSec % 60L
         return when {
-            hours > 0 -> "$sign${hours}h ${"%02d".format(mins)}m"
-            mins > 0 -> "$sign${mins}m"
+            hours > 0L -> "$sign${hours}h ${"%02d".format(mins)}m"
+            mins > 0L -> "$sign${mins}m"
             else -> "$sign${secs}s"
         }
     }

@@ -377,10 +377,11 @@ internal fun extractPrimarySleepEpisodes(summary: Summary): List<RhythmSleepEpis
 
         val onsetDayEpoch = onsetDate.toEpochDay()
         val startEpochMin = onsetDayEpoch * MINUTES_PER_DAY.toLong() + startMin
+        val finiteInBedH = night.inBedH?.takeIf { it.isFinite() && it > 0.0 && it <= 24.0 }
         val endEpochMin = when {
             endMin < startMin -> (onsetDayEpoch + 1L) * MINUTES_PER_DAY.toLong() + endMin
-            endMin == startMin && (night.inBedH ?: 0.0) > 0.0 ->
-                startEpochMin + ((night.inBedH ?: 0.0) * 60.0).roundToLong()
+            endMin == startMin && finiteInBedH != null ->
+                startEpochMin + (finiteInBedH * 60.0).roundToLong()
             else -> onsetDayEpoch * MINUTES_PER_DAY.toLong() + endMin
         }
         val durationMin = endEpochMin - startEpochMin

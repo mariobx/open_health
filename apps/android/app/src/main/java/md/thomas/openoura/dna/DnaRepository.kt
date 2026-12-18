@@ -339,12 +339,12 @@ object DnaRepository {
      */
     fun deriveInsights(report: DnaReport): DnaInsights {
         val matchedTraits = report.traits.filter { it.found && !it.noCall }
-        val totalCount = if (report.traits.isNotEmpty()) report.traits.size else report.traitsTotal
+        val totalCount = if (report.traits.isNotEmpty()) report.traits.size else report.traitsTotal.coerceAtLeast(0)
         val matchedCount = matchedTraits.size
         val missingCount = if (report.traits.isNotEmpty()) {
             report.traits.size - matchedCount
         } else {
-            report.traitsMissing
+            report.traitsMissing.coerceAtLeast(0)
         }
 
         var goodCount = 0
@@ -897,13 +897,15 @@ object DnaRepository {
             it.found && !it.noCall && it.rsid.trim().equals(rsid, ignoreCase = true)
         }?.genotype
 
+    private val DIPLOID_GENOTYPE_REGEX =
+        Regex("^\\s*([ACGT])\\s*[/|\\s]?\\s*([ACGT])\\s*$", RegexOption.IGNORE_CASE)
+
     private fun normalizeDiploid(raw: String?): String? {
         if (raw.isNullOrBlank()) return null
-        val alleles = raw.uppercase(Locale.US).filter { it == 'A' || it == 'C' || it == 'G' || it == 'T' }
-        if (alleles.length != 2) return null
-        val chars = alleles.toCharArray()
-        chars.sort()
-        return String(chars)
+        val match = DIPLOID_GENOTYPE_REGEX.matchEntire(raw) ?: return null
+        val a = match.groupValues[1].uppercase(Locale.US)[0]
+        val b = match.groupValues[2].uppercase(Locale.US)[0]
+        return if (a <= b) "$a$b" else "$b$a"
     }
 
     private fun encodeQueryValue(value: String): String =

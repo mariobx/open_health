@@ -275,9 +275,10 @@ fun computeHrvStability(summary: Summary): HrvStabilitySummary {
         val (curDate, _) = lnNights[i]
         val winStart = curDate.minusDays(6)
         val vals = ArrayList<Double>()
-        for (j in 0..i) {
+        for (j in i downTo 0) {
             val (d, v) = lnNights[j]
-            if (!d.isBefore(winStart) && !d.isAfter(curDate)) vals.add(v)
+            if (d.isBefore(winStart)) break
+            if (!d.isAfter(curDate)) vals.add(v)
         }
         if (vals.size >= HRV_CV_MIN_WINDOW_NIGHTS) {
             val m = meanOf(vals)

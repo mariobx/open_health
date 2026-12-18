@@ -276,7 +276,7 @@ data class Summary(
      */
     fun nightForDay(day: String): NightRow? {
         val cands = nights.filter { wakeYmd(it) == day }
-        cands.maxByOrNull { it.inBedH ?: 0.0 }?.let { return it }
+        cands.maxByOrNull { finiteInBedH(it.inBedH) }?.let { return it }
         val suffix = day.takeLast(5)
         return nights.firstOrNull { it.ymd == null && (it.date ?: "").endsWith(suffix) }
     }
@@ -291,7 +291,7 @@ data class Summary(
             val value = pick(night) ?: continue
             if (!value.isFinite()) continue
             val day = wakeYmd(night) ?: night.ymd ?: continue
-            val dur = night.inBedH ?: 0.0
+            val dur = finiteInBedH(night.inBedH)
             val existing = byDay[day]
             if (existing == null || dur > existing.first) byDay[day] = dur to value
         }
@@ -381,15 +381,15 @@ fun Summary.wakingActivityTimeline(
     nowDay: String = LocalDate.now().format(Summary.YMD),
     nowTime: LocalTime = LocalTime.now(),
 ): WakingActivityTimeline {
-    val recentMainSleeps = nights.filter { (it.inBedH ?: 0.0) >= 3.0 }.take(14)
+    val recentMainSleeps = nights.filter { finiteInBedH(it.inBedH) >= 3.0 }.take(14)
     val wake = nightForDay(day)?.end?.let(::clockHour)
         ?: median(recentMainSleeps.mapNotNull { it.end?.let(::clockHour) })
         ?: 6.0
 
     // Prefer the sleep that actually started after this waking day. On a current day it
     // does not exist yet, so use the recent median main-sleep onset.
-    val sameDaySleeps = nights.filter { it.ymd == day && (it.inBedH ?: 0.0) >= 3.0 }
-    val observedBed = sameDaySleeps.maxByOrNull { it.inBedH ?: 0.0 }
+    val sameDaySleeps = nights.filter { it.ymd == day && finiteInBedH(it.inBedH) >= 3.0 }
+    val observedBed = sameDaySleeps.maxByOrNull { finiteInBedH(it.inBedH) }
         ?.start?.let(::clockHour)?.let { hourAfterWake(it, wake) }
     val estimatedBed = median(
         recentMainSleeps.mapNotNull { n ->
@@ -412,6 +412,7 @@ fun Summary.wakingActivityTimeline(
         if (values.size <= 1) continue
         val bucket = 24.0 / values.size
         values.forEachIndexed { index, value ->
+            if (!value.isFinite()) return@forEachIndexed
             val hour = offset + (index + 0.5) * bucket
             if (hour >= wake - bucket && hour <= end + bucket) {
                 points.add(TimedActivityPoint(hour, value))
@@ -429,6 +430,9 @@ fun Summary.wakingActivityTimeline(
     )
 }
 
+internal fun finiteInBedH(v: Double?): Double =
+    v?.takeIf { it.isFinite() && it >= 0.0 } ?: -1.0
+
 internal fun clockHour(value: String): Double? {
     val parts = value.split(":").mapNotNull { it.toDoubleOrNull() }
     if (parts.size < 2 || parts[0] !in 0.0..23.999 || parts[1] !in 0.0..59.999) return null
@@ -436,14 +440,15 @@ internal fun clockHour(value: String): Double? {
 }
 
 internal fun hourAfterWake(hour: Double, wake: Double): Double {
-    var result = hour
-    while (result <= wake) result += 24
-    return result
+    if (!hour.isFinite() || !wake.isFinite()) return 23.0
+    if (hour > wake) return hour
+    val steps = kotlin.math.floor((wake - hour) / 24.0) + 1.0
+    return hour + steps * 24.0
 }
 
 internal fun median(values: List<Double>): Double? {
-    if (values.isEmpty()) return null
-    val sorted = values.sorted()
+    val sorted = values.filter { it.isFinite() }.sorted()
+    if (sorted.isEmpty()) return null
     val middle = sorted.size / 2
     return if (sorted.size % 2 == 0) (sorted[middle - 1] + sorted[middle]) / 2 else sorted[middle]
 }
@@ -459,6 +464,7 @@ internal fun nextDay(day: String): String? {
 }
 
 internal fun clockLabel(hour: Double): String {
-    val totalMinutes = Math.round(hour * 60).toInt()
-    return "%02d:%02d".format((totalMinutes / 60) % 24, totalMinutes % 60)
+    if (!hour.isFinite()) return "--:--"
+    val totalMinutes = Math.floorMod(Math.round(hour * 60.0), 1440L).toInt()
+    return "%02d:%02d".format(totalMinutes / 60, totalMinutes % 60)
 }

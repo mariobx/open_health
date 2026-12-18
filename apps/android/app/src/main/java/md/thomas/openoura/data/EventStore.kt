@@ -2,9 +2,9 @@ package md.thomas.openoura.data
 
 import android.database.sqlite.SQLiteDatabase
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlin.math.abs
 import kotlin.math.max
@@ -34,11 +34,11 @@ object EventStore {
         val body: ByteArray?,
     ) {
         /** A numeric field of the decoded JSON, or null when absent/not a number. */
-        fun num(key: String): Double? = json?.get(key)?.jsonPrimitive?.doubleOrNull
+        fun num(key: String): Double? = (json?.get(key) as? JsonPrimitive)?.doubleOrNull
 
-        fun long(key: String): Long? = json?.get(key)?.jsonPrimitive?.longOrNull
+        fun long(key: String): Long? = (json?.get(key) as? JsonPrimitive)?.longOrNull
 
-        fun string(key: String): String? = json?.get(key)?.jsonPrimitive?.contentOrNull
+        fun string(key: String): String? = (json?.get(key) as? JsonPrimitive)?.contentOrNull
     }
 
     private fun clockRelation(db: SQLiteDatabase): String {
@@ -138,7 +138,10 @@ object EventStore {
             val built = ArrayList<Epoch>()
             for (event in events) {
                 val last = built.lastOrNull()
-                if (last != null && event.ds >= last.maxDs - EPOCH_RESET_SLACK_DS) {
+                if (last != null &&
+                    (last.maxDs <= Long.MIN_VALUE + EPOCH_RESET_SLACK_DS ||
+                        event.ds >= last.maxDs - EPOCH_RESET_SLACK_DS)
+                ) {
                     if (event.ds >= last.maxDs) {
                         last.maxDs = event.ds
                         last.fallbackAnchorUnix = event.cu
@@ -195,7 +198,15 @@ object EventStore {
             epochs = built
             anchorOffsetsDs = built
                 .flatMap { it.anchors }
-                .map { it.unix * 10 - it.ds }
+                .mapNotNull { anchor ->
+                    if (abs(anchor.unix.toDouble()) > MAX_SAFE_OFFSET_UNIX ||
+                        abs(anchor.ds.toDouble()) > MAX_SAFE_OFFSET_DS
+                    ) {
+                        null
+                    } else {
+                        anchor.unix * 10L - anchor.ds
+                    }
+                }
                 .sorted()
                 .toLongArray()
         }
@@ -222,12 +233,14 @@ object EventStore {
             val prev = anchors[low - 1]
             if (next.ds == ds) return next.unix.toDouble()
             if (next.ds <= prev.ds) return fallback
-            val wall = (next.unix - prev.unix).toDouble()
-            val counter = (next.ds - prev.ds) / 10.0
+            val wall = next.unix.toDouble() - prev.unix.toDouble()
+            val counter = (next.ds.toDouble() - prev.ds.toDouble()) / 10.0
+            if (!wall.isFinite() || !counter.isFinite() || counter <= 0.0) return fallback
             val tolerance = max(ANCHOR_AGREEMENT_SECONDS, counter * ANCHOR_AGREEMENT_FRACTION)
             if (wall < counter - tolerance || wall > counter + tolerance) return fallback
-            val frac = (ds - prev.ds).toDouble() / (next.ds - prev.ds).toDouble()
-            return prev.unix.toDouble() + frac * (next.unix - prev.unix).toDouble()
+            val frac = (ds.toDouble() - prev.ds.toDouble()) / (next.ds.toDouble() - prev.ds.toDouble())
+            val interpolated = prev.unix.toDouble() + frac * wall
+            return if (interpolated.isFinite()) interpolated else fallback
         }
 
         /**
@@ -235,22 +248,23 @@ object EventStore {
          * [capturedUnix] selects the right boot when ds ranges overlap.
          */
         fun unixSeconds(ds: Long, capturedUnix: Long? = null): Double {
+            val dsD = ds.toDouble()
+            val slackD = EPOCH_RESET_SLACK_DS.toDouble()
             val candidates = epochs.filter {
-                ds >= it.minDs - EPOCH_RESET_SLACK_DS && ds <= it.maxDs + EPOCH_RESET_SLACK_DS
+                dsD >= it.minDs.toDouble() - slackD && dsD <= it.maxDs.toDouble() + slackD
             }
             val epoch: Epoch = if (capturedUnix != null && candidates.isNotEmpty()) {
                 candidates.minByOrNull { captureDistance(capturedUnix, it) }!!
             } else {
-                candidates.minByOrNull { it.maxDs - it.minDs } ?: epochs.last()
+                candidates.minByOrNull { it.maxDs.toDouble() - it.minDs.toDouble() } ?: epochs.last()
             }
 
+            val maxPlausible = capturedUnix?.let { it.toDouble() + FUTURE_SLACK_SECONDS.toDouble() }
             val active = activeAnchors(epoch, ds)
-            active.minByOrNull { abs(it.ds - ds) }?.let { anchor ->
-                val nearest = anchor.unix.toDouble() + (ds - anchor.ds) / 10.0
+            active.minByOrNull { abs(it.ds.toDouble() - dsD) }?.let { anchor ->
+                val nearest = anchor.unix.toDouble() + (dsD - anchor.ds.toDouble()) / 10.0
                 val predicted = interpolateIfConsistent(active, ds, nearest)
-                if (capturedUnix == null ||
-                    predicted <= (capturedUnix + FUTURE_SLACK_SECONDS).toDouble()
-                ) {
+                if (predicted.isFinite() && (maxPlausible == null || predicted <= maxPlausible)) {
                     return predicted
                 }
             }
@@ -263,9 +277,9 @@ object EventStore {
                 latestPlausibleProjection(ds, capturedUnix)?.let { return it }
             }
 
-            val fallback = epoch.fallbackAnchorUnix.toDouble() - (epoch.maxDs - ds) / 10.0
-            return if (capturedUnix != null) {
-                min(fallback, (capturedUnix + FUTURE_SLACK_SECONDS).toDouble())
+            val fallback = epoch.fallbackAnchorUnix.toDouble() - (epoch.maxDs.toDouble() - dsD) / 10.0
+            return if (maxPlausible != null) {
+                min(fallback, maxPlausible)
             } else {
                 fallback
             }
@@ -275,22 +289,25 @@ object EventStore {
             get() = epochs.flatMap { it.anchors }.maxOfOrNull { it.unix }
                 ?: epochs.maxOf { it.fallbackAnchorUnix }
 
-        private fun captureDistance(capturedUnix: Long, epoch: Epoch): Long = when {
-            capturedUnix < epoch.captureMin -> epoch.captureMin - capturedUnix
-            capturedUnix > epoch.captureMax -> capturedUnix - epoch.captureMax
-            else -> 0
+        private fun captureDistance(capturedUnix: Long, epoch: Epoch): Double = when {
+            capturedUnix < epoch.captureMin -> epoch.captureMin.toDouble() - capturedUnix.toDouble()
+            capturedUnix > epoch.captureMax -> capturedUnix.toDouble() - epoch.captureMax.toDouble()
+            else -> 0.0
         }
 
         private fun latestPlausibleProjection(ds: Long, capturedUnix: Long): Double? {
-            val maxOffset = (capturedUnix + FUTURE_SLACK_SECONDS) * 10 - ds
+            if (anchorOffsetsDs.isEmpty()) return null
+            val maxOffsetD = (capturedUnix.toDouble() + FUTURE_SLACK_SECONDS.toDouble()) * 10.0 - ds.toDouble()
+            if (!maxOffsetD.isFinite()) return null
             var low = 0
             var high = anchorOffsetsDs.size
             while (low < high) {
                 val middle = low + (high - low) / 2
-                if (anchorOffsetsDs[middle] <= maxOffset) low = middle + 1 else high = middle
+                if (anchorOffsetsDs[middle].toDouble() <= maxOffsetD) low = middle + 1 else high = middle
             }
             if (low == 0) return null
-            return (ds + anchorOffsetsDs[low - 1]) / 10.0
+            val projected = (ds.toDouble() + anchorOffsetsDs[low - 1].toDouble()) / 10.0
+            return projected.takeIf { it.isFinite() }
         }
 
         companion object {
@@ -298,6 +315,8 @@ object EventStore {
             private const val FUTURE_SLACK_SECONDS = 6L * 3600
             private const val ANCHOR_AGREEMENT_SECONDS = 30.0 * 60.0
             private const val ANCHOR_AGREEMENT_FRACTION = 0.02
+            private const val MAX_SAFE_OFFSET_UNIX = 400_000_000_000.0
+            private const val MAX_SAFE_OFFSET_DS = 4_000_000_000_000.0
         }
     }
 }

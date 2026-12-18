@@ -552,7 +552,9 @@ private fun primaryNightsByWakeDay(summary: Summary): TreeMap<LocalDate, NightRo
         val wakeStr = summary.wakeYmd(night) ?: night.ymd ?: continue
         val wakeDate = parseStoredLocalDay(wakeStr) ?: continue
         val prev = best[wakeDate]
-        if (prev == null || (night.inBedH ?: 0.0) > (prev.inBedH ?: 0.0)) {
+        val curDur = night.inBedH?.takeIf { it.isFinite() && it >= 0.0 } ?: -1.0
+        val prevDur = prev?.inBedH?.takeIf { it.isFinite() && it >= 0.0 } ?: -1.0
+        if (prev == null || curDur > prevDur) {
             best[wakeDate] = night
         }
     }
@@ -708,6 +710,7 @@ fun parseClockHour(raw: String?): Double? {
 
 /** Normalizes any decimal clock hour into `[0.0, 24.0)`. */
 fun wrapClockHour(hour: Double): Double {
+    if (!hour.isFinite()) return 0.0
     val wrapped = ((hour % 24.0) + 24.0) % 24.0
     return if (abs(wrapped - 24.0) < 1e-9 || abs(wrapped) < 1e-9) 0.0 else wrapped
 }

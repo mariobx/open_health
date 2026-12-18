@@ -462,8 +462,16 @@ object DashboardPresetsEngine {
         return sanitize(decoded)
     }
 
-    private fun normalizePresetName(raw: String): String =
-        raw.trim().take(MAX_PRESET_NAME_LENGTH).trim()
+    private fun normalizePresetName(raw: String): String {
+        val cleaned = raw.filter { !it.isISOControl() }.trim()
+        val sliced = cleaned.take(MAX_PRESET_NAME_LENGTH)
+        val safe = if (sliced.isNotEmpty() && Character.isHighSurrogate(sliced.last())) {
+            sliced.dropLast(1)
+        } else {
+            sliced
+        }
+        return safe.trim()
+    }
 
     private fun sanitizeWidgetIds(ids: List<String>): List<String> =
         ids.asSequence()

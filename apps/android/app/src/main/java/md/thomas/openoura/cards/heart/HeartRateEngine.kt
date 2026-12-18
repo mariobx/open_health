@@ -9,10 +9,11 @@ import md.thomas.openoura.aggregations.RawRingTelemetry
 import md.thomas.openoura.aggregations.decodeHourlyHr
 import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.CardState
+import md.thomas.openoura.cards.core.isValidEpochSec
+import md.thomas.openoura.cards.core.safeInstantOfEpochSecond
 import md.thomas.openoura.core.Core
 import md.thomas.openoura.data.EventStore
 import md.thomas.openoura.data.Summary
-import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -64,10 +65,14 @@ fun extractQualityHrSamples(
             val resolved = ringClock?.let {
                 runCatching { it.unixSeconds(ev.ds, ev.cu) }.getOrNull()
             }
-            val unixSec = if (resolved != null && resolved.isFinite() && resolved > 0.0) {
+            val unixSec = if (resolved != null && resolved.isFinite() && resolved > 0.0 &&
+                resolved <= md.thomas.openoura.cards.core.MAX_VALID_EPOCH_SEC.toDouble()
+            ) {
                 resolved.toLong()
-            } else {
+            } else if (isValidEpochSec(ev.cu)) {
                 ev.cu
+            } else {
+                0L
             }
             val hasAlignedQuality = quals.size == bpms.size
             bpms.forEachIndexed { i, bpm ->
@@ -79,7 +84,7 @@ fun extractQualityHrSamples(
         }
         collected.sortWith(compareBy<IndexedSample> { it.unixSec }.thenBy { it.ds }.thenBy { it.seq })
         for (s in collected) {
-            fromEvents.add(TimedHrSample(unixSec = s.unixSec.takeIf { it > 0L }, bpm = s.bpm))
+            fromEvents.add(TimedHrSample(unixSec = s.unixSec.takeIf(::isValidEpochSec), bpm = s.bpm))
         }
     }
     if (fromEvents.isNotEmpty()) return fromEvents
@@ -95,7 +100,7 @@ fun extractQualityHrSamples(
             .mapNotNull { b ->
                 val bpm = b.median?.takeIf { it.isFinite() && it in HEART_MIN_BPM..HEART_MAX_BPM }
                     ?: return@mapNotNull null
-                TimedHrSample(unixSec = b.unix.takeIf { it > 0L }, bpm = bpm)
+                TimedHrSample(unixSec = b.unix.takeIf(::isValidEpochSec), bpm = bpm)
             }
     }
     return emptyList()
@@ -169,7 +174,7 @@ fun computeLiveHeartRate(
     zone: ZoneId = ZoneId.systemDefault(),
 ): LiveHeartRateSummary {
     val samples = extractQualityHrSamples(events, ringClock, telemetry, hourly)
-    val todayYmd = Instant.ofEpochSecond(nowUnix).atZone(zone).toLocalDate().toString()
+    val todayYmd = safeInstantOfEpochSecond(nowUnix).atZone(zone).toLocalDate().toString()
 
     // Prefer livePulse.latestBpm, then hourly.latest, then summary.vitals.hr, then newest raw sample.
     val latestBpmCandidates = listOf(
@@ -197,8 +202,8 @@ fun computeLiveHeartRate(
         ?: 0
 
     val eventBeatsToday = samples.count { s ->
-        val ts = s.unixSec ?: return@count false
-        Instant.ofEpochSecond(ts).atZone(zone).toLocalDate().toString() == todayYmd
+        val ts = s.unixSec?.takeIf(::isValidEpochSec) ?: return@count false
+        safeInstantOfEpochSecond(ts).atZone(zone).toLocalDate().toString() == todayYmd
     }
 
     val beatsToday = when {
@@ -522,9 +527,13 @@ internal fun heartQuantile(sorted: List<Double>, q: Double): Double? {
 internal fun heartMean(values: List<Double>): Double? =
     if (values.isEmpty()) null else values.sum() / values.size.toDouble()
 
-internal fun formatBpmRange(lo: Double?, hi: Double?): String = when {
-    lo == null && hi != null -> "<${hi.roundToInt()} bpm"
-    lo != null && hi != null -> "${lo.roundToInt()}-${hi.roundToInt()} bpm"
-    lo != null -> "${lo.roundToInt()}+ bpm"
-    else -> "-"
+internal fun formatBpmRange(lo: Double?, hi: Double?): String {
+    val cleanLo = lo?.takeIf { it.isFinite() }
+    val cleanHi = hi?.takeIf { it.isFinite() }
+    return when {
+        cleanLo == null && cleanHi != null -> "<${cleanHi.roundToInt()} bpm"
+        cleanLo != null && cleanHi != null -> "${cleanLo.roundToInt()}-${cleanHi.roundToInt()} bpm"
+        cleanLo != null -> "${cleanLo.roundToInt()}+ bpm"
+        else -> "-"
+    }
 }
