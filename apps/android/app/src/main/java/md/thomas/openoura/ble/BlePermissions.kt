@@ -34,6 +34,6 @@ object BlePermissions {
                 "It never uses it for location."
         } else {
             "On this Android version a Bluetooth scan requires the Location permission. " +
-                "Open Oura never reads your location — it only looks for the ring."
+                "Open Oura never reads your location. It only looks for the ring."
         }
 }

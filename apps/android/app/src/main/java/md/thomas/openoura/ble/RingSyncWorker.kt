@@ -45,7 +45,7 @@ class RingSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
         // Promote to a foreground service up front so the ongoing notification shows for the
         // whole run and the drain is not killed when the app leaves the foreground.
         runCatching { setForeground(getForegroundInfo()) }
-            .onFailure { log("sync", "setForeground failed ($it) — continuing without it") }
+            .onFailure { log("sync", "setForeground failed ($it); continuing without it") }
 
         // The engine's onStatus fires synchronously — sometimes from a tokio callback thread
         // — so it can't call the suspending setProgress directly. Funnel status lines through
@@ -97,14 +97,14 @@ class RingSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 }
                 pushed.onSuccess { summary ->
                     val evNote = summary.events?.let { ", $it events" } ?: ""
-                    Diagnostics.log("homelab", "auto-push after BLE sync ok (${summary.bytes} bytes$evNote)")
+                    Diagnostics.log("homelab", "auto push after BLE sync ok (${summary.bytes} bytes$evNote)")
                 }.onFailure { err ->
-                    Diagnostics.log("homelab", "auto-push after BLE sync skipped: ${err.message ?: err}")
+                    Diagnostics.log("homelab", "auto push after BLE sync skipped: ${err.message ?: err}")
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                Diagnostics.log("homelab", "auto-push after BLE sync failed: ${t.message ?: t}")
+                Diagnostics.log("homelab", "auto push after BLE sync failed: ${t.message ?: t}")
             }
         }
 

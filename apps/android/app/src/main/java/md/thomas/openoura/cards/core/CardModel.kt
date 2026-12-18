@@ -36,42 +36,42 @@ enum class DataDomain(
     HEART(
         title = "Heart",
         subtitle = "Cardiac physiology",
-        description = "Heart rate, resting HR, beat to beat HRV and cardio fitness.",
+        description = "Heart rate, resting HR, beat to beat HRV, and cardio fitness.",
     ),
     SLEEP(
         title = "Sleep",
-        subtitle = "Duration, quality and timing",
-        description = "Stages, efficiency, timing, regularity and sleep debt.",
+        subtitle = "Duration, quality, and timing",
+        description = "Stages, efficiency, timing, regularity, and sleep debt.",
     ),
     ACTIVITY(
         title = "Activity",
         subtitle = "Movement and energy",
-        description = "Steps, miles, calories, intensity zones and sedentary time.",
+        description = "Steps, miles, calories, intensity zones, and sitting time.",
     ),
     RECOVERY(
         title = "Recovery",
         subtitle = "Readiness and training load",
-        description = "Baseline relative HRV and RHR, load ratios and strain balance.",
+        description = "HRV and resting HR vs baseline, training load, and strain balance.",
     ),
     BODY(
         title = "Body",
-        subtitle = "Temperature, breathing and build",
-        description = "Skin temperature, deviation, SpO2, symptoms and body metrics.",
+        subtitle = "Temperature, breathing, and build",
+        description = "Skin temperature, shifts, SpO2, symptoms, and body metrics.",
     ),
     RHYTHM(
         title = "Rhythm",
         subtitle = "Clock and calendar patterns",
-        description = "24h profiles, circadian fit, stability and weekday patterns.",
+        description = "24 hour patterns, body clock fit, steadiness, and weekday shifts.",
     ),
     LINKS(
         title = "Links",
         subtitle = "How metrics move together",
-        description = "Correlations and lagged effects between your metrics.",
+        description = "Correlations and next day effects between your metrics.",
     ),
     RING(
         title = "Ring & Data",
         subtitle = "Device and data pipeline",
-        description = "Battery, sensor streams, wear time and data coverage.",
+        description = "Battery, sensor streams, wear time, and data coverage.",
     ),
 }
 

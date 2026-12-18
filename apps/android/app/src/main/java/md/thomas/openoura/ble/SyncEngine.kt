@@ -157,7 +157,7 @@ class SyncEngine(private val context: Context) {
         onStatus: (String) -> Unit,
     ): SyncReport? {
         if (!runLock.tryLock()) {
-            log("sync", "run source=$source skipped — a sync is already in progress")
+            log("sync", "run source=$source skipped: a sync is already in progress")
             return null
         }
         try {
@@ -180,19 +180,19 @@ class SyncEngine(private val context: Context) {
 
         val key = RingKeyStore.load(context)?.trim()
         if (key == null) {
-            onStatus("no ring key stored yet — open Sync and paste your 32-hex key")
+            onStatus("no ring key stored yet. Open Sync and paste your 32 character hex key.")
             return@coroutineScope null
         }
         // A SHA-256-derived fingerprint confirms the *right* key arrived intact without
         // exposing any key bytes (a raw slice would leak key material).
-        log("sync", "run source=$source — key len=${key.length}, fp(sha256)=${secretFingerprint(key)}")
+        log("sync", "run source=$source: key len=${key.length}, fp(sha256)=${secretFingerprint(key)}")
         if (!isValidRingKey(key)) {
             log("sync", "rejected key: len=${key.length} (need 32 hex chars)")
             onStatus("key must be 32 hex characters")
             return@coroutineScope null
         }
         if (BlePermissions.missing(context).isNotEmpty()) {
-            onStatus("Bluetooth permission is required — grant it and try again")
+            onStatus("Bluetooth permission is required. Grant it and try again.")
             return@coroutineScope null
         }
 
@@ -208,13 +208,13 @@ class SyncEngine(private val context: Context) {
             for (attempt in 1..maxAttempts) {
                 if (attempt > 1) {
                     val wait = backoff(attempt)
-                    log("sync", "attempt $attempt/$maxAttempts — resuming from the checkpointed cursor in ${wait / 1000} s")
-                    onStatus("connection lost — resuming (attempt $attempt/$maxAttempts)…")
+                    log("sync", "attempt $attempt/$maxAttempts: resuming from the checkpointed cursor in ${wait / 1000} s")
+                    onStatus("connection lost; resuming (attempt $attempt/$maxAttempts)…")
                     delay(wait)
                 }
 
                 onStatus(if (attempt == 1) "connecting to ring…" else "reconnecting to ring…")
-                log("sync", "connecting — scanning for the Oura service (name filter 'Oura')…")
+                log("sync", "connecting: scanning for the Oura service (name filter 'Oura')…")
 
                 // Fresh transport per attempt: the previous link is dead and the
                 // notification stream is per-connection.
@@ -228,14 +228,14 @@ class SyncEngine(private val context: Context) {
                     // worn), and it has a single BLE link — a phone running the official app
                     // holds it, leaving nothing to discover.
                     onStatus(
-                        "couldn't connect (${e.message ?: e}) — put the ring on its charger " +
-                            "and turn off Bluetooth on the phone with the official Oura app"
+                        "couldn't connect (${e.message ?: e}). Put the ring on its charger " +
+                            "and turn off Bluetooth on the phone with the official Oura app."
                     )
                     t.shutdown()
                     transport = null
                     continue
                 }
-                log("sync", "BLE link ready — creating RingSession + inbound-frame pump")
+                log("sync", "BLE link ready: creating RingSession + inbound frame pump")
 
                 val session = RingSession(RingWriter(t, this))
                 pump?.cancelAndJoin()
@@ -244,7 +244,7 @@ class SyncEngine(private val context: Context) {
                 }
 
                 onStatus("syncing…")
-                log("sync", "starting FFI sync() — authenticate, app stream, then event drain")
+                log("sync", "starting FFI sync(): authenticate, app stream, then event drain")
                 try {
                     val report = withContext(Dispatchers.IO) {
                         session.sync(
@@ -261,10 +261,10 @@ class SyncEngine(private val context: Context) {
                         .apply()
                     log(
                         "sync",
-                        "OK — serial=${report.serial} inserted=${report.inserted} " +
+                        "OK: serial=${report.serial} inserted=${report.inserted} " +
                             "events=${report.eventsSynced} cursor=${report.nextCursor}"
                     )
-                    onStatus("synced — ${report.inserted} new events from ${report.serial}")
+                    onStatus("synced: ${report.inserted} new events from ${report.serial}")
                     return@coroutineScope report
                 } catch (e: Throwable) {
                     // The Rust layer packs the diagnostic detail (auth state, missing
@@ -282,12 +282,12 @@ class SyncEngine(private val context: Context) {
                         // key that was already correct.
                         onStatus(
                             if (keyHasWorkedBefore(key)) {
-                                "the ring rejected authentication, but this key has worked before " +
-                                    "— another app is holding the ring's session. Force-stop the " +
-                                    "official Oura app and try again"
+                                "the ring rejected authentication, even though this key worked before. " +
+                                    "Another app is holding the ring's session. Force stop the " +
+                                    "official Oura app and try again."
                             } else {
-                                "auth failed — this key was rejected by the ring; paste the key " +
-                                    "exported from the phone that onboarded this exact ring"
+                                "auth failed: this key was rejected by the ring. Paste the key " +
+                                    "exported from the phone that onboarded this exact ring."
                             }
                         )
                         log("sync", "not retrying: auth rejection is deterministic")
@@ -303,13 +303,13 @@ class SyncEngine(private val context: Context) {
 
             onStatus(
                 when (source) {
-                    "automatic" -> "automatic sync couldn't reach the ring — tap the sync icon for details"
-                    "resume" -> "couldn't resume the interrupted sync — it will retry when you return to the app"
-                    "scheduled" -> "scheduled sync couldn't reach the ring — it will try again in a few hours"
-                    else -> "sync failed after $maxAttempts attempts — progress is saved, run sync again to resume"
+                    "automatic" -> "automatic sync couldn't reach the ring. Tap the sync icon for details."
+                    "resume" -> "couldn't resume the interrupted sync. It will retry when you return to the app."
+                    "scheduled" -> "scheduled sync couldn't reach the ring. It will try again in a few hours."
+                    else -> "sync failed after $maxAttempts attempts. Progress is saved; run sync again to resume."
                 }
             )
-            log("sync", "giving up after $maxAttempts attempts — cursor is checkpointed, next sync resumes")
+            log("sync", "giving up after $maxAttempts attempts: cursor is checkpointed, next sync resumes")
             return@coroutineScope null
         } finally {
             // Cancel the pump and drop the ring's single BLE link before releasing the lock:
@@ -342,8 +342,8 @@ class SyncEngine(private val context: Context) {
             "auth" -> onStatus("authenticating…")
             "setup" -> onStatus("configuring ring…")
             "rebase" -> {
-                onStatus("ring clock reset detected — recovering history…")
-                log("sync", "saved cursor is absent on ring — rebasing to the new boot epoch")
+                onStatus("ring clock reset detected; recovering history…")
+                log("sync", "saved cursor is absent on ring; rebasing to the new boot epoch")
             }
             else -> onStatus(drainStatus(bytesLeft, events))
         }
@@ -401,7 +401,7 @@ internal class RingWriter(
                     // A failed write means the ring never got the frame — close the inbound
                     // stream so the Rust drain stops waiting and the sync fails loudly
                     // instead of proceeding as if the request was sent.
-                    log("write", "FAILED ($e) — aborting inbound stream so the sync errors out")
+                    log("write", "FAILED ($e); aborting inbound stream so the sync errors out")
                     transport.abort()
                 }
             }

@@ -83,7 +83,7 @@ object ManziSync {
     private const val DASH_HEADER_NAME = "X-Oura-Dash"
     private const val DASH_HEADER_VALUE = "1"
     private const val AUTH_REJECTED_ERROR =
-        "hub rejected login (401) — check hub username/password"
+        "hub rejected login (401): check hub username and password"
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 30_000
     private const val SQLITE_HEADER_MIN_BYTES = 100
@@ -296,7 +296,7 @@ object ManziSync {
             }
             val body = readBodyUtf8(conn)
             val key = parseRingKeyResponse(body)
-                ?: return failAndRecord(context, "hub did not return a valid 32-hex ring key")
+                ?: return failAndRecord(context, "hub did not return a valid 32 character hex ring key")
 
             RingKeyStore.save(context, key)
             val fp = secretFingerprint(key)
@@ -319,7 +319,7 @@ object ManziSync {
      */
     fun pullDatabaseFromHub(context: Context): Result<HubTransferSummary> {
         if (SyncEngine.isRunning()) {
-            return failAndRecord(context, "can't pull while a ring sync is running — wait for it to finish")
+            return failAndRecord(context, "can't pull while a ring sync is running; wait for it to finish")
         }
         val baseUrl = normalizeAndValidateHubUrl(serverUrl(context))
             ?: return failAndRecord(context, "invalid Manzi hub URL")
@@ -415,11 +415,11 @@ object ManziSync {
      */
     fun pushDatabaseToHub(context: Context): Result<HubTransferSummary> {
         if (SyncEngine.isRunning()) {
-            return failAndRecord(context, "can't push while a ring sync is running — wait for it to finish")
+            return failAndRecord(context, "can't push while a ring sync is running; wait for it to finish")
         }
         val dbFile = DB.file(context)
         if (!dbFile.exists() || dbFile.length() == 0L) {
-            return failAndRecord(context, "no local synced database yet — sync your ring or pull from Manzi first")
+            return failAndRecord(context, "no local synced database yet; sync your ring or pull from Manzi first")
         }
         val baseUrl = normalizeAndValidateHubUrl(serverUrl(context))
             ?: return failAndRecord(context, "invalid Manzi hub URL")
@@ -614,7 +614,7 @@ object ManziSync {
                 Diagnostics.log(TAG, "profile synced from $baseUrl")
             }
         } catch (t: Throwable) {
-            Diagnostics.log(TAG, "best-effort profile fetch skipped: ${t.message ?: t.javaClass.simpleName}")
+            Diagnostics.log(TAG, "optional profile fetch skipped: ${t.message ?: t.javaClass.simpleName}")
         } finally {
             conn?.disconnect()
         }

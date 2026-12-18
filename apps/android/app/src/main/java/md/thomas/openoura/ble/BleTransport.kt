@@ -204,7 +204,7 @@ class BleTransport(
                     return@suspendCancellableCoroutine
                 }
                 connectCont = cont
-                stage = "scanning — no ring advertisement seen yet"
+                stage = "scanning: no ring advertisement seen yet"
                 // fresh frame stream for this connection (a reconnect must not hand back
                 // the previous, already-closed one).
                 frames = Channel(Channel.UNLIMITED)
@@ -231,21 +231,21 @@ class BleTransport(
                     // Distinguish "the ring isn't advertising" from "Bluetooth is dead":
                     // the unfiltered scan tells us whether ANY advertisements arrived.
                     if (at.startsWith("subscribing")) {
-                        at = "subscribing to the ring's notifications — it answered but " +
+                        at = "subscribing to the ring's notifications: it answered but " +
                             "would not accept the subscription. The ring serves ONE client " +
-                            "at a time: close the official Oura app (force-stop it) and retry"
-                    } else if (at.startsWith("GATT-connecting to the bonded ring")) {
+                            "at a time. Close the official Oura app (force stop it) and retry"
+                    } else if (at.startsWith("connecting over GATT to the bonded ring")) {
                         at = "connecting to the bonded ring: it is paired with this phone " +
-                            "but never answered — put it on its charger, and close the " +
+                            "but never answered. Put it on its charger, and close the " +
                             "official Oura app if it is holding the link"
                     } else if (at.startsWith("scanning")) {
                         at = if (others > 0) {
-                            "scanning — saw $others other BLE device(s) but no Oura ring: " +
-                                "the ring is connected to another device (phone with the " +
-                                "official app? Mac?), off its charger and asleep, or out of battery"
+                            "scanning: saw $others other BLE device(s) but no Oura ring. " +
+                                "The ring may be connected to another device (phone with the " +
+                                "official app or Mac), off its charger and asleep, or out of battery"
                         } else {
-                            "scanning — saw NO BLE advertisements at all: Bluetooth may be " +
-                                "off, restricted, or the permission was revoked"
+                            "scanning: saw NO BLE advertisements at all. Bluetooth may be " +
+                                "off, restricted, or missing permission"
                         }
                     }
                     log("ble", "TIMEOUT while $at")
@@ -256,7 +256,7 @@ class BleTransport(
             }
 
             cont.invokeOnCancellation { disconnect() }
-            log("ble", "connect(timeout: ${timeoutMs / 1000}s) — adapter enabled")
+            log("ble", "connect(timeout: ${timeoutMs / 1000}s): adapter enabled")
 
             // A ring that has been onboarded is BONDED to this phone, and a bonded ring
             // that something already holds does not advertise at all — so scanning for it
@@ -265,10 +265,10 @@ class BleTransport(
             // retrievePeripherals(withIdentifiers:) for the same reason.
             val bonded = bondedRing()
             if (bonded != null) {
-                log("ble", "bonded ring '${bonded.safeName()}' ${bonded.address} — connecting directly")
+                log("ble", "bonded ring '${bonded.safeName()}' ${bonded.address}: connecting directly")
                 synchronized(lock) {
                     triedBonded = true
-                    stage = "GATT-connecting to the bonded ring"
+                    stage = "connecting over GATT to the bonded ring"
                 }
                 connectGatt(bonded)
             } else {
@@ -301,7 +301,7 @@ class BleTransport(
             if (connectCont == null || scanFallbackUsed || !triedBonded) return false
             scanFallbackUsed = true
         }
-        log("ble", "bonded ring did not answer — falling back to a scan")
+        log("ble", "bonded ring did not answer; falling back to a scan")
         val stale = synchronized(lock) {
             val existing = gatt
             gatt = null
@@ -323,8 +323,8 @@ class BleTransport(
             finishConnect(Result.failure(BleError.PoweredOff))
             return
         }
-        synchronized(lock) { stage = "scanning — no ring advertisement seen yet" }
-        log("ble", "scanning (unfiltered, all matches) — matching service ${RingUuid.service}")
+        synchronized(lock) { stage = "scanning: no ring advertisement seen yet" }
+        log("ble", "scanning (unfiltered, all matches), matching service ${RingUuid.service}")
         // UNFILTERED scan, matching done in onScanResult: an OS-side service filter
         // reports nothing when the ring isn't advertising, which is indistinguishable
         // from broken Bluetooth. Seeing (and counting) other devices' advertisements
@@ -380,7 +380,7 @@ class BleTransport(
                     log(
                         "scan",
                         "saw charging case '${advName.ifEmpty { "<no name>" }}' " +
-                            "id=${device.address} rssi=${result.rssi} — waiting for the ring"
+                            "id=${device.address} rssi=${result.rssi}; waiting for the ring"
                     )
                 }
                 return
@@ -401,8 +401,8 @@ class BleTransport(
                 if (inserted && count <= 5) {
                     log(
                         "scan",
-                        "other device '${advName.ifEmpty { "<no name>" }}' rssi=${result.rssi} " +
-                            "— not a ring ($count distinct so far)"
+                        "other device '${advName.ifEmpty { "<no name>" }}' rssi=${result.rssi}: " +
+                            "not a ring ($count distinct so far)"
                     )
                 }
                 return
@@ -419,8 +419,8 @@ class BleTransport(
             }
 
             stopScan()
-            log("ble", "matched '${advName.ifEmpty { "<no name yet>" }}' rssi=${result.rssi} — GATT connect…")
-            synchronized(lock) { stage = "GATT-connecting to the discovered ring" }
+            log("ble", "matched '${advName.ifEmpty { "<no name yet>" }}' rssi=${result.rssi}; connecting over GATT…")
+            synchronized(lock) { stage = "connecting over GATT to the discovered ring" }
             connectGatt(device)
         }
     }
@@ -435,7 +435,7 @@ class BleTransport(
 
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             if (newState == BluetoothGatt.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
-                log("ble", "GATT connected — requesting a large MTU")
+                log("ble", "GATT connected; requesting a large MTU")
                 synchronized(lock) { stage = "negotiating MTU" }
                 // CoreBluetooth negotiates the MTU itself; on Android we must ask, and a
                 // 23-byte default would multiply the notification count on Ring 5 history.
@@ -458,7 +458,7 @@ class BleTransport(
         }
 
         override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
-            log("ble", "MTU = $mtu (status $status) — discovering the Oura service")
+            log("ble", "MTU = $mtu (status $status); discovering the Oura service")
             startDiscovery(g)
         }
 
@@ -471,7 +471,7 @@ class BleTransport(
             val found = g.services.joinToString(",") { it.uuid.toString() }
             log("ble", "services: [$found]")
             val svc = g.getService(RingUuid.service) ?: run {
-                log("ble", "Oura service 98ED0001 NOT among them — wrong device?")
+                log("ble", "Oura service 98ED0001 NOT among them (wrong device?)")
                 finishConnect(Result.failure(BleError.NotFound))
                 return
             }
@@ -482,9 +482,9 @@ class BleTransport(
                 if (c.uuid == RingUuid.write) writeChar = c
                 if (c.uuid in RingUuid.notify) notifyChars.add(c)
             }
-            log("ble", "characteristics discovered — write=${writeChar != null}, notify=${notifyChars.size}")
+            log("ble", "characteristics discovered: write=${writeChar != null}, notify=${notifyChars.size}")
             if (writeChar == null) {
-                log("ble", "no write characteristic (98ED0002) — wrong device?")
+                log("ble", "no write characteristic (98ED0002): wrong device?")
                 finishConnect(Result.failure(BleError.NoWriteCharacteristic))
                 return
             }
@@ -556,7 +556,7 @@ class BleTransport(
     private fun subscribeNext(g: BluetoothGatt) {
         val next = synchronized(lock) { pendingNotifyQueue.removeFirstOrNull() }
         if (next == null) {
-            log("ble", "all notify subscriptions confirmed — BLE link ready, handing to Rust auth")
+            log("ble", "all notify subscriptions confirmed; BLE link ready, handing to Rust auth")
             finishConnect(Result.success(Unit))
             return
         }
@@ -565,7 +565,7 @@ class BleTransport(
         if (cccd == null) {
             // No CCCD: setCharacteristicNotification alone is all this characteristic
             // supports. Treat it as subscribed and move on rather than stalling.
-            log("ble", "…${next.uuid.toString().takeLast(4)} has no CCCD — local notify only")
+            log("ble", "…${next.uuid.toString().takeLast(4)} has no CCCD; local notify only")
             subscribeNext(g)
             return
         }
@@ -599,7 +599,7 @@ class BleTransport(
             status == STATUS_LEGACY_FALSE
         if (retriable && subscribeRetries < MAX_SUBSCRIBE_RETRIES) {
             subscribeRetries++
-            log("ble", "CCCD write busy (status $status) — retry $subscribeRetries/$MAX_SUBSCRIBE_RETRIES")
+            log("ble", "CCCD write busy (status $status); retry $subscribeRetries/$MAX_SUBSCRIBE_RETRIES")
             synchronized(lock) { pendingNotifyQueue.addFirst(next) }
             handler.postDelayed({ subscribeNext(g) }, SUBSCRIBE_RETRY_MS)
             return
@@ -625,7 +625,7 @@ class BleTransport(
         synchronized(lock) {
             flushHistoryLocked()
             if (historyFrames > 0) {
-                log("recv", "history payload omitted — $historyFrames BLE frames, ${historyBytes}B")
+                log("recv", "history payload omitted ($historyFrames BLE frames, ${historyBytes}B)")
                 historyFrames = 0
                 historyBytes = 0
             }
@@ -705,7 +705,7 @@ class BleTransport(
                 g.close()
             } catch (_: Exception) {
             }
-            log("ble", "disconnected — ring link released")
+            log("ble", "disconnected; ring link released")
         }
     }
 

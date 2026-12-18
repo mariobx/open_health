@@ -145,7 +145,7 @@ fun TrendsScreen(
 
             // ── 4. Raw + Reference Band vs Signed Deviation Mode Toggle ──────────────────────
             Segmented(
-                options = listOf("Raw + P25–P75", "Deviation (v − base)"),
+                options = listOf("Raw + P25 to P75", "Deviation (v − base)"),
                 selectedIndex = if (showDeviationMode) 1 else 0,
                 onSelect = { showDeviationMode = it == 1 },
             )
@@ -213,16 +213,16 @@ fun TrendsScreen(
                     },
                 )
                 ObsStat(
-                    label = "robust z",
+                    label = "MAD z score",
                     value = when {
                         latestBaselinePoint == null -> "—"
-                        latestBaselinePoint.zeroSpread -> "— (zero spread)"
+                        latestBaselinePoint.zeroSpread -> "no spread"
                         latestBaselinePoint.robustZ != null -> {
                             val z = latestBaselinePoint.robustZ
                             val sign = if (z >= 0.0) "+" else ""
                             "$sign${"%.2f".format(z)} (n = ${latestBaselinePoint.sampleCount})"
                         }
-                        else -> "— (n = ${latestBaselinePoint.sampleCount}, need ≥5)"
+                        else -> "need 5+ days (have ${latestBaselinePoint.sampleCount})"
                     },
                 )
                 ObsStat(
@@ -294,7 +294,7 @@ fun TrendsScreen(
             // ── 9. Recovery Contributor Groups (Presentation Grouping Only) ──────────────────
             Rule("contributor groups")
             Text(
-                text = "Grouping only — not weighted scores.",
+                text = "Visual grouping only, not weighted scores.",
                 fontFamily = Obs.prose,
                 fontSize = 12.sp,
                 color = colors.muted,
@@ -382,12 +382,12 @@ fun LayeredVitalTrendView(
 }
 
 private fun compactMetricCaption(metric: TrendMetric): String = when (metric) {
-    TrendMetric.HRV -> "Nightly average RMSSD."
+    TrendMetric.HRV -> "Nightly average HRV (RMSSD)."
     TrendMetric.RESTING_HR -> "Nightly resting heart rate."
     TrendMetric.SLEEP_DURATION -> "Daily sleep by wake date."
-    TrendMetric.POST_ONSET_AWAKE -> "Wake after sleep onset."
+    TrendMetric.POST_ONSET_AWAKE -> "Time awake after falling asleep (WASO)."
     TrendMetric.SKIN_TEMP -> "Nightly skin temperature."
-    TrendMetric.BLOOD_OXYGEN -> "Nightly average SpO₂."
+    TrendMetric.BLOOD_OXYGEN -> "Nightly average blood oxygen (SpO₂)."
     TrendMetric.STEPS -> "Daily step count."
     TrendMetric.DISTANCE -> "Daily distance."
     TrendMetric.ACTIVE_CALORIES -> "Daily active calories."

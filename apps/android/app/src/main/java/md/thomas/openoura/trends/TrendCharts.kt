@@ -200,7 +200,7 @@ fun LayeredTrendChart(
         if (!domain.hasAnyPlottedValue) {
             EmptyNote(
                 text = if (showDeviationMode) {
-                    "Not enough prior history yet to compute signed deviations against the rolling baseline (requires ≥ 5 prior observed days)."
+                    "Not enough prior history yet to compute signed deviations against your rolling baseline (needs at least 5 prior days)."
                 } else {
                     "No valid ${bundle.metric.title.lowercase()} observations recorded in ${bundle.window.startDate} → ${bundle.window.endDate}."
                 },
@@ -712,7 +712,7 @@ private fun ScrubberReadout(
             )
         } else if (day.observed == null) {
             Text(
-                text = "Missing day — no observation recorded (prior n = ${day.sampleCount})",
+                text = "Missing day: no reading recorded (prior n = ${day.sampleCount})",
                 fontFamily = Obs.mono,
                 fontSize = 11.sp,
                 color = colors.muted,
@@ -720,7 +720,7 @@ private fun ScrubberReadout(
         } else {
             val deviation = if (day.baselineMedian != null) day.observed - day.baselineMedian else null
             val zLabel = when {
-                day.zeroSpread -> "0-spread"
+                day.zeroSpread -> "no spread"
                 day.robustZ != null -> {
                     val sign = if (day.robustZ >= 0.0) "+" else ""
                     "$sign${"%.2f".format(day.robustZ)}z"
@@ -747,7 +747,7 @@ private fun ScrubberReadout(
                 )
             }
             Text(
-                text = "robust z: $zLabel · prior samples n = ${day.sampleCount}",
+                text = "MAD z: $zLabel · prior days n = ${day.sampleCount}",
                 fontFamily = Obs.mono,
                 fontSize = 10.sp,
                 color = colors.muted,
@@ -797,7 +797,7 @@ fun ProvenanceLegend(
             }
         }
         Text(
-            text = "Solid marks indicate stored/derived observations. Dashed baseline and P25–P75 band use strictly prior days; the Bézier curve is a geometric guide only.",
+            text = "Solid dots are recorded days. The dashed baseline and P25 to P75 band use only prior days, and the smooth curve is a visual guide only.",
             fontFamily = Obs.prose,
             fontSize = 11.sp,
             color = colors.muted,
@@ -930,7 +930,7 @@ fun SleepSessionsBarView(
                     val isMain = idx == 0
                     val included = reducer == SleepDailyReducer.OVERLAP_MERGED_SUM || isMain
                     val timeSpan = if (night.start != null && night.end != null) {
-                        "${night.start}–${night.end}"
+                        "${night.start} to ${night.end}"
                     } else {
                         "session ${idx + 1}"
                     }

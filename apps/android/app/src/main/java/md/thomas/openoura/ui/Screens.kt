@@ -249,7 +249,7 @@ fun SleepDebtScreen(debt: SleepDebtSummary, onBack: () -> Unit) {
             }
             Rule("how it works")
             Text(
-                "Daily sleep (including naps) is compared against your personal 90-day baseline (7–9 h). " +
+                "Daily sleep (including naps) is compared against your personal 90 day baseline (7 to 9 h). " +
                     "Debt tracks the last ${debt.windowDays} days and requires at least 5 nights (${debt.validDays} available).",
                 fontFamily = Obs.prose,
                 fontSize = 14.sp,
@@ -311,7 +311,7 @@ fun ProfileScreen(
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Text(
-                "Used for BMR and calorie estimates.",
+                "Used for resting calorie burn (BMR) and daily calorie estimates.",
                 fontFamily = Obs.prose,
                 fontSize = 13.sp,
                 color = colors.muted,

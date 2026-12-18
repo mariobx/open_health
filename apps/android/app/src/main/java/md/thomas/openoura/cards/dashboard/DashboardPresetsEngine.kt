@@ -27,7 +27,7 @@ object DashboardPresetsEngine {
         DashboardPreset(
             id = "daily_overview",
             name = "Daily Overview",
-            tagline = "Balanced daily summary with live telemetry",
+            tagline = "Balanced daily summary with live sensor data",
             widgetIds = listOf(
                 "overview:today",
                 "overview:vitals",
@@ -42,7 +42,7 @@ object DashboardPresetsEngine {
         DashboardPreset(
             id = "live_telemetry",
             name = "Live Telemetry",
-            tagline = "Day-1 raw sensor streams and beat-to-beat HRV",
+            tagline = "Live sensor streams and beat to beat HRV from day 1",
             widgetIds = listOf(
                 "heart:live_hr",
                 "heart:hourly_hr",
@@ -59,8 +59,8 @@ object DashboardPresetsEngine {
         ),
         DashboardPreset(
             id = "morning_checkin",
-            name = "Morning Check-In",
-            tagline = "Readiness, autonomic shift, sleep debt, and symptoms",
+            name = "Morning Check In",
+            tagline = "Readiness, overnight recovery, sleep debt, and early signs",
             widgetIds = listOf(
                 "overview:today",
                 "recovery:open_readiness",
@@ -76,7 +76,7 @@ object DashboardPresetsEngine {
         DashboardPreset(
             id = "athlete_training",
             name = "Athlete & Training",
-            tagline = "Workload ratio, fitness form, HR zones, and VO2max",
+            tagline = "Workload ratio, fitness and form, HR zones, and VO2max",
             widgetIds = listOf(
                 "recovery:open_readiness",
                 "recovery:autonomic_quadrant",
@@ -93,7 +93,7 @@ object DashboardPresetsEngine {
         DashboardPreset(
             id = "deep_sleep",
             name = "Deep Sleep",
-            tagline = "Duration, sleep debt, regularity, efficiency, and stages",
+            tagline = "Duration, sleep debt, regularity, efficiency, and sleep stages",
             widgetIds = listOf(
                 "sleep:sleep_duration_need",
                 "sleep:sleep_debt",
@@ -110,7 +110,7 @@ object DashboardPresetsEngine {
         DashboardPreset(
             id = "circadian_rhythm",
             name = "Circadian & Rhythm",
-            tagline = "24-hour clocks, phase map, chronotype, and jetlag",
+            tagline = "24 hour clocks, body clock alignment, chronotype, and social jetlag",
             widgetIds = listOf(
                 "rhythm:hr_clock",
                 "rhythm:activity_clock",
@@ -126,7 +126,7 @@ object DashboardPresetsEngine {
         DashboardPreset(
             id = "cardio_longevity",
             name = "Cardio & Longevity",
-            tagline = "Cardiac structure, aerobic fitness, build, and ApoE",
+            tagline = "Heartbeat structure, aerobic fitness, body build, and APOE",
             widgetIds = listOf(
                 "heart:live_hr",
                 "heart:resting_hr",
@@ -143,7 +143,7 @@ object DashboardPresetsEngine {
         DashboardPreset(
             id = "science_links",
             name = "Science & Links",
-            tagline = "FDR-verified correlations, drivers, and N-of-1 splits",
+            tagline = "Verified links, top drivers, and personal split comparisons",
             widgetIds = listOf(
                 "links:links_strongest",
                 "links:links_matrix",
@@ -158,7 +158,7 @@ object DashboardPresetsEngine {
         DashboardPreset(
             id = "ring_ops",
             name = "Ring Ops",
-            tagline = "Battery, PPG quality, wear coverage, sync, and RTC",
+            tagline = "Battery, PPG quality, wear coverage, sync health, and RTC",
             widgetIds = listOf(
                 "ring:ring_battery_drain",
                 "ring:ring_charge_cycles",
@@ -176,7 +176,7 @@ object DashboardPresetsEngine {
         DashboardPreset(
             id = "minimal",
             name = "Minimal",
-            tagline = "Compact 4-widget daily essentials",
+            tagline = "Compact 4 widget daily summary",
             widgetIds = listOf(
                 "overview:today",
                 "overview:vitals",

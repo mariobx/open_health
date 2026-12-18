@@ -278,7 +278,7 @@ fun ResearchLabCards(
                         heroUnit = if (ln.latestLnRmssd7d != null) "7d mean" else "ln ms",
                         statusBadge = statusText,
                         statusColor = statusTone,
-                        subtitle = "7-day autonomic trend vs personal SWC band",
+                        subtitle = "7 day autonomic trend vs personal SWC band",
                         sampleCountLabel = "n = ${ln.validNights} nights",
                         footerRight = ln.latestHrvCv7d?.let { "CV ${fmt(it, 1)}%" },
                     ) {
@@ -326,7 +326,7 @@ fun ResearchLabCards(
                         heroUnit = "peak",
                         statusBadge = statusText,
                         statusColor = statusTone,
-                        subtitle = "24-hour activity rhythm & acrophase fit",
+                        subtitle = "24 hour activity rhythm & peak hour fit",
                         sampleCountLabel = "n = ${ci.daysCount} days",
                         footerRight = fit?.rSquared?.let { "R² ${fmt(it, 2)}" },
                     ) {
@@ -356,7 +356,7 @@ fun PoincarePlotChart(
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (pairs.isEmpty()) {
-            EmptyNote("Waiting for raw beat-to-beat IBI packets from the ring.")
+            EmptyNote("Waiting for raw beat to beat IBI packets from the ring.")
         } else {
             val meanIbi = cardiology.meanIbiMs ?: pairs.map { it.first.toDouble() }.average()
             val sd1 = cardiology.sd1Ms ?: 0.0
@@ -867,7 +867,7 @@ fun LnRmssdCorridorChart(
         }
 
         val swcBandText = if (corridor.latestSwcLow != null && corridor.latestSwcHigh != null) {
-            "${fmt(corridor.latestSwcLow, 2)}–${fmt(corridor.latestSwcHigh, 2)}"
+            "${fmt(corridor.latestSwcLow, 2)} to ${fmt(corridor.latestSwcHigh, 2)}"
         } else {
             "—"
         }
@@ -1013,7 +1013,7 @@ fun CosinorClockChart(
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (observed.size != 24 || fit == null) {
-            EmptyNote("Need at least one full 24-hour activity profile to fit circadian cosinor.")
+            EmptyNote("Need at least one full 24 hour activity profile to fit circadian cosinor.")
         } else {
             val peakObs = observed.max()
             val peakFit = fit.mesor + fit.amplitude
@@ -1102,7 +1102,7 @@ fun CosinorClockChart(
             items = listOf(
                 Triple(fmt(fit?.amplitude, 2), "amplitude", colors.ink),
                 Triple(fmt(fit?.rSquared, 2), "r² fit", colors.ink2),
-                Triple(fmt(circadian.interdailyStability, 2), "is (0–1)", colors.ink),
+                Triple(fmt(circadian.interdailyStability, 2), "is (0 to 1)", colors.ink),
                 Triple(fmt(circadian.intradailyVariability, 2), "iv", colors.ink2),
             ),
         )
@@ -1137,7 +1137,7 @@ fun ChronobiologyCard(
         heroUnit = "/ 100 SRI",
         statusBadge = statusText,
         statusColor = sriTone,
-        subtitle = "24h sleep-wake regularity & weekend midpoint shift",
+        subtitle = "24h sleep wake regularity & weekend midpoint shift",
         sampleCountLabel = "n = ${chrono.nightsCount} nights (${chrono.weekdayCount} wk / ${chrono.weekendCount} we)",
         footerRight = chrono.socialJetlagMin?.let { "SJL ${fmtMinutes(it)}" } ?: "Wittmann 2006",
         modifier = modifier,

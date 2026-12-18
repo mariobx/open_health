@@ -210,7 +210,7 @@ fun HourlyHrRangeChart(
         listOfNotNull(b.min, b.low, b.median, b.high, b.max).any { it.isFinite() && it > 0.0 }
     }
     if (valid.isEmpty()) {
-        EmptyNote("No hourly heart-rate bins yet.", modifier)
+        EmptyNote("No hourly heart rate bins yet.", modifier)
         return
     }
 
@@ -602,7 +602,7 @@ fun ActivityZonesStackedChart(
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             LegendDot(colors.good, "active ≥3")
-            LegendDot(colors.light, "light 1.5–3")
+            LegendDot(colors.light, "light 1.5 to 3")
             LegendDot(colors.rule, "sedentary <1.5")
         }
 

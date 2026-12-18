@@ -199,7 +199,7 @@ fun DashboardPresetStrip(
 ) {
     val colors = Obs.colors
     val active = DashboardPresetsEngine.activePreset(config)
-    val pillShape = RoundedCornerShape(6.dp)
+    val pillShape = RoundedCornerShape(999.dp)
 
     Row(
         modifier = modifier
@@ -214,13 +214,16 @@ fun DashboardPresetStrip(
                 text = preset.name,
                 modifier = Modifier
                     .clip(pillShape)
-                    .background(if (selected) colors.ink else colors.paper)
+                    .background(if (selected) colors.ink else colors.rule.copy(alpha = 0.22f))
                     .border(
-                        BorderStroke(1.dp, if (selected) colors.ink else colors.rule),
+                        BorderStroke(
+                            1.dp,
+                            if (selected) colors.ink else colors.rule.copy(alpha = 0.7f),
+                        ),
                         pillShape,
                     )
                     .clickable { onSelectPreset(preset.id) }
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
                 fontFamily = Obs.mono,
                 fontSize = 12.sp,
                 fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
@@ -234,10 +237,10 @@ fun DashboardPresetStrip(
             text = "+ edit",
             modifier = Modifier
                 .clip(pillShape)
-                .background(colors.rule.copy(alpha = 0.25f))
-                .border(BorderStroke(1.dp, colors.ink2.copy(alpha = 0.4f)), pillShape)
+                .background(colors.rule.copy(alpha = 0.30f))
+                .border(BorderStroke(1.dp, colors.ink2.copy(alpha = 0.45f)), pillShape)
                 .clickable(onClick = onOpenEditor)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 14.dp, vertical = 7.dp),
             fontFamily = Obs.mono,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
@@ -274,7 +277,7 @@ private fun OverviewWidget(
                 ) {
                     ObsTag("today")
                     Text(
-                        text = "No full day recorded yet — live sensors update above while your ring records.",
+                        text = "No full day recorded yet. Live sensors update above while your ring records.",
                         fontFamily = Obs.prose,
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
@@ -325,7 +328,7 @@ private fun OverviewWidget(
                     question = "How do your estimated vascular age and aerobic capacity look?",
                     state = CardState.NeedsData("days with profile or PWV", 0, 1),
                     source = "Summary.cardio, Summary.fitness",
-                    method = "Reads vascular age, pulse-wave velocity, and estimated VO2max from the on-device summary.",
+                    method = "Reads vascular age, pulse wave velocity, and estimated VO2max from your local summary.",
                     modifier = modifier,
                 ) {}
             }
@@ -420,7 +423,7 @@ private fun DashboardTrendWidget(
                 CardState.NeedsData("days with ${metric.title.lowercase(Locale.US)}", 0, 1)
             },
             source = "Summary (${metric.provenance.label.lowercase(Locale.US)})",
-            method = "Causal 14-day rolling median and P25-P75 reference band over ${selectedRange.label}. Missing days stay visual gaps.",
+            method = "Prior 14 day rolling median and P25 to P75 band over ${selectedRange.label}. Missing days stay as visual gaps.",
             headline = if (hasPoints) metric.formatValue(latestValue) else null,
         ) {
             Row(
@@ -432,24 +435,27 @@ private fun DashboardTrendWidget(
                     modifier = Modifier
                         .weight(1f)
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     for (range in TrendTimeRange.entries) {
                         val active = range == selectedRange
-                        val chipShape = RoundedCornerShape(5.dp)
+                        val chipShape = RoundedCornerShape(999.dp)
                         val label = if (range == TrendTimeRange.ALL) "All" else range.shortLabel
                         Text(
                             text = label,
                             modifier = Modifier
                                 .clip(chipShape)
-                                .background(if (active) colors.ink else colors.paper)
+                                .background(if (active) colors.ink else colors.rule.copy(alpha = 0.22f))
                                 .border(
-                                    BorderStroke(1.dp, if (active) colors.ink else colors.rule),
+                                    BorderStroke(
+                                        1.dp,
+                                        if (active) colors.ink else colors.rule.copy(alpha = 0.7f),
+                                    ),
                                     chipShape,
                                 )
                                 .clickable { selectedRange = range }
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
                             fontFamily = Obs.mono,
                             fontSize = 10.sp,
                             fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
@@ -473,27 +479,6 @@ private fun DashboardTrendWidget(
                 bundle = bundle,
                 showDeviationMode = false,
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "${bundle.window.startDate} → ${bundle.window.endDate}",
-                    fontFamily = Obs.mono,
-                    fontSize = 10.sp,
-                    color = colors.muted,
-                )
-                Text(
-                    text = "open full trends ›",
-                    modifier = Modifier.clickable(onClick = onOpenFull),
-                    fontFamily = Obs.mono,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.link,
-                )
-            }
         }
     }
 }

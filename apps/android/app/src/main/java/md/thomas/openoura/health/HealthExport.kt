@@ -96,7 +96,7 @@ object HealthExport {
         val client = HealthConnectClient.getOrCreate(context)
         val granted = client.permissionController.getGrantedPermissions()
         if (!granted.containsAll(permissions.filter { it.contains("WRITE") })) {
-            log("health", "write permissions not granted — skipping export")
+            log("health", "write permissions not granted; skipping export")
             return
         }
 

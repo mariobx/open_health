@@ -45,7 +45,7 @@ object AppUpdater {
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 60_000
     private const val AUTH_REJECTED_ERROR =
-        "hub rejected login (401) — enter hub username & password first"
+        "hub rejected login (401): enter hub username and password first"
 
     fun currentVersion(context: Context): Pair<String, Long> {
         val pkg = context.packageManager.getPackageInfo(context.packageName, 0)

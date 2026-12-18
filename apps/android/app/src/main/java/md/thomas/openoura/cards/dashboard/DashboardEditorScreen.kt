@@ -212,7 +212,7 @@ fun DashboardEditorScreen(
                                 ) {
                                     ObsTag("EMPTY PRESET")
                                     Text(
-                                        text = "No widgets are pinned to \"${active.name}\" yet.",
+                                        text = "No widgets in \"${active.name}\" yet.",
                                         fontFamily = Obs.prose,
                                         fontSize = 14.sp,
                                         color = colors.ink2,
@@ -327,7 +327,7 @@ fun DashboardEditorScreen(
                                 ) {
                                     ObsTag("NO MATCHES")
                                     Text(
-                                        text = "No widgets match the current search and category filters.",
+                                        text = "No widgets match your current search and filters.",
                                         fontFamily = Obs.prose,
                                         fontSize = 13.sp,
                                         color = colors.ink2,
@@ -451,7 +451,7 @@ private fun PresetManagementCard(
                 color = colors.ink2,
             )
             Text(
-                text = "${active.widgetIds.size} $widgetWord · ${if (active.builtIn) "built-in" else "custom"}",
+                text = "${active.widgetIds.size} $widgetWord · ${if (active.builtIn) "built in" else "custom"}",
                 fontFamily = Obs.mono,
                 fontSize = 11.sp,
                 color = colors.muted,
@@ -730,7 +730,7 @@ private fun WidgetSearchBar(
         Box(modifier = Modifier.weight(1f)) {
             if (query.isEmpty()) {
                 Text(
-                    text = "Search ${DashboardWidgetCatalog.all.size} widgets, graphs, metrics...",
+                    text = "Search ${DashboardWidgetCatalog.all.size} widgets, charts, and metrics...",
                     fontFamily = Obs.mono,
                     fontSize = 12.sp,
                     color = colors.muted,
@@ -906,7 +906,7 @@ private fun CatalogWidgetRow(
         }
 
         Text(
-            text = if (pinned) "✓ added" else "+ add",
+            text = if (pinned) "added" else "+ add",
             modifier = Modifier
                 .clip(toggleShape)
                 .background(if (pinned) colors.good.copy(alpha = 0.14f) else colors.paper)
