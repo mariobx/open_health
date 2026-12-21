@@ -30,8 +30,8 @@ import kotlin.math.roundToInt
 
 // ── 1. Live Skin Temperature Now & Today's Range (°F) ───────────────────────────────────────
 
-const val DISTAL_TYPICAL_LOW_F = 89.6   // 32.0°C — typical distal finger lower bound
-const val DISTAL_TYPICAL_HIGH_F = 98.6  // 37.0°C — typical distal finger upper bound
+const val DISTAL_TYPICAL_LOW_F = 89.6   // 32.0°C, typical distal finger lower bound
+const val DISTAL_TYPICAL_HIGH_F = 98.6  // 37.0°C, typical distal finger upper bound
 private const val RATE_WINDOW_SEC = 3600L
 private const val MIN_RATE_SPAN_SEC = 300L
 

@@ -110,20 +110,20 @@ fun fromNoonShiftedHour(noonShiftedHour: Double): Double = wrapClockHour(noonShi
 
 /** Formats a decimal clock hour in `[0, 24)` as `"HH:MM"`. */
 fun formatClockHm(hour: Double?): String {
-    if (hour == null || !hour.isFinite()) return "--:--"
+    if (hour == null || !hour.isFinite()) return "n/a"
     val totalMin = (wrapClockHour(hour) * 60.0).roundToInt() % MINUTES_PER_DAY
     return "%02d:%02d".format(totalMin / 60, totalMin % 60)
 }
 
 /** Formats a whole clock hour `0..23` as `"HH:00"`. */
 fun formatWholeHour(hour: Int?): String {
-    if (hour == null || hour !in 0..23) return "--:--"
+    if (hour == null || hour !in 0..23) return "n/a"
     return "%02d:00".format(hour)
 }
 
 /** Formats a signed duration in minutes as `"+45m"`, `"-1h 15m"`, or `"0m"`. */
 fun formatSignedMinutes(minutes: Double?): String {
-    if (minutes == null || !minutes.isFinite()) return "--"
+    if (minutes == null || !minutes.isFinite()) return "n/a"
     val rounded = minutes.roundToInt()
     if (rounded == 0) return "0m"
     val sign = if (rounded > 0) "+" else "-"
@@ -133,14 +133,14 @@ fun formatSignedMinutes(minutes: Double?): String {
 
 /** Formats an unsigned duration in minutes as `"45m"` or `"1h 15m"`. */
 fun formatUnsignedMinutes(minutes: Double?): String {
-    if (minutes == null || !minutes.isFinite()) return "--"
+    if (minutes == null || !minutes.isFinite()) return "n/a"
     val mag = abs(minutes).roundToInt()
     return if (mag >= 60) "${mag / 60}h ${"%02d".format(mag % 60)}m" else "${mag}m"
 }
 
 /** Formats a signed temperature delta in °F (input already in °F delta). */
 fun formatSignedDeltaF(deltaF: Double?, decimals: Int = 1): String {
-    if (deltaF == null || !deltaF.isFinite()) return "--"
+    if (deltaF == null || !deltaF.isFinite()) return "n/a"
     val normalized = if (abs(deltaF) < 1e-9) 0.0 else deltaF
     val sign = if (normalized >= 0.0) "+" else "-"
     return "$sign%.${decimals}f°F".format(abs(normalized))

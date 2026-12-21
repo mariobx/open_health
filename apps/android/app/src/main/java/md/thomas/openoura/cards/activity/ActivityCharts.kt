@@ -131,6 +131,9 @@ fun LiveMetTimelineChart(
             ChartLegendItem(colors.light, "1.5 light")
             ChartLegendItem(colors.good, "3.0 mod")
             ChartLegendItem(colors.bad, "6.0 vig")
+            result.meanMet?.let { avg ->
+                ChartLegendItem(colors.ink2, "Avg ${"%.2f".format(avg)}")
+            }
         }
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -174,6 +177,18 @@ fun LiveMetTimelineChart(
                             start = Offset(left, y),
                             end = Offset(right, y),
                             strokeWidth = 0.85.dp.toPx(),
+                            pathEffect = dash,
+                        )
+                    }
+                }
+                result.meanMet?.let { avg ->
+                    if (avg in 0.1..(maxMet * 0.98)) {
+                        val yAvg = yFor(avg)
+                        drawLine(
+                            color = colors.ink2.copy(alpha = 0.65f),
+                            start = Offset(left, yAvg),
+                            end = Offset(right, yAvg),
+                            strokeWidth = 1.0.dp.toPx(),
                             pathEffect = dash,
                         )
                     }
@@ -420,9 +435,9 @@ fun VilpaProgressChart(
         }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            ChartLegendItem(colors.good, "VILPA 1-2m (>=6)")
+            ChartLegendItem(colors.good, "VILPA 1 to 2m (>=6)")
             ChartLegendItem(colors.bad, "vig >=3m")
-            ChartLegendItem(colors.light, "brisk 3-6 MET")
+            ChartLegendItem(colors.light, "brisk 3 to 6 MET")
         }
     }
 }
@@ -485,6 +500,18 @@ fun StepsTierChart(
                         )
                     }
                 }
+                result.avg7d?.let { avg ->
+                    if (avg in 1.0..(maxSteps * 0.98)) {
+                        val yAvg = yFor(avg)
+                        drawLine(
+                            color = colors.ink2.copy(alpha = 0.72f),
+                            start = Offset(left, yAvg),
+                            end = Offset(right, yAvg),
+                            strokeWidth = 1.05.dp.toPx(),
+                            pathEffect = dash,
+                        )
+                    }
+                }
 
                 val n = days.size
                 val slotW = plotW / max(n, 1).toFloat()
@@ -512,12 +539,13 @@ fun StepsTierChart(
             }
         }
 
+        val avgLabel = result.avg7d?.let { "Avg ${"%,d".format(it.roundToInt())}" } ?: "dashed 7.5k / 10k"
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 34.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             AxisTick(days.first().date.toString().takeLast(5), align = TextAlign.Start)
-            AxisTick("dashed 7.5k / 10k", align = TextAlign.Center)
+            AxisTick(avgLabel, align = TextAlign.Center)
             AxisTick(days.last().date.toString().takeLast(5), align = TextAlign.End)
         }
 
@@ -649,12 +677,13 @@ fun DistanceMilesBarChart(
             }
         }
 
+        val avgMiText = result.avg7dMilesPerDay?.let { "Avg ${"%.1f".format(it)} mi/d" } ?: "mi / day"
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 34.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             AxisTick(days.first().date.toString().takeLast(5), align = TextAlign.Start)
-            AxisTick("mi / day (dashed 7d avg)", align = TextAlign.Center)
+            AxisTick(avgMiText, align = TextAlign.Center)
             AxisTick(days.last().date.toString().takeLast(5), align = TextAlign.End)
         }
     }
@@ -675,8 +704,11 @@ fun EnergyPalChart(
 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ChartLegendItem(colors.good, "active cal")
-            ChartLegendItem(colors.rule, "resting cal")
+            ChartLegendItem(colors.good, "active kcal")
+            ChartLegendItem(colors.rule, "resting kcal")
+            result.avg7dTotalCal?.let { avgTot ->
+                ChartLegendItem(colors.ink2, "Avg ${"%,d".format(avgTot.roundToInt())} kcal")
+            }
         }
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -729,6 +761,18 @@ fun EnergyPalChart(
                             topLeft = Offset(x0, yAct),
                             size = Size(barW, max(1f, bottom - restH - yAct)),
                             cornerRadius = radius,
+                        )
+                    }
+                }
+                result.avg7dTotalCal?.let { avgTot ->
+                    if (avgTot in 1.0..(maxCal * 0.98)) {
+                        val yAvg = bottom - (plotH * (avgTot / maxCal)).toFloat().coerceIn(0f, plotH)
+                        drawLine(
+                            color = colors.ink2.copy(alpha = 0.70f),
+                            start = Offset(left, yAvg),
+                            end = Offset(right, yAvg),
+                            strokeWidth = 1.0.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f)),
                         )
                     }
                 }
@@ -865,7 +909,7 @@ fun FourZoneProportionBar(
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ChartLegendItem(colors.bad, "vig >=6 (${day.vigorousMin.roundToInt()}m)")
-            ChartLegendItem(colors.good, "mod 3-6 (${day.moderateMin.roundToInt()}m)")
+            ChartLegendItem(colors.good, "mod 3 to 6 (${day.moderateMin.roundToInt()}m)")
             ChartLegendItem(colors.light, "light (${day.lightMin.roundToInt()}m)")
         }
         Canvas(Modifier.fillMaxWidth().height(9.dp)) {
@@ -984,6 +1028,7 @@ fun WhoProgressChart(
 
         // Daily weighted MVPA contributions in the rolling 7-day window
         if (result.dailyBreakdown.isNotEmpty()) {
+            val avgDailyWeighted = result.dailyBreakdown.map { it.weightedMvpaMin }.average()
             val maxDay = max(result.dailyBreakdown.maxOf { it.weightedMvpaMin } * 1.15, 30.0)
             Canvas(Modifier.fillMaxWidth().height(72.dp)) {
                 drawActivityPlotBox(colors)
@@ -995,6 +1040,17 @@ fun WhoProgressChart(
                 val bottom = max(top + 1f, size.height - padY)
                 val plotW = right - left
                 val plotH = bottom - top
+
+                if (avgDailyWeighted.isFinite() && avgDailyWeighted > 0.5 && avgDailyWeighted < maxDay * 0.98) {
+                    val yAvg = bottom - (plotH * (avgDailyWeighted / maxDay)).toFloat()
+                    drawLine(
+                        color = colors.ink2.copy(alpha = 0.65f),
+                        start = Offset(left, yAvg),
+                        end = Offset(right, yAvg),
+                        strokeWidth = 0.95.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f)),
+                    )
+                }
 
                 val n = result.dailyBreakdown.size
                 val slotW = plotW / max(n, 1).toFloat()
@@ -1038,7 +1094,7 @@ fun WhoProgressChart(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 ChartLegendItem(colors.good, "moderate")
                 ChartLegendItem(colors.bad, "2x vigorous")
-                AxisTick("${result.windowDays}/7d logged", align = TextAlign.End)
+                AxisTick("Avg ${avgDailyWeighted.roundToInt()}m/d (${result.windowDays}/7d)", align = TextAlign.End)
             }
         }
     }
@@ -1244,6 +1300,18 @@ fun SittingBoutsChart(
                         )
                     }
                 }
+                result.avg7dLongestBoutMin?.let { avgB ->
+                    if (avgB in 1.0..(maxBout * 0.98)) {
+                        val yAvg = yFor(avgB)
+                        drawLine(
+                            color = colors.ink2.copy(alpha = 0.72f),
+                            start = Offset(left, yAvg),
+                            end = Offset(right, yAvg),
+                            strokeWidth = 1.0.dp.toPx(),
+                            pathEffect = dash,
+                        )
+                    }
+                }
 
                 val n = days.size
                 val slotW = plotW / max(n, 1).toFloat()
@@ -1269,12 +1337,13 @@ fun SittingBoutsChart(
             }
         }
 
+        val avgBoutLabel = result.avg7dLongestBoutMin?.let { "Avg ${fmtMinutes(it).replace('\u2014'.toString(), "n/a")}" } ?: "dashed 30m / 60m"
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 38.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             AxisTick(days.first().date.toString().takeLast(5), align = TextAlign.Start)
-            AxisTick("dashed 30m / 60m", align = TextAlign.Center)
+            AxisTick(avgBoutLabel, align = TextAlign.Center)
             AxisTick(days.last().date.toString().takeLast(5), align = TextAlign.End)
         }
     }
@@ -1340,6 +1409,18 @@ fun ActiveHoursBarChart(
                     strokeWidth = 0.9.dp.toPx(),
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f)),
                 )
+                result.avg7dMoveHours?.let { avgH ->
+                    if (avgH in 0.5..(maxHours * 0.98)) {
+                        val avgY = yFor(avgH)
+                        drawLine(
+                            color = colors.ink.copy(alpha = 0.65f),
+                            start = Offset(left, avgY),
+                            end = Offset(right, avgY),
+                            strokeWidth = 1.0.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 3f)),
+                        )
+                    }
+                }
 
                 val n = days.size
                 val slotW = plotW / max(n, 1).toFloat()
@@ -1371,12 +1452,13 @@ fun ActiveHoursBarChart(
             }
         }
 
+        val avgHrsLabel = result.avg7dMoveHours?.let { "Avg ${"%.1f".format(it)}h · ${result.targetMoveHours}h goal" } ?: "dashed ${result.targetMoveHours}h goal"
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 34.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             AxisTick(days.first().date.toString().takeLast(5), align = TextAlign.Start)
-            AxisTick("dashed ${result.targetMoveHours}h goal", align = TextAlign.Center)
+            AxisTick(avgHrsLabel, align = TextAlign.Center)
             AxisTick(days.last().date.toString().takeLast(5), align = TextAlign.End)
         }
     }
