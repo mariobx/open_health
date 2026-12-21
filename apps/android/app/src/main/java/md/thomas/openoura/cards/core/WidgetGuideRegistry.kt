@@ -18,8 +18,10 @@ import kotlin.math.roundToInt
  */
 object WidgetGuideRegistry {
 
-    // Coordinator merge hook: combine Batch A + Batch B + Batch C metadata maps here in one line.
-    private val registeredMetadata: Map<String, WidgetPlainMetadata> = emptyMap()
+    // Coordinator merge hook: combine Batch A + Batch B + Batch C metadata maps (142 widgets).
+    private val registeredMetadata: Map<String, WidgetPlainMetadata> by lazy {
+        WidgetMetadataBatchA.metadata + WidgetMetadataBatchB.metadata + WidgetMetadataBatchC.metadata
+    }
 
     // Optional coordinator merge hook for custom per-widget inspector builders.
     private val registeredInspectors: Map<String, (CardContext) -> AllTimeSeriesData?> = emptyMap()
@@ -44,8 +46,16 @@ object WidgetGuideRegistry {
     fun inspectorFor(widgetId: String?, ctx: CardContext): AllTimeSeriesData? {
         val raw = widgetId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         registeredInspectors[raw]?.invoke(ctx)?.let { return it }
+        WidgetMetadataBatchA.buildInspectorSeries(raw, ctx)?.let { return it }
+        WidgetMetadataBatchB.buildInspectorSeries(raw, ctx)?.let { return it }
+        WidgetMetadataBatchC.buildInspectorSeries(raw, ctx)?.let { return it }
         val suffix = ":$raw"
         registeredInspectors.entries.firstOrNull { it.key.endsWith(suffix) }?.value?.invoke(ctx)?.let { return it }
+        registeredMetadata.keys.firstOrNull { it.endsWith(suffix) }?.let { fullId ->
+            WidgetMetadataBatchA.buildInspectorSeries(fullId, ctx)?.let { return it }
+            WidgetMetadataBatchB.buildInspectorSeries(fullId, ctx)?.let { return it }
+            WidgetMetadataBatchC.buildInspectorSeries(fullId, ctx)?.let { return it }
+        }
         return fallbackInspector(raw, ctx)
     }
 

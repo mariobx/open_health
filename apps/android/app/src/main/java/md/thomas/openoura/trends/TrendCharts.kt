@@ -165,7 +165,7 @@ fun LayeredTrendChart(
     modifier: Modifier = Modifier,
 ) {
     val colors = Obs.colors
-    val isRingDark = Obs.isRingDark
+    val isNightSpec = Obs.isNightSpec
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val textMeasurer = rememberTextMeasurer()
@@ -521,7 +521,7 @@ fun LayeredTrendChart(
                     val avgY = periodMean?.let(::yForValue)
                     if (avgY != null) {
                         drawLine(
-                            color = colors.chart.copy(alpha = if (isRingDark) 0.90f else 0.82f),
+                            color = colors.chart.copy(alpha = if (isNightSpec) 0.90f else 0.82f),
                             start = Offset(left, avgY),
                             end = Offset(right, avgY),
                             strokeWidth = 1.35.dp.toPx(),
@@ -582,7 +582,7 @@ fun LayeredTrendChart(
                     selectedIndex?.let { selIdx ->
                         val sx = xForIndex(selIdx)
                         drawLine(
-                            color = colors.chart.copy(alpha = if (isRingDark) 0.72f else 0.62f),
+                            color = colors.chart.copy(alpha = if (isNightSpec) 0.72f else 0.62f),
                             start = Offset(sx, top),
                             end = Offset(sx, bottom),
                             strokeWidth = 1.15.dp.toPx(),
@@ -798,12 +798,12 @@ private fun ScrubberReadout(
     onClearPin: () -> Unit,
 ) {
     val colors = Obs.colors
-    val isRingDark = Obs.isRingDark
+    val isNightSpec = Obs.isNightSpec
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                if (isRingDark) colors.surfaceElevated else colors.rule.copy(alpha = 0.22f),
+                if (isNightSpec) colors.surfaceElevated else colors.rule.copy(alpha = 0.22f),
                 RoundedCornerShape(6.dp),
             )
             .border(

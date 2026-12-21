@@ -189,8 +189,37 @@ internal fun extractValidSessions(summary: Summary): List<DatedNightSession> {
             deduped[key] = candidate
         }
     }
-    val out = ArrayList(deduped.values)
-    out.sortWith(compareBy<DatedNightSession>({ it.wakeDate }, { -(it.inBedMin ?: it.durationMin) }))
+    val sorted = ArrayList(deduped.values)
+    sorted.sortWith(compareBy<DatedNightSession>({ it.wakeDate }, { -(it.inBedMin ?: it.durationMin) }))
+
+    // Collapse progressive/overlapping windows on the same wakeDate (e.g. 01:17-06:01,
+    // 01:17-07:48, 01:17-11:12) while preserving distinct non-overlapping daytime naps.
+    val out = ArrayList<DatedNightSession>(sorted.size)
+    val acceptedIntervalsByDay = HashMap<LocalDate, ArrayList<Pair<Double, Double>>>()
+    for (cand in sorted) {
+        val spanMin = (cand.inBedMin ?: cand.durationMin).coerceAtLeast(1.0)
+        val interval: Pair<Double, Double>? = cand.night.startDs?.let { sDs ->
+            val eDs = cand.night.endDs
+            if (sDs > 0L && eDs != null && eDs > sDs) {
+                (sDs / 600.0) to (eDs / 600.0)
+            } else {
+                null
+            }
+        } ?: cand.startHour?.let { sh ->
+            // Anchor evening bedtimes (>= 18:00) prior to midnight on the wake date's timeline.
+            val startMin = (if (sh >= 18.0) sh - 24.0 else sh) * 60.0
+            startMin to (startMin + spanMin)
+        }
+        val dayIntervals = acceptedIntervalsByDay.getOrPut(cand.wakeDate) { ArrayList() }
+        val overlapsExisting = interval != null && dayIntervals.any { (a0, a1) ->
+            val overlap = min(a1, interval.second) - max(a0, interval.first)
+            overlap >= 15.0
+        }
+        if (!overlapsExisting) {
+            if (interval != null) dayIntervals.add(interval)
+            out.add(cand)
+        }
+    }
     return out
 }
 

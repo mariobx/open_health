@@ -217,14 +217,51 @@ object Sleep {
  */
 fun Summary.stagedSleepDebt(): SleepDebtSummary? {
     val defaultNeedS = 8.0 * 3600.0
-    val byDay = HashMap<String, Double>()
+    data class StagedEpisode(val actualS: Double, val inBedS: Double, val startMin: Double?, val endMin: Double?)
+    val rawByDay = HashMap<String, ArrayList<StagedEpisode>>()
     for (n in nights) {
         val st = n.stages ?: continue
         if (st.size <= 1) continue
         val day = wakeYmd(n) ?: continue
         val inBedH = n.inBedH?.takeIf { it.isFinite() && it > 0.0 && it <= 24.0 } ?: continue
-        val actual = Sleep.asleepS(Sleep.smooth(st, 5), inBedH * 3600.0).toDouble()
-        if (actual > 0) byDay[day] = (byDay[day] ?: 0.0) + actual
+        val inBedS = inBedH * 3600.0
+        val actual = Sleep.asleepS(Sleep.smooth(st, 5), inBedS).toDouble()
+        if (actual <= 0.0) continue
+        val ds0 = n.startDs?.takeIf { it > 0L }
+        val ds1 = n.endDs?.takeIf { it > 0L }
+        val (sMin, eMin) = if (ds0 != null && ds1 != null && ds1 > ds0) {
+            (ds0 / 600.0) to (ds1 / 600.0)
+        } else {
+            val parts = n.start?.trim()?.split(":")
+            val hh = parts?.getOrNull(0)?.toIntOrNull()
+            val mm = parts?.getOrNull(1)?.toIntOrNull()
+            if (hh != null && mm != null && hh in 0..23 && mm in 0..59) {
+                val hFrac = hh + mm / 60.0
+                val s = (if (hFrac >= 18.0) hFrac - 24.0 else hFrac) * 60.0
+                s to (s + inBedH * 60.0)
+            } else {
+                null to null
+            }
+        }
+        rawByDay.getOrPut(day) { ArrayList() }.add(StagedEpisode(actual, inBedS, sMin, eMin))
+    }
+    val byDay = HashMap<String, Double>()
+    for ((day, episodes) in rawByDay) {
+        val sorted = episodes.sortedByDescending { it.inBedS }
+        val keptRanges = ArrayList<Pair<Double, Double>>()
+        var daySumS = 0.0
+        for (ep in sorted) {
+            val s0 = ep.startMin
+            val e0 = ep.endMin
+            val overlaps = s0 != null && e0 != null && keptRanges.any { (a, b) ->
+                (kotlin.math.min(b, e0) - kotlin.math.max(a, s0)) >= 15.0
+            }
+            if (!overlaps) {
+                if (s0 != null && e0 != null) keptRanges.add(s0 to e0)
+                daySumS += ep.actualS
+            }
+        }
+        if (daySumS > 0.0) byDay[day] = daySumS.coerceAtMost(86_400.0)
     }
     val anchor = byDay.keys.maxOrNull() ?: return null
     val anchorDate = try {

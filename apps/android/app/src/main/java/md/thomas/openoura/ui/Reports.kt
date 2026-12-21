@@ -278,7 +278,7 @@ fun ActivityReport(s: Summary, day: String, modifier: Modifier = Modifier) {
             ReadoutRow(
                 listOf(
                     "${(points.count { it >= 3.0 } * bucketMin).roundToInt()}m" to "active",
-                    "${(points.count { it in 1.5..3.0 } * bucketMin).roundToInt()}m" to "lightly active",
+                    "${(points.count { it >= 1.5 && it < 3.0 } * bucketMin).roundToInt()}m" to "lightly active",
                     "%.1f".format(points.max()) to "peak met",
                 )
             )

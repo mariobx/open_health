@@ -563,7 +563,8 @@ fun computeStorageInventory(
         else -> 0.0
     }
 
-    val recordedNights = maxOf(summary.device?.nights ?: 0, summary.nights.size)
+    val distinctWakeNights = summary.nights.mapNotNull { summary.wakeYmd(it) ?: it.ymd }.distinct().size
+    val recordedNights = maxOf(summary.device?.nights ?: 0, distinctWakeNights)
     val eventsPerHour = if (spanHours != null && spanHours >= 0.25 && totalEvents > 0L) {
         totalEvents.toDouble() / spanHours
     } else {

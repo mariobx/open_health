@@ -394,6 +394,10 @@ data class CircadianActivityShowcase(
     val rolling7dDays: Int,
     val peakActiveHour: Int?,
     val profileDayCount: Int = 0,
+    val rolling7dStepDays: Int = 0,
+    val rolling7dDistanceDays: Int = 0,
+    val rolling7dVerifiedSteps: Double? = null,
+    val rolling7dVerifiedMiles: Double? = null,
 )
 
 /**
@@ -489,12 +493,14 @@ fun buildCircadianActivity(summary: Summary): CircadianActivityShowcase {
         emptyList()
     }
 
-    val rollingSteps = rollingSlice.sumOf { (_, stat) ->
-        stat.steps?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+    val stepSamples = rollingSlice.mapNotNull { (_, stat) ->
+        stat.steps?.takeIf { it.isFinite() && it >= 0.0 }
     }
-    val rollingMeters = rollingSlice.sumOf { (_, stat) ->
-        stat.distanceM?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+    val distanceSamples = rollingSlice.mapNotNull { (_, stat) ->
+        stat.distanceM?.takeIf { it.isFinite() && it >= 0.0 }
     }
+    val rollingSteps = stepSamples.sum()
+    val rollingMeters = distanceSamples.sum()
     val rollingActiveCal = rollingSlice.sumOf { (_, stat) ->
         stat.activeKcal?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
     }
@@ -513,6 +519,10 @@ fun buildCircadianActivity(summary: Summary): CircadianActivityShowcase {
         rolling7dDays = rollingSlice.size,
         peakActiveHour = peakActiveHour,
         profileDayCount = validProfiles.size,
+        rolling7dStepDays = stepSamples.size,
+        rolling7dDistanceDays = distanceSamples.size,
+        rolling7dVerifiedSteps = if (stepSamples.isNotEmpty()) rollingSteps else null,
+        rolling7dVerifiedMiles = if (distanceSamples.isNotEmpty()) Units.mToMiles(rollingMeters) else null,
     )
 }
 

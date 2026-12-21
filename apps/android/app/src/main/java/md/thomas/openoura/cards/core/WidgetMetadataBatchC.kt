@@ -1220,21 +1220,30 @@ object WidgetMetadataBatchC {
 
             "links_exp_sleep_threshold" -> {
                 val res = buildSleepThresholdExperiment(summary)
+                val hasStepPts = nights.keys.any { activity[it]?.steps?.let(::isNonNeg) == true }
+                val hasHrvPts = !hasStepPts && nights.values.any { it.hrvMs?.let(::isPos) == true }
+                val unit = when {
+                    hasStepPts -> "steps"
+                    hasHrvPts -> "ms"
+                    else -> "h"
+                }
                 val pts = nights.entries.mapNotNull { (day, night) ->
                     val inBed = night.inBedH?.takeIf(::isPos) ?: return@mapNotNull null
-                    val steps = activity[day]?.steps?.takeIf(::isNonNeg)
                     val arm = if (inBed >= SLEEP_FULL_THRESHOLD_H) "Full 7h+" else "Short <7h"
-                    val yVal = steps ?: (night.hrvMs?.takeIf(::isPos) ?: inBed)
+                    val yVal = when {
+                        hasStepPts -> activity[day]?.steps?.takeIf(::isNonNeg)
+                        hasHrvPts -> night.hrvMs?.takeIf(::isPos)
+                        else -> inBed
+                    } ?: return@mapNotNull null
                     AllTimePoint(
                         day = day.toString(),
                         value = yVal,
                         label = "$arm (${String.format(Locale.US, "%.1fh", inBed)})",
                     )
                 }
-                val hasStepPts = nights.keys.any { activity[it]?.steps?.let(::isNonNeg) == true }
                 AllTimeSeriesData(
                     title = "Short vs Full Sleep",
-                    unit = if (hasStepPts) "steps" else "h",
+                    unit = unit,
                     points = pts,
                     higherIsBetter = true,
                     showAverageLine = true,
@@ -2735,7 +2744,8 @@ object WidgetMetadataBatchC {
                 val fallbackPct = when {
                     hrv != null -> linearScale(ln(hrv / expectedHrvNorm), -0.80, 0.80) * 100.0
                     dur != null -> linearScale(dur, 5.5, 9.0) * 100.0
-                    else -> linearScale(steps ?: 0.0, 3000.0, 12000.0) * 100.0
+                    steps != null -> linearScale(steps, 3000.0, 12000.0) * 100.0
+                    else -> continue
                 }
                 pts.add(AllTimePoint(day = day.toString(), value = fallbackPct, label = notes.joinToString(" · ")))
             }

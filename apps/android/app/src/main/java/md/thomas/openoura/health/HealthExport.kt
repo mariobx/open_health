@@ -102,14 +102,32 @@ object HealthExport {
 
         val records = ArrayList<androidx.health.connect.client.records.Record>()
 
-        for (night in summary.nights) {
-            val start = night.startUnix() ?: continue
-            val end = night.endUnix() ?: continue
-            if (end <= start) continue
+        val timedNights = summary.nights.mapNotNull { night ->
+            val start = night.startUnix() ?: return@mapNotNull null
+            val end = night.endUnix() ?: return@mapNotNull null
+            if (end <= start) return@mapNotNull null
+            Triple(night, start, end)
+        }.sortedByDescending { (_, s, e) -> e - s }
+
+        val exportedSpans = ArrayList<Pair<Long, Long>>()
+        val dedupedNights = ArrayList<Triple<md.thomas.openoura.data.NightRow, Long, Long>>()
+        for (triple in timedNights) {
+            val (_, start, end) = triple
+            val overlaps = exportedSpans.any { (a, b) ->
+                (kotlin.math.min(b, end) - kotlin.math.max(a, start)) >= 900L
+            }
+            if (!overlaps) {
+                exportedSpans.add(start to end)
+                dedupedNights.add(triple)
+            }
+        }
+        dedupedNights.sortBy { it.second }
+
+        for ((night, start, end) in dedupedNights) {
             val id = "openoura.sleep.${night.startDs ?: start}"
 
-            // One in-bed session per night, with the hypnogram as its stages when the
-            // on-device model produced one.
+            // One in-bed session per deduplicated sleep episode, with the hypnogram as its
+            // stages when the on-device model produced one.
             val stages = night.stages?.takeIf { it.size > 1 }?.let { codes ->
                 runLengthStages(codes, start, end)
             } ?: emptyList()
@@ -125,7 +143,7 @@ object HealthExport {
                 )
             )
 
-            night.hrvMs?.let { hrv ->
+            night.hrvMs?.takeIf { it.isFinite() && it > 0.0 }?.let { hrv ->
                 records.add(
                     HeartRateVariabilityRmssdRecord(
                         time = Instant.ofEpochSecond(end),
@@ -138,7 +156,7 @@ object HealthExport {
                     )
                 )
             }
-            night.rhr?.let { rhr ->
+            night.rhr?.takeIf { it.isFinite() && it > 0.0 }?.let { rhr ->
                 records.add(
                     RestingHeartRateRecord(
                         time = Instant.ofEpochSecond(end),
