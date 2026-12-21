@@ -433,16 +433,16 @@ object DnaRepository {
             "TT" to "TT" -> ApoeSynthesis(
                 haplotype = "ε2/ε2",
                 magnitude = "neutral",
-                summary = "Two ε2 alleles, typically linked with lower late onset Alzheimer's " +
-                    "risk and lower LDL cholesterol. A small subset of carriers can develop " +
-                    "higher remnant lipids (type III hyperlipoproteinemia), so routine lipid panels help confirm.",
+                summary = "Two ε2 copies, usually linked with lower late onset Alzheimer's " +
+                    "risk and lower LDL cholesterol. A small fraction of carriers can build up " +
+                    "extra blood fats, so standard cholesterol blood work helps confirm.",
                 rs429358 = g429,
                 rs7412 = g7412,
             )
             "TT" to "CT" -> ApoeSynthesis(
                 haplotype = "ε2/ε3",
                 magnitude = "good",
-                summary = "One protective ε2 allele paired with typical ε3, generally linked with lower " +
+                summary = "One protective ε2 copy paired with typical ε3, generally linked with lower " +
                     "late onset Alzheimer's risk and slightly lower average LDL cholesterol than ε3/ε3.",
                 rs429358 = g429,
                 rs7412 = g7412,
@@ -450,56 +450,56 @@ object DnaRepository {
             "TT" to "CC" -> ApoeSynthesis(
                 haplotype = "ε3/ε3",
                 magnitude = "neutral",
-                summary = "Most common APOE genotype (~60% of people), linked with " +
-                    "typical baseline heart and cognitive risk.",
+                summary = "Most common APOE pair (about 60% of people), linked with " +
+                    "average baseline cholesterol and cognitive risk.",
                 rs429358 = g429,
                 rs7412 = g7412,
             )
             "CT" to "CT" -> ApoeSynthesis(
                 haplotype = "ε2/ε4 (or ε1/ε3)",
                 magnitude = "watch",
-                summary = "Double heterozygote at rs429358 and rs7412. Unphased array data cannot " +
-                    "separate cis ε2/ε4 from the far rarer trans ε1/ε3. ε2/ε4 pairs one ε4 risk " +
-                    "allele with one ε2 allele, modestly raising risk versus ε3/ε3.",
+                summary = "Mixed letters at both rs429358 and rs7412. Standard consumer DNA chips " +
+                    "cannot tell which parent each letter came from, so this is almost always ε2/ε4 " +
+                    "(and very rarely ε1/ε3). ε2/ε4 pairs one ε4 risk copy with one ε2 copy, modestly raising risk above ε3/ε3.",
                 rs429358 = g429,
                 rs7412 = g7412,
             )
             "CT" to "CC" -> ApoeSynthesis(
                 haplotype = "ε3/ε4",
                 magnitude = "watch",
-                summary = "One ε4 allele, linked with a larger LDL jump from saturated fat " +
-                    "and higher late onset Alzheimer's risk than ε3/ε3. Sleep, aerobic fitness, " +
-                    "and lipid management pay off the most here.",
+                summary = "One ε4 copy, linked with a larger LDL cholesterol rise from saturated fat " +
+                    "and higher late onset Alzheimer's risk than ε3/ε3. Steady sleep, aerobic exercise, " +
+                    "and keeping blood cholesterol in check pay off the most here.",
                 rs429358 = g429,
                 rs7412 = g7412,
             )
             "CC" to "CC" -> ApoeSynthesis(
                 haplotype = "ε4/ε4",
                 magnitude = "watch",
-                summary = "Two ε4 alleles, carrying the strongest common genetic link to " +
-                    "late onset Alzheimer's and higher LDL sensitivity. This is not deterministic, but " +
-                    "tracking lipids, blood pressure, and lifestyle habits with a doctor is worthwhile.",
+                summary = "Two ε4 copies, carrying the strongest common genetic link to " +
+                    "late onset Alzheimer's and higher LDL cholesterol sensitivity. Genes do not set outcomes in stone, " +
+                    "so tracking blood cholesterol, blood pressure, sleep, and exercise with a doctor is worthwhile.",
                 rs429358 = g429,
                 rs7412 = g7412,
             )
             "CT" to "TT" -> ApoeSynthesis(
                 haplotype = "ε1/ε2",
                 magnitude = "neutral",
-                summary = "Rare APOE combination pairing ε2 with the uncommon ε1 allele.",
+                summary = "Rare APOE combination pairing ε2 with the uncommon ε1 copy.",
                 rs429358 = g429,
                 rs7412 = g7412,
             )
             "CC" to "CT" -> ApoeSynthesis(
                 haplotype = "ε1/ε4",
                 magnitude = "watch",
-                summary = "Rare APOE combination pairing one ε4 allele with the uncommon ε1 allele.",
+                summary = "Rare APOE combination pairing one ε4 copy with the uncommon ε1 copy.",
                 rs429358 = g429,
                 rs7412 = g7412,
             )
             "CC" to "TT" -> ApoeSynthesis(
                 haplotype = "ε1/ε1",
                 magnitude = "neutral",
-                summary = "Extremely rare homozygous ε1 APOE genotype.",
+                summary = "Extremely rare two copy ε1 APOE result.",
                 rs429358 = g429,
                 rs7412 = g7412,
             )
@@ -534,9 +534,9 @@ object DnaRepository {
                 status = MthfrStatus.HOMOZYGOUS_C677T,
                 label = "Homozygous C677T",
                 magnitude = "watch",
-                summary = "Two copies of MTHFR C677T (~30% typical enzyme activity). Can slow " +
-                    "folate activation and raise homocysteine when dietary folate or riboflavin (B2) " +
-                    "is low. Leafy greens rich in folate and L-5-MTHF are commonly discussed.",
+                summary = "Two copies of MTHFR C677T (about 30% of normal folate enzyme speed). Can slow " +
+                    "conversion of folate into its active form and raise blood homocysteine when folate or vitamin B2 " +
+                    "intake is low. Folate rich leafy greens and active methylfolate are worth discussing with a doctor.",
                 c677tGenotype = g677,
                 a1298cGenotype = g1298,
                 c677tCopies = c677tCopies,
@@ -546,9 +546,9 @@ object DnaRepository {
                 status = MthfrStatus.COMPOUND_HETEROZYGOUS,
                 label = "Compound heterozygous (C677T + A1298C)",
                 magnitude = "watch",
-                summary = "One copy each of C677T and A1298C (~50 to 60% typical enzyme activity in " +
-                    "trans). Mildly slows folate cycle throughput; steady intake of natural folate, B2, " +
-                    "and B12 usually keeps homocysteine in a healthy range.",
+                summary = "One copy each of C677T and A1298C (about 50 to 60% of normal folate enzyme speed). " +
+                    "Mildly slows folate activation; steady food intake of natural folate, vitamin B2, " +
+                    "and vitamin B12 usually keeps blood homocysteine in a healthy range.",
                 c677tGenotype = g677,
                 a1298cGenotype = g1298,
                 c677tCopies = c677tCopies,
@@ -558,8 +558,8 @@ object DnaRepository {
                 status = MthfrStatus.SINGLE_HETEROZYGOUS,
                 label = "Single heterozygous (C677T)",
                 magnitude = "neutral",
-                summary = "One copy of MTHFR C677T (~65% typical enzyme activity). Very common, " +
-                    "with little standalone effect when dietary folate is adequate.",
+                summary = "One copy of MTHFR C677T (about 65% of normal enzyme speed). Very common, " +
+                    "with little standalone effect when you eat enough dietary folate.",
                 c677tGenotype = g677,
                 a1298cGenotype = g1298,
                 c677tCopies = c677tCopies,
@@ -569,7 +569,7 @@ object DnaRepository {
                 status = MthfrStatus.SINGLE_HETEROZYGOUS,
                 label = "Single heterozygous (A1298C)",
                 magnitude = "neutral",
-                summary = "One copy of MTHFR A1298C (~80 to 90% typical enzyme activity). Common " +
+                summary = "One copy of MTHFR A1298C (about 80 to 90% of normal enzyme speed). Common " +
                     "variant with little standalone effect on folate or homocysteine.",
                 c677tGenotype = g677,
                 a1298cGenotype = g1298,
@@ -580,8 +580,8 @@ object DnaRepository {
                 status = MthfrStatus.HOMOZYGOUS_A1298C,
                 label = "Homozygous A1298C",
                 magnitude = "neutral",
-                summary = "Two copies of MTHFR A1298C (~60% typical enzyme activity). Milder than " +
-                    "homozygous C677T and rarely raises homocysteine on its own.",
+                summary = "Two copies of MTHFR A1298C (about 60% of normal enzyme speed). Milder than " +
+                    "two C677T copies and rarely raises homocysteine on its own.",
                 c677tGenotype = g677,
                 a1298cGenotype = g1298,
                 c677tCopies = c677tCopies,
@@ -591,8 +591,8 @@ object DnaRepository {
                 status = MthfrStatus.NORMAL,
                 label = "Normal (typical)",
                 magnitude = "neutral",
-                summary = "Neither C677T nor A1298C variant detected (~100% typical MTHFR enzyme " +
-                    "activity for folate methylation).",
+                summary = "Neither C677T nor A1298C variant detected (about 100% typical MTHFR enzyme " +
+                    "speed for activating folate).",
                 c677tGenotype = g677,
                 a1298cGenotype = g1298,
                 c677tCopies = 0,

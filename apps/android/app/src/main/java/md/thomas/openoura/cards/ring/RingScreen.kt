@@ -7,6 +7,7 @@ import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.DataDomain
 import md.thomas.openoura.cards.core.DomainCardEntry
 import md.thomas.openoura.cards.core.DomainScreen
+import md.thomas.openoura.cards.core.WidgetMetadataBatchC
 import md.thomas.openoura.data.EventStore
 import java.time.ZoneId
 
@@ -27,36 +28,60 @@ fun buildRingCardEntries(ctx: CardContext): List<DomainCardEntry> {
     val unixOf: (EventStore.Ev) -> Long? = { ev -> ctx.unixOf(ev) }
     return listOf(
         DomainCardEntry("ring_battery_drain", SECTION_POWER) {
-            BatteryDrainDomainCard(remember(ctx.telemetry.batterySamples) { computeRingBatteryCard(ctx.telemetry.batterySamples) })
+            BatteryDrainDomainCard(
+                model = remember(ctx.telemetry.batterySamples) { computeRingBatteryCard(ctx.telemetry.batterySamples) },
+                allTimeSeries = remember(ctx.telemetry.batterySamples) { WidgetMetadataBatchC.buildInspectorSeries("ring:ring_battery_drain", ctx) },
+            )
         },
         DomainCardEntry("ring_charge_cycles", SECTION_POWER) {
-            ChargeCyclesDomainCard(remember(ctx.telemetry.batterySamples, ctx.nowUnix) { computeChargeCycles(ctx.telemetry.batterySamples, ctx.nowUnix) })
+            ChargeCyclesDomainCard(
+                summary = remember(ctx.telemetry.batterySamples, ctx.nowUnix) { computeChargeCycles(ctx.telemetry.batterySamples, ctx.nowUnix) },
+                allTimeSeries = remember(ctx.telemetry.batterySamples, ctx.nowUnix) { WidgetMetadataBatchC.buildInspectorSeries("ring:ring_charge_cycles", ctx) },
+            )
         },
         DomainCardEntry("ring_battery_voltage", SECTION_POWER) {
-            BatteryVoltageDomainCard(remember(ctx.telemetry.batterySamples) { computeBatteryVoltageCurve(ctx.telemetry.batterySamples) })
+            BatteryVoltageDomainCard(
+                summary = remember(ctx.telemetry.batterySamples) { computeBatteryVoltageCurve(ctx.telemetry.batterySamples) },
+                allTimeSeries = remember(ctx.telemetry.batterySamples) { WidgetMetadataBatchC.buildInspectorSeries("ring:ring_battery_voltage", ctx) },
+            )
         },
         DomainCardEntry("ring_sensor_streams", SECTION_SENSORS) {
-            SensorStreamsDomainCard(remember(ctx.quickRaw, ctx.events) { buildRingSensorStreams(ctx.quickRaw, ctx.events) })
+            SensorStreamsDomainCard(
+                summary = remember(ctx.quickRaw, ctx.events) { buildRingSensorStreams(ctx.quickRaw, ctx.events) },
+                allTimeSeries = remember(ctx.quickRaw, ctx.events) { WidgetMetadataBatchC.buildInspectorSeries("ring:ring_sensor_streams", ctx) },
+            )
         },
         DomainCardEntry("ring_ppg_quality", SECTION_SENSORS) {
             val zone = remember { ZoneId.systemDefault() }
-            PpgSignalQualityDomainCard(remember(ctx.events, zone) { computePpgSignalQuality(ctx.events, unixOf, zone) })
+            PpgSignalQualityDomainCard(
+                summary = remember(ctx.events, zone) { computePpgSignalQuality(ctx.events, unixOf, zone) },
+                allTimeSeries = remember(ctx.events) { WidgetMetadataBatchC.buildInspectorSeries("ring:ring_ppg_quality", ctx) },
+            )
         },
         DomainCardEntry("ring_feature_sessions", SECTION_SENSORS) {
-            FeatureSessionsDomainCard(remember(ctx.events) { computeFeatureSessions(ctx.events, unixOf) })
+            FeatureSessionsDomainCard(
+                summary = remember(ctx.events) { computeFeatureSessions(ctx.events, unixOf) },
+                allTimeSeries = remember(ctx.events) { WidgetMetadataBatchC.buildInspectorSeries("ring:ring_feature_sessions", ctx) },
+            )
         },
         DomainCardEntry("ring_wear_state", SECTION_COVERAGE) {
             val zone = remember { ZoneId.systemDefault() }
-            WearStateDomainCard(remember(ctx.events, ctx.nowUnix, zone) { computeWearAndStateTimeline(ctx.events, unixOf, ctx.nowUnix, zone) })
+            WearStateDomainCard(
+                summary = remember(ctx.events, ctx.nowUnix, zone) { computeWearAndStateTimeline(ctx.events, unixOf, ctx.nowUnix, zone) },
+                allTimeSeries = remember(ctx.events, ctx.nowUnix) { WidgetMetadataBatchC.buildInspectorSeries("ring:ring_wear_state", ctx) },
+            )
         },
         DomainCardEntry("ring_hourly_coverage", SECTION_COVERAGE) {
             val zone = remember { ZoneId.systemDefault() }
-            HourlyCoverageDomainCard(remember(ctx.events, zone) { computeHourlyCoverageHeatmap(ctx.events, unixOf, zone) })
+            HourlyCoverageDomainCard(
+                summary = remember(ctx.events, zone) { computeHourlyCoverageHeatmap(ctx.events, unixOf, zone) },
+                allTimeSeries = remember(ctx.events) { WidgetMetadataBatchC.buildInspectorSeries("ring:ring_hourly_coverage", ctx) },
+            )
         },
         DomainCardEntry("ring_storage_inventory", SECTION_COVERAGE) {
             val zone = remember { ZoneId.systemDefault() }
             StorageInventoryDomainCard(
-                remember(ctx.summary, ctx.livePulse, ctx.quickRaw, ctx.events, zone) {
+                summary = remember(ctx.summary, ctx.livePulse, ctx.quickRaw, ctx.events, zone) {
                     computeStorageInventory(
                         summary = ctx.summary,
                         livePulse = ctx.livePulse,
@@ -65,18 +90,30 @@ fun buildRingCardEntries(ctx: CardContext): List<DomainCardEntry> {
                         unixOf = unixOf,
                         zoneId = zone,
                     )
-                }
+                },
+                allTimeSeries = remember(ctx.summary, ctx.livePulse, ctx.quickRaw, ctx.events) {
+                    WidgetMetadataBatchC.buildInspectorSeries("ring:ring_storage_inventory", ctx)
+                },
             )
         },
         DomainCardEntry("ring_ble_sync", SECTION_SYSTEM) {
             val zone = remember { ZoneId.systemDefault() }
-            BleSyncCadenceDomainCard(remember(ctx.events, ctx.livePulse, ctx.nowUnix, zone) { computeBleSyncCadence(ctx.events, unixOf, ctx.livePulse, ctx.nowUnix, zone) })
+            BleSyncCadenceDomainCard(
+                summary = remember(ctx.events, ctx.livePulse, ctx.nowUnix, zone) { computeBleSyncCadence(ctx.events, unixOf, ctx.livePulse, ctx.nowUnix, zone) },
+                allTimeSeries = remember(ctx.events, ctx.livePulse, ctx.nowUnix) { WidgetMetadataBatchC.buildInspectorSeries("ring:ring_ble_sync", ctx) },
+            )
         },
         DomainCardEntry("ring_rtc_clock", SECTION_SYSTEM) {
-            RtcClockHealthDomainCard(remember(ctx.events) { computeRtcClockHealth(ctx.events, ctx.ringClock) })
+            RtcClockHealthDomainCard(
+                summary = remember(ctx.events) { computeRtcClockHealth(ctx.events, ctx.ringClock) },
+                allTimeSeries = remember(ctx.events) { WidgetMetadataBatchC.buildInspectorSeries("ring:ring_rtc_clock", ctx) },
+            )
         },
         DomainCardEntry("ring_hardware_diagnostics", SECTION_SYSTEM) {
-            HardwareDiagnosticsDomainCard(remember(ctx.summary, ctx.quickRaw, ctx.events) { computeHardwareDiagnostics(ctx.summary, ctx.quickRaw, ctx.events, unixOf) })
+            HardwareDiagnosticsDomainCard(
+                summary = remember(ctx.summary, ctx.quickRaw, ctx.events) { computeHardwareDiagnostics(ctx.summary, ctx.quickRaw, ctx.events, unixOf) },
+                allTimeSeries = remember(ctx.summary, ctx.quickRaw, ctx.events) { WidgetMetadataBatchC.buildInspectorSeries("ring:ring_hardware_diagnostics", ctx) },
+            )
         },
     )
 }

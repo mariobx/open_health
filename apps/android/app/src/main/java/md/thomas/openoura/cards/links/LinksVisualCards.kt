@@ -48,6 +48,7 @@ import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.DomainCard
 import md.thomas.openoura.cards.core.DomainCardEntry
 import md.thomas.openoura.cards.core.StatRow
+import md.thomas.openoura.cards.core.WidgetMetadataBatchC
 import md.thomas.openoura.ui.Obs
 import md.thomas.openoura.ui.fmt
 import md.thomas.openoura.ui.monotonePath
@@ -79,6 +80,9 @@ private fun fmtSignedLinks(value: Double?, decimals: Int = 1, suffix: String = "
 @Composable
 fun NocturnalTempHrCurveCard(ctx: CardContext, modifier: Modifier = Modifier) {
     val data = remember(ctx.summary) { computeNocturnalTempHrCurve(ctx.summary) }
+    val allTimeSeries = remember(ctx.summary) {
+        WidgetMetadataBatchC.buildInspectorSeries("links:nocturnal_temp_hr_curve", ctx)
+    }
     val headline = when {
         data.pearsonR != null && data.skinWarmingF != null ->
             "r ${fmtSignedLinks(data.pearsonR, 2)} · ${fmtSignedLinks(data.skinWarmingF, 1, "°F")}"
@@ -88,12 +92,13 @@ fun NocturnalTempHrCurveCard(ctx: CardContext, modifier: Modifier = Modifier) {
 
     DomainCard(
         title = "Overnight Temp & Pulse",
-        question = "How closely did your finger warming at sleep onset pair with your heart rate dropping through the night?",
+        question = "How closely did finger warming at bedtime pair with your heart rate dropping overnight?",
         state = data.state,
-        source = "Per-night series.hr, series.temp (converted to °F via Units), and series.tempSpan coverage bounds from summary.nights.",
-        method = "Smooths overnight pulse and finger skin temperature with a 3 point average, draws temperature strictly inside series.tempSpan so missing end of night epochs are never stretched, shades intervals where finger warmth rises above onset while pulse falls below onset, and computes within night Pearson r and Spearman rho.",
+        source = "Per night series.hr, series.temp (converted to °F via Units), and series.tempSpan coverage bounds from summary.nights.",
+        method = "Smooths overnight pulse and finger skin temperature with a 3 point average, draws temperature strictly inside series.tempSpan so missing end of night segments stay blank, shades hours where finger warmth rises above bedtime while pulse drops below bedtime, and computes within night r and rho.",
         citation = "Kräuchi 2007 · Harding 2019",
         headline = headline,
+        allTimeSeries = allTimeSeries,
         modifier = modifier,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -107,7 +112,7 @@ fun NocturnalTempHrCurveCard(ctx: CardContext, modifier: Modifier = Modifier) {
                     "warming" to fmtSignedLinks(data.skinWarmingF, 1, "°F"),
                     "hr drop" to (data.hrDropBpm?.let { "-${it.roundToInt()} bpm" } ?: "-"),
                     "r / rho" to "${fmtSignedLinks(data.pearsonR, 2)} / ${fmtSignedLinks(data.spearmanRho, 2)}",
-                    "nadir lag" to lagText,
+                    "low lag" to lagText,
                 )
             )
             val spanNote = if (data.tempSpanEnd < 0.98 || data.tempSpanStart > 0.02) {
@@ -116,7 +121,7 @@ fun NocturnalTempHrCurveCard(ctx: CardContext, modifier: Modifier = Modifier) {
                 ""
             }
             Text(
-                text = "${spanNote}Green fill marks vasodilation coupling (${data.divergenceSharePct.roundToInt()}% of covered night). Drag to inspect.",
+                text = "${spanNote}Green fill marks hours where hands warm while pulse drops (${data.divergenceSharePct.roundToInt()}% of covered night). Drag to scrub.",
                 fontFamily = Obs.mono,
                 fontSize = 10.sp,
                 color = Obs.colors.muted,
@@ -444,17 +449,21 @@ private fun NocturnalTempHrChart(
 @Composable
 fun BedtimeSweetSpotCard(ctx: CardContext, modifier: Modifier = Modifier) {
     val data = remember(ctx.summary) { computeBedtimeSweetSpot(ctx.summary) }
+    val allTimeSeries = remember(ctx.summary) {
+        WidgetMetadataBatchC.buildInspectorSeries("links:bedtime_sweet_spot", ctx)
+    }
     var metric by remember { mutableStateOf(SweetSpotMetric.HRV) }
     val activeModel = if (data.modelFor(metric).available) data.modelFor(metric) else data.hrv
 
     DomainCard(
         title = "Bedtime Sweet Spot",
-        question = "Which 60 minute bedtime window actually produces your best overnight recovery?",
+        question = "Which 60 minute bedtime window brings your highest overnight recovery?",
         state = data.state,
-        source = "Primary night start time (unwrapped around noon), hrvMs, deepPct, and efficiency from summary.nights.",
-        method = "Fits a Gaussian kernel smoothed curve (33 minute bandwidth) with weighted 25th to 75th percentile bands across your bedtime spread, then locates the 60 minute window with the highest expected recovery. Captures curved drops from both early wake maintenance resistance and late circadian delay.",
+        source = "Primary night start time (continuous across midnight), hrvMs, deepPct, and efficiency from summary.nights.",
+        method = "Fits a smooth weighted curve (33 minute window) with middle 50% bands across your recorded bedtimes, then locates the 60 minute bedtime range with your highest average recovery.",
         citation = "Lavie 1986 · Nikbakhtian 2021",
         headline = activeModel.optimalWindowLabel,
+        allTimeSeries = allTimeSeries,
         modifier = modifier,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

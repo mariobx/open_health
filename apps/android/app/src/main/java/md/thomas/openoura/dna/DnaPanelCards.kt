@@ -35,8 +35,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import md.thomas.openoura.cards.core.AllTimeGraphDialog
+import md.thomas.openoura.cards.core.AllTimeSeriesData
 import md.thomas.openoura.cards.core.DomainCard
 import md.thomas.openoura.cards.core.StatRow
+import md.thomas.openoura.cards.core.WidgetMetadataBatchC
 import md.thomas.openoura.ui.Obs
 import md.thomas.openoura.ui.ObsTag
 import java.util.Locale
@@ -339,15 +342,40 @@ private fun PanelSubgroupSection(
 }
 
 @Composable
+private fun DnaFullInspectorLink(
+    data: AllTimeSeriesData,
+    label: String,
+) {
+    val colors = Obs.colors
+    var open by remember { mutableStateOf(false) }
+    Text(
+        text = label,
+        fontFamily = Obs.mono,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Medium,
+        color = colors.link,
+        modifier = Modifier
+            .clickable { open = true }
+            .padding(vertical = 2.dp),
+    )
+    if (open) {
+        AllTimeGraphDialog(
+            data = data,
+            onDismiss = { open = false },
+        )
+    }
+}
+
+@Composable
 private fun CompactTraitLine(trait: DnaTraitResult) {
     val colors = Obs.colors
     val matched = DnaPanelsEngine.isMatched(trait)
     val mag = DnaRepository.normalizeMagnitude(trait.interp?.magnitude)
+    val rawGeno = trait.genotype?.trim().orEmpty()
     val geno = when {
         !trait.found -> "miss"
-        trait.noCall -> "nc"
-        !trait.genotype.isNullOrBlank() -> trait.genotype
-        else -> "--"
+        trait.noCall || rawGeno.isEmpty() || rawGeno.all { it == '-' } -> "nc"
+        else -> WidgetMetadataBatchC.sanitizeCopy(rawGeno)
     }
     Row(
         modifier = Modifier
@@ -405,15 +433,17 @@ private fun CompactTraitLine(trait: DnaTraitResult) {
 fun GenomeCoverageCard(model: DnaPanelsEngine.CoverageSummary) {
     val colors = Obs.colors
     val callPctInt = model.callRatePct.roundToInt()
+    val inspectorSeries = remember(model) { WidgetMetadataBatchC.buildDnaCoverageInspector(model) }
 
     DomainCard(
         title = "Genome Call Quality",
-        question = "How cleanly did your DNA file read the catalog markers and score sets?",
+        question = "How many catalog DNA markers and multi gene score sites did your genome file read cleanly?",
         state = model.state,
         source = "DnaReport.file, build, traits[*].(found, noCall, category), scores[*].(matched, total)",
-        method = "Counts called sites, explicit no calls, and missing markers overall and by category, plus average SNP coverage across evaluated scores.",
+        method = "Counts cleanly read two letter DNA sites, unreadable chip spots (no calls), and untested markers overall and by category, plus average site coverage across all evaluated scores.",
         citation = "Sherry et al. 2001",
         headline = "$callPctInt%",
+        allTimeSeries = inspectorSeries,
     ) {
         Row(
             Modifier.fillMaxWidth(),
@@ -504,6 +534,11 @@ fun GenomeCoverageCard(model: DnaPanelsEngine.CoverageSummary) {
             }
         }
 
+        DnaFullInspectorLink(
+            data = inspectorSeries,
+            label = "open full call inspector (${inspectorSeries.detailRows.size} rows) ›",
+        )
+
         Text(
             text = "Educational summary only, not a clinical genetic test or medical advice.",
             fontFamily = Obs.prose,
@@ -523,15 +558,17 @@ fun CategoryMatrixCard(
     onJumpToGood: () -> Unit,
 ) {
     val colors = Obs.colors
+    val inspectorSeries = remember(model) { WidgetMetadataBatchC.buildDnaCategoryMatrixInspector(model) }
 
     DomainCard(
         title = "Category Balance",
-        question = "How do favorable, neutral, and watch variants split across all 8 categories?",
+        question = "How do favorable, typical, and watch DNA variants split across all 8 health areas?",
         state = model.state,
         source = "DnaInsights.categoryCounts across sleep, athletic, nutrition, cardio, neuro, pharma, traits, immune",
-        method = "Groups matched catalog variants by category and counts good, neutral, and watch results.",
+        method = "Groups matched catalog markers into 8 everyday health areas and counts favorable (good), typical (neutral), and watch results.",
         citation = "SNPedia / ClinVar",
         headline = "${model.watchCount} watch",
+        allTimeSeries = inspectorSeries,
     ) {
         StackedTriBar(
             firstCount = model.goodCount,
@@ -620,8 +657,13 @@ fun CategoryMatrixCard(
             }
         }
 
+        DnaFullInspectorLink(
+            data = inspectorSeries,
+            label = "open full variant inspector (${inspectorSeries.detailRows.size} rows) ›",
+        )
+
         Text(
-            text = "Tap any category row to open its full variant list in Traits.",
+            text = "Tap any category row to filter Traits, or open the full inspector above.",
             fontFamily = Obs.prose,
             fontSize = 11.sp,
             color = colors.muted,
@@ -652,6 +694,7 @@ private fun QuickJumpBadge(label: String, accent: Color, onClick: () -> Unit) {
 @Composable
 fun PgxPanelCard(model: DnaPanelsEngine.PgxPanelModel) {
     val colors = Obs.colors
+    val inspectorSeries = remember(model) { WidgetMetadataBatchC.buildDnaPgxInspector(model) }
     val headline = if (model.watchGeneCount > 0) {
         "${model.watchGeneCount} watch"
     } else {
@@ -660,12 +703,13 @@ fun PgxPanelCard(model: DnaPanelsEngine.PgxPanelModel) {
 
     DomainCard(
         title = "Pharmacogenomics Panel",
-        question = "How do your genes affect how your body processes common medications?",
+        question = "How do your inherited liver enzyme genes affect processing of common medications?",
         state = model.state,
         source = "DnaReport.traits where category == pharma (CYP2C19, CYP2C9, VKORC1, SLCO1B1, DPYD, TPMT, UGT1A1, CYP3A5, NAT2, OPRM1, ABCB1)",
-        method = "Groups medication gene markers by enzyme pathway and builds unphased CPIC star allele pairs for CYP2C19 (*2/*17), CYP2C9 (*2/*3 activity score), and NAT2 (*5/*6).",
+        method = "Groups medication markers by liver enzyme pathway and translates tested CYP2C19 (*2/*17), CYP2C9 (*2/*3), and NAT2 (*5/*6) letter pairs into standard CPIC metabolizer speeds.",
         citation = "CPIC (Lee 2022, Johnson 2017)",
         headline = headline,
+        allTimeSeries = inspectorSeries,
     ) {
         // Mandatory clinical safety banner
         Box(
@@ -764,6 +808,11 @@ fun PgxPanelCard(model: DnaPanelsEngine.PgxPanelModel) {
                 modifier = Modifier.clickable { showAllGenes = !showAllGenes },
             )
         }
+
+        DnaFullInspectorLink(
+            data = inspectorSeries,
+            label = "open full PGx SNP table (${inspectorSeries.detailRows.size} rows) ›",
+        )
     }
 }
 
@@ -772,6 +821,7 @@ fun PgxPanelCard(model: DnaPanelsEngine.PgxPanelModel) {
 @Composable
 fun NutrigenomicsPanelCard(model: DnaPanelsEngine.NutrigenomicsPanelModel) {
     val colors = Obs.colors
+    val inspectorSeries = remember(model) { WidgetMetadataBatchC.buildDnaNutrigenomicsInspector(model) }
     val headline = when (model.mthfr?.status) {
         MthfrStatus.HOMOZYGOUS_C677T -> "C677T hom"
         MthfrStatus.COMPOUND_HETEROZYGOUS -> "MTHFR comp"
@@ -783,12 +833,13 @@ fun NutrigenomicsPanelCard(model: DnaPanelsEngine.NutrigenomicsPanelModel) {
 
     DomainCard(
         title = "Nutrigenomics & Methylation",
-        question = "How do your genes affect folate, vitamin D, caffeine, iron, and other nutrients?",
+        question = "How do your genes handle folate B vitamins, iron absorption, vitamin D, lactose, and caffeine?",
         state = model.state,
         source = "DnaReport.traits (nutrition), MTHFR rs1801133+rs1801131, HFE rs1800562+rs1799945, scores (methylation-folate, vitamin-d-pathway, caffeine-sensitivity)",
-        method = "Combines MTHFR and HFE pair checks with summary gauges and grouped nutrient processing markers.",
+        method = "Combines two marker MTHFR folate enzyme and HFE iron absorption checks with nutrient summary bars and grouped food metabolism markers.",
         citation = "Liew 2015 · Jiang 2018 · Feder 1996",
         headline = headline,
+        allTimeSeries = inspectorSeries,
     ) {
         model.mthfr?.let { m ->
             SynthesisCallout(
@@ -826,6 +877,11 @@ fun NutrigenomicsPanelCard(model: DnaPanelsEngine.NutrigenomicsPanelModel) {
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.rule))
             PanelSubgroupSection(model.subgroups)
         }
+
+        DnaFullInspectorLink(
+            data = inspectorSeries,
+            label = "open all nutrition SNPs (${inspectorSeries.detailRows.size} rows) ›",
+        )
     }
 }
 
@@ -834,6 +890,7 @@ fun NutrigenomicsPanelCard(model: DnaPanelsEngine.NutrigenomicsPanelModel) {
 @Composable
 fun AthleticPanelCard(model: DnaPanelsEngine.AthleticPanelModel) {
     val colors = Obs.colors
+    val inspectorSeries = remember(model) { WidgetMetadataBatchC.buildDnaAthleticInspector(model) }
     val shortHeadline = when {
         model.spectrumLabel.contains("Endurance", ignoreCase = true) -> "Endurance"
         model.spectrumLabel.contains("Power", ignoreCase = true) -> "Power"
@@ -843,12 +900,13 @@ fun AthleticPanelCard(model: DnaPanelsEngine.AthleticPanelModel) {
 
     DomainCard(
         title = "Athletic & Recovery",
-        question = "Do your athletic genes lean toward power, endurance, or tendon caution?",
+        question = "Do your muscle fiber and collagen genes lean toward sprint power, aerobic endurance, or tendon caution?",
         state = model.state,
         source = "DnaReport.traits (athletic: ACTN3, ACE, PPARGC1A, PPARA, COL5A1, COL1A1, IL6, MCT1, VEGFA, NOS3, ADRB2, AMPD1, GABPB1) + endurance-vs-power score",
-        method = "Places your endurance vs power score (or allele mix across ACTN3, ACE, PPARGC1A, and PPARA) on a spectrum and groups muscle fiber, aerobic, and tendon recovery markers.",
+        method = "Places your power vs endurance balance across ACTN3, ACE, PPARGC1A, and PPARA on a 0 to 1 slider and groups muscle fiber, oxygen delivery, and tendon recovery markers.",
         citation = "Ma et al. 2013",
         headline = shortHeadline,
+        allTimeSeries = inspectorSeries,
     ) {
         model.spectrumPosition?.let { pos ->
             SpectrumGauge(
@@ -875,6 +933,11 @@ fun AthleticPanelCard(model: DnaPanelsEngine.AthleticPanelModel) {
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.rule))
             PanelSubgroupSection(model.subgroups)
         }
+
+        DnaFullInspectorLink(
+            data = inspectorSeries,
+            label = "open all athletic SNPs (${inspectorSeries.detailRows.size} rows) ›",
+        )
     }
 }
 
@@ -883,6 +946,7 @@ fun AthleticPanelCard(model: DnaPanelsEngine.AthleticPanelModel) {
 @Composable
 fun SleepPanelCard(model: DnaPanelsEngine.SleepPanelModel) {
     val colors = Obs.colors
+    val inspectorSeries = remember(model) { WidgetMetadataBatchC.buildDnaSleepInspector(model) }
     val shortHeadline = when {
         model.chronotypeLabel.contains("Morning", ignoreCase = true) -> "Morning"
         model.chronotypeLabel.contains("Evening", ignoreCase = true) -> "Evening"
@@ -892,12 +956,13 @@ fun SleepPanelCard(model: DnaPanelsEngine.SleepPanelModel) {
 
     DomainCard(
         title = "Sleep & Circadian",
-        question = "What do your body clock, sleep depth, and caffeine alertness genes suggest?",
+        question = "Do your body clock, deep sleep, and caffeine genes lean morning lark or night owl?",
         state = model.state,
         source = "DnaReport.traits (sleep: RGS16, CLOCK, PER2, PER3, ADA, ADORA2A, MTNR1B, ABCC9, PAX8, HCRTR2) + sleep-chronotype-morning score",
-        method = "Maps your morningness score (or clock alleles across RGS16, CLOCK, PER2, and PER3) alongside sleep depth, melatonin, and caffeine timing markers.",
+        method = "Maps your morningness score (or body clock letters across RGS16, CLOCK, PER2, and PER3) alongside deep slow wave sleep, melatonin, and caffeine sleep sensitivity markers.",
         citation = "Jones et al. 2019 · Lane et al. 2016",
         headline = shortHeadline,
+        allTimeSeries = inspectorSeries,
     ) {
         model.chronotypePosition?.let { pos ->
             SpectrumGauge(
@@ -916,6 +981,11 @@ fun SleepPanelCard(model: DnaPanelsEngine.SleepPanelModel) {
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.rule))
             PanelSubgroupSection(model.subgroups)
         }
+
+        DnaFullInspectorLink(
+            data = inspectorSeries,
+            label = "open all sleep SNPs (${inspectorSeries.detailRows.size} rows) ›",
+        )
     }
 }
 
@@ -924,20 +994,22 @@ fun SleepPanelCard(model: DnaPanelsEngine.SleepPanelModel) {
 @Composable
 fun CardioPanelCard(model: DnaPanelsEngine.CardioPanelModel) {
     val colors = Obs.colors
+    val inspectorSeries = remember(model) { WidgetMetadataBatchC.buildDnaCardioInspector(model) }
     val headline = model.apoe?.haplotype ?: "${model.watchCount} watch"
 
     DomainCard(
         title = "Cardiometabolic & ApoE",
-        question = "What do your APOE status and heart, cholesterol, clotting, and blood sugar genes show?",
+        question = "What do your APOE cholesterol pair and heart, Lp(a), clotting, and blood sugar genes show?",
         state = model.state,
         source = "DnaReport.traits (cardio + TCF7L2 + FTO), APOE rs429358+rs7412, scores (cardiometabolic-lipids, t2d-illustrative)",
-        method = "Resolves your unphased APOE pair from rs429358 and rs7412, pairs lipid and blood sugar scores, and groups Lp(a), 9p21, blood pressure, and clotting markers.",
+        method = "Determines your APOE pair from rs429358 and rs7412, pairs cholesterol and blood sugar summary gauges, and groups Lp(a), chromosome 9p21, blood pressure, and blood clotting markers.",
         citation = "Bennet 2007 · Clarke 2009 · Helgadottir 2007",
         headline = headline,
+        allTimeSeries = inspectorSeries,
     ) {
         model.apoe?.let { a ->
             SynthesisCallout(
-                title = "APOE Haplotype (${a.haplotype})",
+                title = "APOE Pair (${a.haplotype})",
                 subtitle = "rs429358 ${a.rs429358} · rs7412 ${a.rs7412}",
                 magnitude = a.magnitude,
                 body = a.summary,
@@ -976,6 +1048,11 @@ fun CardioPanelCard(model: DnaPanelsEngine.CardioPanelModel) {
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.rule))
             PanelSubgroupSection(model.subgroups)
         }
+
+        DnaFullInspectorLink(
+            data = inspectorSeries,
+            label = "open all cardio SNPs (${inspectorSeries.detailRows.size} rows) ›",
+        )
     }
 }
 
@@ -984,6 +1061,7 @@ fun CardioPanelCard(model: DnaPanelsEngine.CardioPanelModel) {
 @Composable
 fun NeuroPanelCard(model: DnaPanelsEngine.NeuroPanelModel) {
     val colors = Obs.colors
+    val inspectorSeries = remember(model) { WidgetMetadataBatchC.buildDnaNeuroInspector(model) }
     val headline = when (model.comt?.style) {
         DnaPanelsEngine.ComtStyle.WARRIOR -> "Warrior"
         DnaPanelsEngine.ComtStyle.BALANCED -> "Balanced"
@@ -993,12 +1071,13 @@ fun NeuroPanelCard(model: DnaPanelsEngine.NeuroPanelModel) {
 
     DomainCard(
         title = "Neuro & Stress Response",
-        question = "How do your stress response, dopamine, learning, and aging genes line up?",
+        question = "How fast does your COMT gene clear stress chemicals alongside learning and aging markers?",
         state = model.state,
         source = "DnaReport.traits (neuro: COMT, BDNF, OXTR, DRD2/ANKK1, HTR2A, FAAH, KIBRA, SNAP25, FOXO3, TERT, CHRNA5)",
-        method = "Places COMT Val158Met (rs4680) on the dopamine clearance spectrum and groups stress signaling and brain plasticity markers.",
+        method = "Places COMT Val158Met (rs4680) on the brain dopamine clearance slider and groups stress signaling, memory plasticity, and cellular aging markers.",
         citation = "Meyer-Lindenberg 2006 · Egan 2003 · Hariri 2009",
         headline = headline,
+        allTimeSeries = inspectorSeries,
     ) {
         model.comt?.let { c ->
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1035,6 +1114,11 @@ fun NeuroPanelCard(model: DnaPanelsEngine.NeuroPanelModel) {
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.rule))
             PanelSubgroupSection(model.subgroups)
         }
+
+        DnaFullInspectorLink(
+            data = inspectorSeries,
+            label = "open all neuro SNPs (${inspectorSeries.detailRows.size} rows) ›",
+        )
     }
 }
 
@@ -1043,6 +1127,7 @@ fun NeuroPanelCard(model: DnaPanelsEngine.NeuroPanelModel) {
 @Composable
 fun ImmunePanelCard(model: DnaPanelsEngine.ImmunePanelModel) {
     val colors = Obs.colors
+    val inspectorSeries = remember(model) { WidgetMetadataBatchC.buildDnaImmuneInspector(model) }
     val headline = when {
         model.watchCount > 0 -> "${model.watchCount} watch"
         model.goodCount > 0 -> "${model.goodCount} good"
@@ -1051,12 +1136,13 @@ fun ImmunePanelCard(model: DnaPanelsEngine.ImmunePanelModel) {
 
     DomainCard(
         title = "Immune & Oxidative",
-        question = "What do your antioxidant, inflammation, and gut immunity genes show?",
+        question = "What do your cellular antioxidant cleanup, inflammation, and HLA gut immunity genes show?",
         state = model.state,
         source = "DnaReport.traits (immune: SOD2, GSTP1, NQO1, TNF, CRP, IL10, FUT2, HLA-DQ2.5, ABO) + oxidative-recovery score",
-        method = "Pairs your oxidative recovery score with antioxidant enzymes, inflammation signals, and gut immunity markers.",
+        method = "Pairs your oxidative recovery gauge with cellular antioxidant enzymes, inflammation messengers, blood group tags, and HLA gut immunity markers.",
         citation = "Carlsson 2009 · Silva 2020 · WTCCC 2007",
         headline = headline,
+        allTimeSeries = inspectorSeries,
     ) {
         model.oxidativeScore?.let { sc ->
             CompactScoreGaugeRow(sc)
@@ -1066,6 +1152,11 @@ fun ImmunePanelCard(model: DnaPanelsEngine.ImmunePanelModel) {
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.rule))
             PanelSubgroupSection(model.subgroups)
         }
+
+        DnaFullInspectorLink(
+            data = inspectorSeries,
+            label = "open all immune SNPs (${inspectorSeries.detailRows.size} rows) ›",
+        )
     }
 }
 
@@ -1074,15 +1165,17 @@ fun ImmunePanelCard(model: DnaPanelsEngine.ImmunePanelModel) {
 @Composable
 fun SensoryTraitsCard(model: DnaPanelsEngine.SensoryTraitsPanelModel) {
     val colors = Obs.colors
+    val inspectorSeries = remember(model) { WidgetMetadataBatchC.buildDnaSensoryInspector(model) }
 
     DomainCard(
         title = "Sensory & Physical Traits",
-        question = "Which taste, smell, skin, hair, and reflex traits show up in your DNA?",
+        question = "Which bitter taste, cilantro smell, sun sensitivity, eye pigment, and earwax traits show up in your DNA?",
         state = model.state,
         source = "DnaReport.traits (traits + TAS2R38 rs713598/rs1726866 + OR6A2 rs72921001)",
-        method = "Combines two SNP TAS2R38 bitter taste markers and MC1R red hair and UV sensitivity carriers alongside classic single gene sensory and pigmentation traits.",
+        method = "Combines two TAS2R38 bitter taste sites and MC1R sun sensitivity sites alongside classic single marker taste, smell, pigment, and physical traits.",
         citation = "Kim 2003 · Yoshiura 2006 · Eiberg 2008",
         headline = "${model.matchedTraits}/${model.totalTraits}",
+        allTimeSeries = inspectorSeries,
     ) {
         model.bitterTaste?.let { b ->
             SynthesisCallout(
@@ -1106,6 +1199,11 @@ fun SensoryTraitsCard(model: DnaPanelsEngine.SensoryTraitsPanelModel) {
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.rule))
             PanelSubgroupSection(model.subgroups)
         }
+
+        DnaFullInspectorLink(
+            data = inspectorSeries,
+            label = "open all trait SNPs (${inspectorSeries.detailRows.size} rows) ›",
+        )
     }
 }
 
@@ -1119,15 +1217,17 @@ fun CompositeScoresCard(
 ) {
     val colors = Obs.colors
     val totalCount = model.allScores.size
+    val inspectorSeries = remember(model) { WidgetMetadataBatchC.buildDnaScoresInspector(model) }
 
     DomainCard(
         title = "Composite & PGS Gauges",
-        question = "Where do your 8 summary scores and any EBI Polygenic Score Catalog results land?",
+        question = "Where do your 8 multi marker summary gauges and any EBI Polygenic Score models land?",
         state = model.state,
         source = "DnaReport.scores[*].(id, source, value, metric, fraction, matched, total, ambiguous, mismatched, band, contributors)",
-        method = "Plots your 8 summary scores along their possible weight range and displays raw weighted sums plus matched/total SNP coverage for any fetched EBI PGS Catalog scores.",
+        method = "Plots your 8 built in summary scores along their possible weight range and displays raw weighted sums plus matched site coverage for any fetched EBI PGS Catalog models.",
         citation = "Lambert et al. 2021",
         headline = "$totalCount scores",
+        allTimeSeries = inspectorSeries,
     ) {
         val avgCovStr = model.avgCoveragePct?.let { "${it.roundToInt()}%" } ?: "n/a"
         StatRow(
@@ -1173,6 +1273,11 @@ fun CompositeScoresCard(
                 }
             }
         }
+
+        DnaFullInspectorLink(
+            data = inspectorSeries,
+            label = "open all score weights (${inspectorSeries.detailRows.size} rows) ›",
+        )
     }
 }
 
@@ -1292,7 +1397,7 @@ private fun FullScoreGaugeBlock(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = c.rsid.ifBlank { "--" },
+                            text = c.rsid.ifBlank { "-" },
                             fontFamily = Obs.mono,
                             fontSize = 10.sp,
                             color = colors.ink,
