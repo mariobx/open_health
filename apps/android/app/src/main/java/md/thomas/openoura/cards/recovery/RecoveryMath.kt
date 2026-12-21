@@ -31,19 +31,25 @@ internal object RecoveryMath {
      * same-morning naps, matching `Summary.nightForDay` and `Summary.wakeYmd`).
      */
     fun primaryNightsByWakeDay(summary: Summary): TreeMap<LocalDate, NightRow> {
-        val best = TreeMap<LocalDate, NightRow>()
+        val best = TreeMap<LocalDate, Pair<Double, NightRow>>()
         for (night in summary.nights) {
             val wakeStr = summary.wakeYmd(night) ?: night.ymd ?: continue
             val wakeDate = parseStoredLocalDay(wakeStr) ?: continue
+            val dur = night.inBedH?.takeIf { it.isFinite() && it > 0.0 && it <= 24.0 }
+                ?: night.metrics?.asleepMin?.takeIf { it.isFinite() && it in 1.0..1440.0 }?.div(60.0)
+                ?: -1.0
             val prev = best[wakeDate]
-            val dur = night.inBedH?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
-            val prevDur = prev?.inBedH?.takeIf { it.isFinite() && it >= 0.0 } ?: -1.0
-            if (prev == null || dur > prevDur) {
-                best[wakeDate] = night
+            if (prev == null || dur > prev.first || (dur == prev.first && hasValidVitals(night) && !hasValidVitals(prev.second))) {
+                best[wakeDate] = dur to night
             }
         }
-        return best
+        val out = TreeMap<LocalDate, NightRow>()
+        for ((d, pair) in best) out[d] = pair.second
+        return out
     }
+
+    private fun hasValidVitals(night: NightRow): Boolean =
+        validHrv(night.hrvMs) != null || validRhr(night.rhr) != null
 
     fun validHrv(v: Double?): Double? =
         v?.takeIf { it.isFinite() && it in MIN_HRV_MS..MAX_HRV_MS }

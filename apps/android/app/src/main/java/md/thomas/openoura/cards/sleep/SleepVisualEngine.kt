@@ -358,6 +358,7 @@ data class SleepStageTransitionsResult(
     val stagedNightsCount: Int,
     val latestNight: StageTransitionPool?,
     val pool7Nights: StageTransitionPool?,
+    val allNightWakePulls: List<Pair<String, Double>> = emptyList(),
 )
 
 fun computeSleepStageTransitions(summary: Summary): SleepStageTransitionsResult {
@@ -389,11 +390,16 @@ fun computeSleepStageTransitions(summary: Summary): SleepStageTransitionsResult 
         null
     }
 
+    val perNightWakePulls = qualifying.map { pair ->
+        pair.first.toString() to buildTransitionPool(TransitionPoolMode.LATEST, listOf(pair)).wakePullPct
+    }
+
     return SleepStageTransitionsResult(
         state = gate,
         stagedNightsCount = qualifying.size,
         latestNight = latest,
         pool7Nights = pool7,
+        allNightWakePulls = perNightWakePulls,
     )
 }
 
@@ -551,6 +557,7 @@ data class OvernightRestlessnessResult(
     val baselineStillnessPct: Double?,
     val stillnessDeltaPct: Double?,
     val bins: List<RestlessnessBin>,     // max-pooled <= 120 bars for crisp rendering
+    val allNightStillness: List<Pair<String, Double>> = emptyList(),
 )
 
 fun computeOvernightRestlessness(summary: Summary): OvernightRestlessnessResult {
@@ -697,6 +704,12 @@ fun computeOvernightRestlessness(summary: Summary): OvernightRestlessnessResult 
 
     val peakFrac = (peakIdx + 0.5) / n.toDouble()
 
+    val allNightStill = qualifying.mapNotNull { (d, qNight) ->
+        val qMotion = qNight.series?.motion?.filter { it.isFinite() && it in 0.0..3600.0 }
+        if (qMotion == null || qMotion.size < RESTLESSNESS_MIN_EPOCHS) null
+        else d.toString() to computeStillnessPct(qMotion)
+    }
+
     return OvernightRestlessnessResult(
         state = gate,
         qualifyingNightsCount = qualifying.size,
@@ -718,6 +731,7 @@ fun computeOvernightRestlessness(summary: Summary): OvernightRestlessnessResult 
         baselineStillnessPct = baselineStill,
         stillnessDeltaPct = stillnessDelta,
         bins = bins,
+        allNightStillness = allNightStill,
     )
 }
 

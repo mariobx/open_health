@@ -125,6 +125,41 @@ fun computeFosterMonotony(summary: Summary): FosterMonotonySummary {
     )
 }
 
+/**
+ * Computes rolling 7-day Foster Training Monotony across all qualifying external load days.
+ */
+fun computeFosterMonotonySeries(summary: Summary): List<Pair<String, Double>> {
+    val days = extractDailyExternalLoads(summary).days
+    if (days.size < FOSTER_MIN_DAYS) return emptyList()
+    val out = ArrayList<Pair<String, Double>>(days.size)
+    for (i in (FOSTER_MIN_DAYS - 1) until days.size) {
+        val anchor = days[i].date
+        val cutoff = anchor.minusDays(6)
+        val calWin = ArrayList<Double>(7)
+        for (j in i downTo 0) {
+            val d = days[j]
+            if (d.date.isBefore(cutoff)) break
+            calWin.add(d.value)
+        }
+        val vals = if (calWin.size >= FOSTER_MIN_WINDOW_DAYS) {
+            calWin
+        } else {
+            days.subList(max(0, i - 6), i + 1).map { it.value }
+        }
+        val meanLoad = meanOf(vals) ?: continue
+        val sdLoad = sampleStdDev(vals) ?: 0.0
+        val monotony = if (sdLoad <= 1e-6) {
+            if (meanLoad <= 1e-6) 0.0 else FOSTER_CONSTANT_CEILING
+        } else {
+            min(FOSTER_CONSTANT_CEILING, meanLoad / sdLoad)
+        }
+        if (monotony.isFinite()) {
+            out.add(anchor.toString() to monotony)
+        }
+    }
+    return out
+}
+
 // ═══════════════════════════════════════════════════════════════════════════════════════
 // 7. Banister / Coggan Fitness, Fatigue & Form PMC (Banister 1975 / Allen & Coggan 2006)
 // ═══════════════════════════════════════════════════════════════════════════════════════
@@ -155,6 +190,7 @@ data class BanisterPmcSummary(
     val highRampWarning: Boolean,
     val formState: PmcFormState?,
     val recentPoints: List<PmcDayPoint>,
+    val allPoints: List<PmcDayPoint> = recentPoints,
 )
 
 const val BANISTER_MIN_DAYS = 14
@@ -241,6 +277,7 @@ fun computeBanisterPmc(summary: Summary): BanisterPmcSummary {
         highRampWarning = (rampRate ?: 0.0) > PMC_RAMP_WARN_THRESHOLD,
         formState = formState,
         recentPoints = allPoints.takeLast(30),
+        allPoints = allPoints,
     )
 }
 
@@ -271,6 +308,7 @@ data class StrainRecoverySummary(
     val balanceGap: Double?,
     val state: StrainRecoveryState?,
     val recentPoints: List<StrainRecoveryDayPoint>,
+    val allPoints: List<StrainRecoveryDayPoint> = recentPoints,
 )
 
 const val STRAIN_RECOVERY_MIN_PAIRED_DAYS = 10
@@ -376,6 +414,7 @@ fun computeStrainRecoveryBalance(summary: Summary): StrainRecoverySummary {
         balanceGap = gap,
         state = state,
         recentPoints = evalPoints.takeLast(14),
+        allPoints = evalPoints,
     )
 }
 
@@ -400,6 +439,7 @@ data class RecoveryStreaksSummary(
     val last14Total: Int,
     val last14Pct: Double?,
     val recentNights: List<RecoveryStreakNight>,
+    val allNights: List<RecoveryStreakNight> = recentNights,
 )
 
 const val RECOVERY_STREAKS_MIN_NIGHTS = 10
@@ -503,6 +543,7 @@ fun computeRecoveryStreaks(summary: Summary): RecoveryStreaksSummary {
         last14Total = last14.size,
         last14Pct = last14Pct,
         recentNights = evaluated.takeLast(21),
+        allNights = evaluated,
     )
 }
 
@@ -537,6 +578,7 @@ data class ReboundSpeedSummary(
     val latest3dLnSlope: Double?, // recent 3-night ln(RMSSD) slope per day
     val state: ReboundSpeedState?,
     val episodes: List<HighLoadReboundEpisode>,
+    val allEpisodes: List<HighLoadReboundEpisode> = episodes,
 )
 
 const val REBOUND_MIN_EVENTS = 2
@@ -648,5 +690,6 @@ fun computeReboundSpeed(summary: Summary): ReboundSpeedSummary {
         latest3dLnSlope = latest3dSlope,
         state = state,
         episodes = episodes.takeLast(12),
+        allEpisodes = episodes,
     )
 }

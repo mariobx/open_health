@@ -107,6 +107,7 @@ fun LivePulseStripChart(summary: LiveHeartRateSummary, modifier: Modifier = Modi
 
     val loRaw = trace.min()
     val hiRaw = trace.max()
+    val avgBpm = trace.average()
     val span = max(hiRaw - loRaw, 12.0)
     val domLo = max(30.0, loRaw - span * 0.16)
     val domHi = hiRaw + span * 0.16
@@ -118,78 +119,84 @@ fun LivePulseStripChart(summary: LiveHeartRateSummary, modifier: Modifier = Modi
         else -> colors.ink
     }
 
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(
-            modifier = Modifier
-                .width(32.dp)
-                .height(92.dp)
-                .padding(top = 6.dp, bottom = 6.dp, end = 6.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-            horizontalAlignment = Alignment.End,
-        ) {
-            HeartTick("${domHi.roundToInt()}")
-            HeartTick("${domMid.roundToInt()}")
-            HeartTick("${domLo.roundToInt()}")
-        }
-        Canvas(Modifier.weight(1f).height(92.dp)) {
-            drawHeartPlotFrame(colors)
-            val padX = 10.dp.toPx()
-            val padY = 10.dp.toPx()
-            val left = padX
-            val right = max(left + 1f, size.width - padX)
-            val top = padY
-            val bottom = max(top + 1f, size.height - padY)
-            val plotW = right - left
-            val plotH = bottom - top
-
-            drawHeartGrid(left, right, top, bottom, colors.rule)
-
-            fun yOf(bpm: Double): Float {
-                val frac = ((bpm - domLo) / max(domHi - domLo, 1e-6)).coerceIn(0.0, 1.0)
-                return bottom - (plotH * frac).toFloat()
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                modifier = Modifier
+                    .width(32.dp)
+                    .height(92.dp)
+                    .padding(top = 6.dp, bottom = 6.dp, end = 6.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End,
+            ) {
+                HeartTick("${domHi.roundToInt()}")
+                HeartTick("${domMid.roundToInt()}")
+                HeartTick("${domLo.roundToInt()}")
             }
+            Canvas(Modifier.weight(1f).height(92.dp)) {
+                drawHeartPlotFrame(colors)
+                val padX = 10.dp.toPx()
+                val padY = 10.dp.toPx()
+                val left = padX
+                val right = max(left + 1f, size.width - padX)
+                val top = padY
+                val bottom = max(top + 1f, size.height - padY)
+                val plotW = right - left
+                val plotH = bottom - top
 
-            // Optional 60 and 100 bpm subtle guides when inside the observed scale.
-            val dash = PathEffect.dashPathEffect(floatArrayOf(4f, 4f))
-            for (ref in listOf(60.0, 100.0)) {
-                if (ref > domLo + 2.0 && ref < domHi - 2.0) {
-                    val ry = yOf(ref)
+                drawHeartGrid(left, right, top, bottom, colors.rule)
+
+                fun yOf(bpm: Double): Float {
+                    val frac = ((bpm - domLo) / max(domHi - domLo, 1e-6)).coerceIn(0.0, 1.0)
+                    return bottom - (plotH * frac).toFloat()
+                }
+
+                // Dashed average reference line across recent readings
+                if (trace.size >= 2 && avgBpm.isFinite()) {
+                    val ay = yOf(avgBpm)
                     drawLine(
-                        color = colors.muted.copy(alpha = 0.45f),
-                        start = Offset(left, ry),
-                        end = Offset(right, ry),
-                        strokeWidth = 0.75.dp.toPx(),
-                        pathEffect = dash,
+                        color = colors.ink2.copy(alpha = 0.60f),
+                        start = Offset(left, ay),
+                        end = Offset(right, ay),
+                        strokeWidth = 0.9.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f)),
                     )
                 }
-            }
 
-            if (trace.size == 1) {
-                val p = Offset(left + plotW * 0.5f, yOf(trace[0]))
-                drawCircle(color = accent, radius = 3.8.dp.toPx(), center = p)
-            } else {
-                val pts = trace.mapIndexed { idx, bpm ->
-                    val x = left + plotW * idx.toFloat() / (trace.size - 1).toFloat()
-                    Offset(x, yOf(bpm))
+                if (trace.size == 1) {
+                    val p = Offset(left + plotW * 0.5f, yOf(trace[0]))
+                    drawCircle(color = accent, radius = 3.8.dp.toPx(), center = p)
+                } else {
+                    val pts = trace.mapIndexed { idx, bpm ->
+                        val x = left + plotW * idx.toFloat() / (trace.size - 1).toFloat()
+                        Offset(x, yOf(bpm))
+                    }
+                    val curve = monotonePath(pts)
+                    val area = Path().apply {
+                        addPath(curve)
+                        lineTo(pts.last().x, bottom)
+                        lineTo(pts.first().x, bottom)
+                        close()
+                    }
+                    drawPath(area, color = colors.chart.copy(alpha = 0.11f))
+                    drawPath(
+                        path = curve,
+                        color = colors.ink.copy(alpha = 0.85f),
+                        style = Stroke(1.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                    for (i in 0 until pts.lastIndex) {
+                        drawCircle(color = colors.chart.copy(alpha = 0.55f), radius = 1.6.dp.toPx(), center = pts[i])
+                    }
+                    drawCircle(color = colors.paper, radius = 4.6.dp.toPx(), center = pts.last())
+                    drawCircle(color = accent, radius = 3.4.dp.toPx(), center = pts.last())
                 }
-                val curve = monotonePath(pts)
-                val area = Path().apply {
-                    addPath(curve)
-                    lineTo(pts.last().x, bottom)
-                    lineTo(pts.first().x, bottom)
-                    close()
-                }
-                drawPath(area, color = colors.chart.copy(alpha = 0.11f))
-                drawPath(
-                    path = curve,
-                    color = colors.ink.copy(alpha = 0.85f),
-                    style = Stroke(1.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
-                for (i in 0 until pts.lastIndex) {
-                    drawCircle(color = colors.chart.copy(alpha = 0.55f), radius = 1.6.dp.toPx(), center = pts[i])
-                }
-                drawCircle(color = colors.paper, radius = 4.6.dp.toPx(), center = pts.last())
-                drawCircle(color = accent, radius = 3.4.dp.toPx(), center = pts.last())
+            }
+        }
+        if (trace.size >= 2 && avgBpm.isFinite()) {
+            Row(Modifier.fillMaxWidth().padding(start = 32.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                HeartTick("oldest", align = TextAlign.Start)
+                HeartTick("Avg ${avgBpm.roundToInt()} bpm", align = TextAlign.Center)
+                HeartTick("latest", align = TextAlign.End)
             }
         }
     }
@@ -809,6 +816,15 @@ fun RestingHrHistoryChart(summary: RestingHrHistorySummary, modifier: Modifier =
             }
         }
 
+        val avgRhr = vals.average()
+        Row(Modifier.fillMaxWidth().padding(start = 32.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            HeartTick(pts.first().date.takeLast(5), align = TextAlign.Start)
+            HeartTick("Avg ${avgRhr.roundToInt()} bpm", align = TextAlign.Center)
+            if (pts.size > 1) {
+                HeartTick(pts.last().date.takeLast(5), align = TextAlign.End)
+            }
+        }
+
         // NHANES adult percentile reference track
         val refRhr = summary.medianRhrBpm ?: summary.latestRhrBpm
         val norm = summary.normBracket
@@ -906,6 +922,18 @@ fun NocturnalDipChart(summary: NocturnalHrDipSummary, modifier: Modifier = Modif
                     return bottom - plotH * frac.toFloat()
                 }
 
+                if (pairs.size >= 2) {
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(5f, 4f))
+                    summary.meanDaytimeBpm?.takeIf { it.isFinite() }?.let { dayAvg ->
+                        val yd = yOf(dayAvg)
+                        drawLine(colors.ink2.copy(alpha = 0.45f), Offset(left, yd), Offset(right, yd), 0.85.dp.toPx(), pathEffect = dash)
+                    }
+                    summary.meanSleepingBpm?.takeIf { it.isFinite() }?.let { slpAvg ->
+                        val ys = yOf(slpAvg)
+                        drawLine(colors.good.copy(alpha = 0.50f), Offset(left, ys), Offset(right, ys), 0.85.dp.toPx(), pathEffect = dash)
+                    }
+                }
+
                 val slotW = plotW / max(pairs.size, 1).toFloat()
                 pairs.forEachIndexed { idx, p ->
                     val cx = if (pairs.size == 1) left + plotW * 0.5f else left + slotW * (idx + 0.5f)
@@ -929,6 +957,9 @@ fun NocturnalDipChart(summary: NocturnalHrDipSummary, modifier: Modifier = Modif
 
         Row(Modifier.fillMaxWidth().padding(start = 32.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             HeartTick(pairs.first().date.takeLast(5), align = TextAlign.Start)
+            summary.meanDipPct?.let {
+                HeartTick("Avg dip ${fmt(it, 1)}%", align = TextAlign.Center)
+            }
             if (pairs.size > 1) {
                 HeartTick(pairs.last().date.takeLast(5), align = TextAlign.End)
             }
@@ -1007,7 +1038,7 @@ fun NocturnalHrCurveChart(summary: NocturnalHrCurveSummary, modifier: Modifier =
                     drawPath(band, color = colors.chart.copy(alpha = 0.14f))
                 }
 
-                // Multi-night median curve
+                // Multi-night median curve, or single-night dashed average guide
                 if (pts.all { it.medianBpm != null }) {
                     val medOffsets = pts.map { Offset(xOfPct(it.progressPct), yOfBpm(it.medianBpm!!)) }
                     drawPath(
@@ -1018,6 +1049,18 @@ fun NocturnalHrCurveChart(summary: NocturnalHrCurveSummary, modifier: Modifier =
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f)),
                         ),
                     )
+                } else {
+                    val avgNightBpm = pts.map { it.latestBpm }.average()
+                    if (avgNightBpm.isFinite()) {
+                        val ya = yOfBpm(avgNightBpm)
+                        drawLine(
+                            color = colors.muted.copy(alpha = 0.65f),
+                            start = Offset(left, ya),
+                            end = Offset(right, ya),
+                            strokeWidth = 0.95.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f)),
+                        )
+                    }
                 }
 
                 // Latest night HR curve
@@ -1047,9 +1090,10 @@ fun NocturnalHrCurveChart(summary: NocturnalHrCurveSummary, modifier: Modifier =
             }
         }
 
+        val latestAvgBpm = pts.map { it.latestBpm }.average()
         Row(Modifier.fillMaxWidth().padding(start = 32.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             HeartTick("Sleep onset", align = TextAlign.Start)
-            HeartTick("Mid night", align = TextAlign.Center)
+            HeartTick("Avg ${latestAvgBpm.roundToInt()} bpm", align = TextAlign.Center)
             HeartTick("Wake", align = TextAlign.End)
         }
     }

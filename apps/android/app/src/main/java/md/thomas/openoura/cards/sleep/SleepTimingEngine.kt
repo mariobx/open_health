@@ -127,6 +127,7 @@ data class ScheduleConsistencyResult(
     val consecutivePairs: Int,
     val recentBedHours: List<Double>,
     val recentWakeHours: List<Double>,
+    val allShiftPoints: List<Pair<String, Double>> = emptyList(),
 )
 
 fun computeScheduleConsistency(summary: Summary): ScheduleConsistencyResult {
@@ -180,12 +181,16 @@ fun computeScheduleConsistency(summary: Summary): ScheduleConsistencyResult {
     // Sequential night-to-night absolute shift across consecutive wake dates (Fischer 2021).
     val bedShifts = ArrayList<Double>()
     val wakeShifts = ArrayList<Double>()
+    val shiftPoints = ArrayList<Pair<String, Double>>()
     for (i in 1 until timedNights.size) {
         val prev = timedNights[i - 1]
         val cur = timedNights[i]
+        val bDiff = circularHourDiffMin(prev.second, cur.second)
+        val wDiff = circularHourDiffMin(prev.third, cur.third)
+        shiftPoints.add(cur.first.toString() to (bDiff + wDiff) / 2.0)
         if (cur.first == prev.first.plusDays(1)) {
-            bedShifts.add(circularHourDiffMin(prev.second, cur.second))
-            wakeShifts.add(circularHourDiffMin(prev.third, cur.third))
+            bedShifts.add(bDiff)
+            wakeShifts.add(wDiff)
         }
     }
 
@@ -201,6 +206,7 @@ fun computeScheduleConsistency(summary: Summary): ScheduleConsistencyResult {
         consecutivePairs = bedShifts.size,
         recentBedHours = allBeds.takeLast(30),
         recentWakeHours = allWakes.takeLast(30),
+        allShiftPoints = shiftPoints,
     )
 }
 
@@ -218,6 +224,7 @@ data class SleepRegularityCardResult(
     val consecutivePairs: Int,
     val nightsCount: Int,
     val dailyPairs: List<DailySriPairPoint>,
+    val allDailyPairs: List<DailySriPairPoint> = dailyPairs,
 )
 
 private fun parseSriEpisode(night: NightRow): Pair<Long, Long>? {
@@ -310,5 +317,6 @@ fun computeSleepRegularityCard(summary: Summary): SleepRegularityCardResult {
         consecutivePairs = chrono.sriConsecutivePairs,
         nightsCount = chrono.nightsCount,
         dailyPairs = dailyPairs.takeLast(14),
+        allDailyPairs = dailyPairs,
     )
 }

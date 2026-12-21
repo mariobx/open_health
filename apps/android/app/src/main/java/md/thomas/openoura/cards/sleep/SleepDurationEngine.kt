@@ -156,25 +156,40 @@ internal fun resolveDurationMin(night: NightRow): Pair<Double, Boolean>? {
     return if (inBedMin >= MIN_VALID_SESSION_MIN) inBedMin to false else null
 }
 
-/** Extracts all valid dated sleep sessions sorted chronologically by wake date. */
+/** Extracts all valid dated sleep sessions sorted chronologically by wake date, deduplicating exact re-sync duplicates. */
 internal fun extractValidSessions(summary: Summary): List<DatedNightSession> {
-    val out = ArrayList<DatedNightSession>()
+    val deduped = LinkedHashMap<String, DatedNightSession>()
+    var untimedCounter = 0
     for (night in summary.nights) {
         val wakeDate = resolveWakeDate(summary, night) ?: continue
         val (durMin, isAsleep) = resolveDurationMin(night) ?: continue
         val inBedMin = night.inBedH?.takeIf { it.isFinite() && it > 0.0 && it <= 24.0 }?.times(60.0)
-        out.add(
-            DatedNightSession(
-                wakeDate = wakeDate,
-                wakeYmd = wakeDate.toString(),
-                night = night,
-                durationMin = durMin,
-                isAsleepMeasured = isAsleep,
-                inBedMin = inBedMin,
-                startHour = parseClockHour(night.start),
-            )
+        val candidate = DatedNightSession(
+            wakeDate = wakeDate,
+            wakeYmd = wakeDate.toString(),
+            night = night,
+            durationMin = durMin,
+            isAsleepMeasured = isAsleep,
+            inBedMin = inBedMin,
+            startHour = parseClockHour(night.start),
         )
+        val startClean = night.start?.trim()?.takeIf { it.isNotEmpty() }
+        val endClean = night.end?.trim()?.takeIf { it.isNotEmpty() }
+        val dsStart = night.startDs?.takeIf { it > 0L }
+        val dsEnd = night.endDs?.takeIf { it > 0L }
+        val key = when {
+            dsStart != null && dsEnd != null -> "ds:$wakeDate:$dsStart:$dsEnd"
+            startClean != null && endClean != null -> "hm:$wakeDate:$startClean:$endClean"
+            else -> "raw:$wakeDate:${untimedCounter++}"
+        }
+        val prev = deduped[key]
+        val candRank = (if (candidate.isAsleepMeasured) 10_000.0 else 0.0) + (candidate.inBedMin ?: candidate.durationMin)
+        val prevRank = prev?.let { (if (it.isAsleepMeasured) 10_000.0 else 0.0) + (it.inBedMin ?: it.durationMin) } ?: -1.0
+        if (prev == null || candRank > prevRank) {
+            deduped[key] = candidate
+        }
     }
+    val out = ArrayList(deduped.values)
     out.sortWith(compareBy<DatedNightSession>({ it.wakeDate }, { -(it.inBedMin ?: it.durationMin) }))
     return out
 }
@@ -184,8 +199,8 @@ internal fun primaryNightsChronological(summary: Summary): TreeMap<LocalDate, Ni
     val best = TreeMap<LocalDate, Pair<Double, NightRow>>()
     for (night in summary.nights) {
         val wakeDate = resolveWakeDate(summary, night) ?: continue
-        val metricDur = night.inBedH?.takeIf { it.isFinite() && it > 0.0 }?.times(60.0)
-            ?: night.metrics?.asleepMin?.takeIf { it.isFinite() && it > 0.0 }
+        val metricDur = night.inBedH?.takeIf { it.isFinite() && it > 0.0 && it <= 24.0 }?.times(60.0)
+            ?: night.metrics?.asleepMin?.takeIf { it.isFinite() && it > 0.0 && it <= MAX_VALID_SESSION_MIN }
             ?: continue
         val prev = best[wakeDate]
         if (prev == null || metricDur > prev.first) {
@@ -268,6 +283,7 @@ data class SleepDurationNeedResult(
     val nightsMeetingFloor: Int,
     val nightsMeetingNeed: Int,
     val basis: String, // "asleep" | "mixed" | "in bed"
+    val allDays: List<DailyDurationPoint> = days,
 )
 
 fun computeSleepDurationNeed(summary: Summary): SleepDurationNeedResult {
@@ -324,6 +340,7 @@ fun computeSleepDurationNeed(summary: Summary): SleepDurationNeedResult {
         nightsMeetingFloor = recent.count { it.hours >= band.recommendedLowH - 1e-9 },
         nightsMeetingNeed = recent.count { it.hours >= needH - 1e-9 },
         basis = basis,
+        allDays = allPoints,
     )
 }
 
@@ -575,6 +592,7 @@ data class DaytimeNapsResult(
     val extendedNapCount: Int,
     val lateNapCount: Int,
     val recentNaps: List<NapEpisode>,
+    val allNaps: List<NapEpisode> = recentNaps,
 )
 
 fun computeDaytimeNaps(summary: Summary): DaytimeNapsResult {
@@ -646,5 +664,6 @@ fun computeDaytimeNaps(summary: Summary): DaytimeNapsResult {
         extendedNapCount = naps.count { it.zone == NapLengthZone.EXTENDED },
         lateNapCount = naps.count { it.isLateAfternoon },
         recentNaps = naps.takeLast(14),
+        allNaps = naps,
     )
 }
