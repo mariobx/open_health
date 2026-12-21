@@ -50,6 +50,7 @@ import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.DomainCard
 import md.thomas.openoura.cards.core.DomainCardEntry
 import md.thomas.openoura.cards.core.StatRow
+import md.thomas.openoura.cards.core.WidgetMetadataBatchA
 import md.thomas.openoura.ui.EmptyNote
 import md.thomas.openoura.ui.Obs
 import md.thomas.openoura.ui.ObsColors
@@ -72,15 +73,17 @@ import kotlin.math.sqrt
 fun buildExtraSleepCards(ctx: CardContext): List<DomainCardEntry> = listOf(
     DomainCardEntry(key = "sleep_architecture_stream", section = "Stages") {
         val stream = remember(ctx.summary) { computeSleepArchitectureStream(ctx.summary) }
+        val inspector = remember(ctx) { WidgetMetadataBatchA.buildInspectorSeries("sleep:sleep_architecture_stream", ctx) }
         val headline = stream.recent7RestorativePct?.let { "${it.roundToInt()}% Deep+REM" }
         DomainCard(
-            title = "Sleep Stage Flow",
-            question = "How have your Deep, REM, Light, and Awake sleep layers shifted across recent nights?",
+            title = "Sleep Stage Stream",
+            question = "How have your Deep, REM, Light, and Awake layers shifted over recent weeks?",
             state = stream.state,
             source = "summary.nights (deep_pct, rem_pct, light_pct, wake_pct, in_bed_h, stages)",
-            method = "Stacks normalized Deep, REM, Light, and Awake layers across your staged primary nights. Switch between Hours (showing total duration against your sleep need) and Share % (showing stage mix), and use 7D, 30D, 90D, or ALL to inspect long term shifts. Drag across the stream to inspect any night or bucket.",
+            method = "Stacks normalized Deep, REM, Light, and Awake layers across your staged primary nights. Switch between Hours (showing total duration against your sleep need and average) and Share % (showing stage mix), and use 7D, 30D, 90D, or ALL to inspect shifts over time.",
             citation = "Carskadon 2011 · Ohayon 2004",
             headline = headline,
+            allTimeSeries = inspector,
         ) {
             SleepArchitectureStreamCardBody(stream = stream)
         }
@@ -88,17 +91,19 @@ fun buildExtraSleepCards(ctx: CardContext): List<DomainCardEntry> = listOf(
 
     DomainCardEntry(key = "sleep_stage_transitions", section = "Continuity") {
         val transitions = remember(ctx.summary) { computeSleepStageTransitions(ctx.summary) }
+        val inspector = remember(ctx) { WidgetMetadataBatchA.buildInspectorSeries("sleep:sleep_stage_transitions", ctx) }
         val latest = transitions.latestNight
         val headline = latest?.meanUnbrokenSleepBoutMin?.let { "${it.roundToInt()}m avg bout" }
             ?: latest?.let { "${it.wakePullPct.roundToInt()}% wake pull" }
         DomainCard(
-            title = "Sleep Stage Transitions",
-            question = "Do your sleep stages hold steady in long bouts, or bounce back to wakefulness?",
+            title = "Stage Transitions",
+            question = "Do you hold Deep and REM sleep in steady stretches, or keep bouncing back awake?",
             state = transitions.state,
-            source = "summary.nights[].stages (30 second stage sequence trimmed to sleep onset through final sleep)",
-            method = "Builds a 4 stage Markov transition matrix across Deep, Light, REM, and Wake and measures mean unbroken bout duration for each stage. Ribbon thickness scales with transition count; amber and red ribbons mark shifts back into Wake. Tap any stage node to isolate outgoing shifts from that stage.",
+            source = "summary.nights[].stages (30 second stage sequence trimmed from sleep onset to final sleep)",
+            method = "Counts stage to stage shifts across Deep, Light, REM, and Wake and measures average unbroken bout length for each stage. Ribbon thickness scales with shift count; amber and red ribbons mark jumps back into Wake. Tap any stage circle to isolate its outgoing arrows.",
             citation = "Bianchi 2010 · Dijk 2009",
             headline = headline,
+            allTimeSeries = inspector,
         ) {
             SleepStageTransitionsCardBody(result = transitions)
         }
@@ -106,15 +111,17 @@ fun buildExtraSleepCards(ctx: CardContext): List<DomainCardEntry> = listOf(
 
     DomainCardEntry(key = "overnight_restlessness", section = "Continuity") {
         val restlessness = remember(ctx.summary) { computeOvernightRestlessness(ctx.summary) }
+        val inspector = remember(ctx) { WidgetMetadataBatchA.buildInspectorSeries("sleep:overnight_restlessness", ctx) }
         val headline = restlessness.stillnessPct?.let { "${it.roundToInt()}% still" }
         DomainCard(
             title = "Overnight Restlessness",
-            question = "How still did you sleep through the night, and when did tossing and turning cluster?",
+            question = "How still did you sleep overnight, and what clock times had tossing and turning?",
             state = restlessness.state,
             source = "summary.nights[].series.motion (seconds of movement per overnight epoch, start, end, in_bed_h)",
-            method = "Combines a top stillness strip (uninterrupted calm blocks versus restless bursts) with a vertical movement spike barcode across your night. Calm epochs sit at or below your quiet floor (2 to 4 seconds of movement) and restless bursts exceed 10 seconds. Works after your first night even without sleep staging. Drag to scrub any moment.",
+            method = "Pairs a top stillness strip (unbroken calm blocks versus restless bursts) with a movement spike barcode across your night. Calm periods sit at or below your quiet floor (2 to 4 seconds of movement) and restless bursts exceed 10 seconds. Works after your first night without needing sleep staging.",
             citation = "Cole 1992 · Sadeh 2011",
             headline = headline,
+            allTimeSeries = inspector,
         ) {
             OvernightRestlessnessCardBody(result = restlessness)
         }
@@ -345,16 +352,29 @@ private fun SleepStreamCanvas(
             drawRect(colors.wake.copy(alpha = 0.80f), Offset(left, b4[0].y), Size(barW, max(0f, b3[0].y - b4[0].y)))
         }
 
-        // Personal sleep need dashed line in Hours mode
-        if (mode == SleepStreamMode.HOURS && sleepNeedHours.isFinite() && sleepNeedHours <= maxHours) {
-            val ny = yOf(sleepNeedHours)
-            drawLine(
-                color = colors.ink.copy(alpha = 0.55f),
-                start = Offset(padX, ny),
-                end = Offset(padX + plotW, ny),
-                strokeWidth = 1.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())),
-            )
+        // Personal sleep need and window average dashed lines in Hours mode
+        if (mode == SleepStreamMode.HOURS) {
+            if (sleepNeedHours.isFinite() && sleepNeedHours <= maxHours) {
+                val ny = yOf(sleepNeedHours)
+                drawLine(
+                    color = colors.ink.copy(alpha = 0.55f),
+                    start = Offset(padX, ny),
+                    end = Offset(padX + plotW, ny),
+                    strokeWidth = 1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())),
+                )
+            }
+            val avgH = points.map { it.totalHours }.average()
+            if (avgH.isFinite() && avgH <= maxHours && points.size >= 2) {
+                val ay = yOf(avgH)
+                drawLine(
+                    color = colors.good.copy(alpha = 0.70f),
+                    start = Offset(padX, ay),
+                    end = Offset(padX + plotW, ay),
+                    strokeWidth = 0.95.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx())),
+                )
+            }
         }
 
         // Vertical scrub hairline + stage markers at selected column
@@ -963,6 +983,21 @@ private fun OvernightRestlessnessCanvas(
                 size = Size(barW, h),
                 cornerRadius = barCorner,
             )
+        }
+
+        // Dashed average movement guide across the barcode lane
+        if (bins.size >= 2) {
+            val avgMot = bins.map { it.motionSeconds }.average()
+            if (avgMot.isFinite()) {
+                val ay = barBot - ((avgMot / maxMotion).coerceIn(0.0, 1.0) * barAreaH).toFloat()
+                drawLine(
+                    color = colors.ink2.copy(alpha = 0.55f),
+                    start = Offset(padX, ay),
+                    end = Offset(padX + plotW, ay),
+                    strokeWidth = 0.85.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())),
+                )
+            }
         }
 
         // Scrub hairline spanning both lanes

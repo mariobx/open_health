@@ -51,6 +51,7 @@ import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.DomainCard
 import md.thomas.openoura.cards.core.DomainCardEntry
 import md.thomas.openoura.cards.core.StatRow
+import md.thomas.openoura.cards.core.WidgetMetadataBatchA
 import md.thomas.openoura.data.Units
 import md.thomas.openoura.ui.EmptyNote
 import md.thomas.openoura.ui.Obs
@@ -74,14 +75,16 @@ import kotlin.math.sin
 fun buildExtraRecoveryCards(ctx: CardContext): List<DomainCardEntry> = listOf(
     DomainCardEntry(key = "biometric_radar", section = "Readiness") {
         val radar = remember(ctx.summary) { computeBiometricRadar(ctx.summary) }
+        val inspector = remember(ctx) { WidgetMetadataBatchA.buildInspectorSeries("recovery:biometric_radar", ctx) }
         DomainCard(
             title = "Biometric Balance",
-            question = "Which of your daily recovery pillars are strong today, and which one needs care?",
+            question = "Which daily recovery pillars are strong today, and which spoke is pulling you down?",
             state = radar.state,
             source = "summary.nights (in_bed_h, hrv_ms, rhr, skin_temp, efficiency) and summary.activity_daily (steps or active_kcal)",
-            method = "Compares each recovery pillar from your latest night against your prior 28 day personal median and spread. The dashed middle hexagon marks your baseline at 50%; outward points sit above baseline and inward points sit below it. Tap any pillar to inspect its exact offset.",
+            method = "Compares each recovery pillar from your latest night against your prior 28 day personal median and spread. The dashed middle ring marks your personal baseline at 50%; outward points sit stronger than baseline and inward points sit below it. Tap any spoke to inspect its exact offset.",
             citation = "Plews 2013 · Kellmann 2018",
             headline = radar.balanceScorePct?.let { "${it.roundToInt()}% balanced" },
+            allTimeSeries = inspector,
         ) {
             BiometricRadarCardBody(radar = radar)
         }
@@ -92,14 +95,16 @@ fun buildExtraRecoveryCards(ctx: CardContext): List<DomainCardEntry> = listOf(
         val ribbon = remember(ctx.events, ctx.hourlyHrRaw, ctx.summary, ctx.telemetry, ctx.nowUnix, zone) {
             computeDaytimeRestorativeRibbon(ctx, zone)
         }
+        val inspector = remember(ctx) { WidgetMetadataBatchA.buildInspectorSeries("recovery:daytime_restorative_ribbon", ctx) }
         DomainCard(
             title = "Daytime Restorative State",
-            question = "When was your nervous system resting and recharging today versus under high load?",
+            question = "When were you quietly recharging today versus physically active or sitting under tension?",
             state = ribbon.state,
-            source = "Raw ring events (tags 128 and 96 pulse and IBI, tag 70 finger temperature, tags 80 and 71 movement) with hourly HR and activity profile fallbacks",
-            method = "Groups waking readings into 15 minute intervals and separates expected exercise heart rate from still non metabolic heart rate elevation, drops in local RMSSD, and fingertip cooling. Active movement (2.2 MET or higher) stays in the Engaged band so workouts do not appear as high stress. Drag across the river to inspect each interval.",
+            source = "Raw ring events (tags 128 and 96 pulse and beat intervals, tag 70 finger temperature, tags 80 and 71 movement) with hourly HR and activity profile fallbacks",
+            method = "Groups waking readings into 15 minute slices and separates normal exercise heart rate from sitting heart rate elevation, drops in local HRV, and fingertip cooling. Active movement (2.2 MET or higher) stays in the Engaged band so workouts do not trigger false stress alerts.",
             citation = "Verkuil 2016 · Kistler 1998 · Shaffer & Ginsberg 2017",
             headline = "${formatMinutesCompact(ribbon.restoredMin)} restored",
+            allTimeSeries = inspector,
         ) {
             DaytimeRestorativeCardBody(ribbon = ribbon)
         }
@@ -107,14 +112,16 @@ fun buildExtraRecoveryCards(ctx: CardContext): List<DomainCardEntry> = listOf(
 
     DomainCardEntry(key = "training_quadrant_trail", section = "Balance") {
         val trail = remember(ctx.summary) { computeTrainingQuadrantTrail(ctx.summary) }
+        val inspector = remember(ctx) { WidgetMetadataBatchA.buildInspectorSeries("recovery:training_quadrant_trail", ctx) }
         DomainCard(
             title = "Training Zone Trail",
-            question = "How has your balance of daily training load and recovery moved over the last two weeks?",
+            question = "How have your 3 day workload and overnight recovery traveled together over the last two weeks?",
             state = trail.state,
             source = "summary.activity_daily or activity_profile paired with primary summary.nights (hrv_ms, rhr)",
-            method = "Plots your 3 day rolling external activity load on the horizontal axis against your overnight autonomic recovery (combined log HRV and inverted resting HR) on the vertical axis, both scaled against your prior 28 day personal baseline. The trail links up to 14 recent days toward today's target dot. Tap any day to inspect its coordinates.",
+            method = "Plots your 3 day rolling physical load on the horizontal axis against your overnight recovery (combined log HRV and inverted resting HR) on the vertical axis, both scaled against your prior 28 day baseline. The comet trail links up to 14 recent days toward today's dot.",
             citation = "Impellizzeri 2019 · Kellmann 2018",
             headline = trail.latestZone?.label,
+            allTimeSeries = inspector,
         ) {
             TrainingQuadrantCardBody(result = trail)
         }
@@ -375,10 +382,10 @@ private fun DaytimeRestorativeCardBody(ribbon: DaytimeRestorativeResult) {
             )
         }
 
-        // X-axis clock ticks aligned under plot
+        // X-axis clock ticks + daytime average HR readout aligned under plot
         val startHour = buckets.first().startHour
         val endHour = max(startHour + 1.0, buckets.last().startHour)
-        val midHour = (startHour + endHour) / 2.0
+        val avgDayHr = buckets.map { it.hrBpm }.average()
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -386,7 +393,7 @@ private fun DaytimeRestorativeCardBody(ribbon: DaytimeRestorativeResult) {
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             AxisMonoLabel(formatDecimalHourHm(startHour))
-            AxisMonoLabel(formatDecimalHourHm(midHour))
+            AxisMonoLabel(if (avgDayHr.isFinite()) "Avg ${avgDayHr.roundToInt()} bpm" else formatDecimalHourHm((startHour + endHour) / 2.0))
             AxisMonoLabel(formatDecimalHourHm(endHour))
         }
 
@@ -507,7 +514,7 @@ private fun RestorativeRiverCanvas(
             )
         }
 
-        // Subtle boundary hairlines at 28, 50, 74
+        // Subtle boundary hairlines at 28, 50, 74 + dashed daytime average arousal line
         for (level in listOf(28.0, 50.0, 74.0)) {
             val y = yOf(level)
             drawLine(
@@ -516,6 +523,19 @@ private fun RestorativeRiverCanvas(
                 end = Offset(size.width, y),
                 strokeWidth = 0.65.dp.toPx(),
             )
+        }
+        if (buckets.size >= 2) {
+            val avgScore = buckets.map { it.arousalScore }.average()
+            if (avgScore.isFinite()) {
+                val ya = yOf(avgScore)
+                drawLine(
+                    color = colors.ink2.copy(alpha = 0.55f),
+                    start = Offset(padX, ya),
+                    end = Offset(padX + plotW, ya),
+                    strokeWidth = 0.9.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())),
+                )
+            }
         }
 
         // Split into contiguous runs when gap exceeds 1.5h (preserves off-finger gaps honestly)

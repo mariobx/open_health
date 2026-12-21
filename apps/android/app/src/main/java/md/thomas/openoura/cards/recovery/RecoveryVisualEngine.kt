@@ -85,6 +85,7 @@ data class BiometricRadarResult(
     val strainAlert: Boolean,
     val strongestAxis: BiometricRadarAxis?,
     val limitingAxis: BiometricRadarAxis?,
+    val historyScores: List<Pair<String, Double>> = emptyList(),
 )
 
 fun computeBiometricRadar(summary: Summary): BiometricRadarResult {
@@ -319,6 +320,51 @@ fun computeBiometricRadar(summary: Summary): BiometricRadarResult {
     val strongest = axes.maxByOrNull { it.radial }
     val limiting = axes.minByOrNull { it.radial }
 
+    val historyScores = buildList {
+        for (qDay in qualifyingDates) {
+            val qNight = nights[qDay] ?: continue
+            val radials = ArrayList<Double>(5)
+            val sVal = RecoveryMath.validInBedH(qNight.inBedH)
+            val pSleep = RecoveryMath.priorWindow(sleepSeries, qDay, 28L)
+            if (sVal != null && pSleep.size >= 2) {
+                val base = RecoveryMath.medianOf(pSleep) ?: sVal
+                val sc = RecoveryMath.robustScale(pSleep, floor = 0.50)
+                radials.add(mapZToRadial(((sVal - base) / sc).coerceIn(-3.0, 3.0)))
+            }
+            val hVal = RecoveryMath.lnHrv(qNight.hrvMs)
+            val pHrv = RecoveryMath.priorWindow(hrvLnSeries, qDay, 28L)
+            if (hVal != null && pHrv.size >= 2) {
+                val base = RecoveryMath.medianOf(pHrv) ?: hVal
+                val sc = RecoveryMath.robustScale(pHrv, floor = 0.08)
+                radials.add(mapZToRadial(((hVal - base) / sc).coerceIn(-3.0, 3.0)))
+            }
+            val rVal = RecoveryMath.validRhr(qNight.rhr)
+            val pRhr = RecoveryMath.priorWindow(rhrSeries, qDay, 28L)
+            if (rVal != null && pRhr.size >= 2) {
+                val base = RecoveryMath.medianOf(pRhr) ?: rVal
+                val sc = RecoveryMath.robustScale(pRhr, floor = 1.5)
+                radials.add(mapZToRadial(((base - rVal) / sc).coerceIn(-3.0, 3.0)))
+            }
+            val tVal = qNight.skinTemp?.takeIf { it.isFinite() && it in MIN_PHYSIO_TEMP_C..MAX_PHYSIO_TEMP_C }
+            val pTemp = RecoveryMath.priorWindow(tempSeries, qDay, 28L)
+            if (tVal != null && pTemp.size >= 2) {
+                val base = RecoveryMath.medianOf(pTemp) ?: tVal
+                val sc = max(RecoveryMath.robustScale(pTemp, floor = 0.20), 0.25)
+                radials.add(mapZToRadial(((0.30 - abs(tVal - base)) / sc).coerceIn(-3.0, 2.2)))
+            }
+            val eVal = qNight.efficiency?.takeIf { it.isFinite() && it in 1.0..100.0 }
+            val pEff = RecoveryMath.priorWindow(effSeries, qDay, 28L)
+            if (eVal != null && pEff.size >= 2) {
+                val base = RecoveryMath.medianOf(pEff) ?: eVal
+                val sc = RecoveryMath.robustScale(pEff, floor = 2.5)
+                radials.add(mapZToRadial(((eVal - base) / sc).coerceIn(-3.0, 3.0)))
+            }
+            if (radials.size >= 2) {
+                add(qDay.toString() to (radials.average() * 100.0).coerceIn(0.0, 100.0))
+            }
+        }
+    }
+
     return BiometricRadarResult(
         state = CardState.Ready,
         latestDate = latestDate.toString(),
@@ -328,6 +374,7 @@ fun computeBiometricRadar(summary: Summary): BiometricRadarResult {
         strainAlert = strainAlert,
         strongestAxis = strongest,
         limitingAxis = limiting,
+        historyScores = historyScores,
     )
 }
 
@@ -727,6 +774,7 @@ data class TrainingQuadrantResult(
     val buildDays: Int,
     val recoverDays: Int,
     val overreachDays: Int,
+    val allTrail: List<TrainingTrailPoint> = trail,
 )
 
 fun computeTrainingQuadrantTrail(summary: Summary): TrainingQuadrantResult {
@@ -791,17 +839,15 @@ fun computeTrainingQuadrantTrail(summary: Summary): TrainingQuadrantResult {
         )
     }
 
-    // Bound evaluation slice for fast O(1) runtime even on multi-year datasets while preserving full 28d causal lookbacks.
-    val working = paired.takeLast(64)
+    val working = paired
     val loadPairs = working.map { it.date to it.load3d }
     val lnHrvPairs = working.mapNotNull { p -> p.lnHrv?.let { p.date to it } }
     val rhrPairs = working.mapNotNull { p -> p.rhr?.let { p.date to it } }
 
-    // Evaluate strictly causal z-scores for the most recent 14 eligible days.
-    val evalStartIdx = max(0, working.size - 18)
-    val trailAll = ArrayList<TrainingTrailPoint>(18)
+    // Evaluate strictly causal z-scores across all eligible paired days.
+    val trailAll = ArrayList<TrainingTrailPoint>(working.size)
 
-    for (i in evalStartIdx until working.size) {
+    for (i in working.indices) {
         val p = working[i]
         val priorLoads = RecoveryMath.priorWindow(loadPairs, p.date, 28L)
         if (priorLoads.size < 2) continue
@@ -882,6 +928,7 @@ fun computeTrainingQuadrantTrail(summary: Summary): TrainingQuadrantResult {
         buildDays = trail.count { it.zone == TrainingZone.BUILD },
         recoverDays = trail.count { it.zone == TrainingZone.RECOVER },
         overreachDays = trail.count { it.zone == TrainingZone.OVERREACH },
+        allTrail = trailAll,
     )
 }
 

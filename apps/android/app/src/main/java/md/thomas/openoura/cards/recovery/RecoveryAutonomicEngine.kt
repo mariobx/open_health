@@ -246,6 +246,7 @@ data class HrvStabilitySummary(
     val meanDirection: String?, // "rising" | "stable" | "falling"
     val state: HrvStabilityState?,
     val recentPoints: List<HrvStabilityPoint>,
+    val allPoints: List<HrvStabilityPoint> = recentPoints,
 )
 
 const val HRV_STABILITY_MIN_NIGHTS = 7
@@ -302,6 +303,7 @@ fun computeHrvStability(summary: Summary): HrvStabilitySummary {
             meanDirection = null,
             state = null,
             recentPoints = rolled.takeLast(21).map { it.second },
+            allPoints = rolled.map { it.second },
         )
     }
 
@@ -346,6 +348,7 @@ fun computeHrvStability(summary: Summary): HrvStabilitySummary {
         meanDirection = direction,
         state = state,
         recentPoints = rolled.takeLast(21).map { it.second },
+        allPoints = rolled.map { it.second },
     )
 }
 
@@ -379,6 +382,7 @@ data class RhrDeviationSummary(
     val latestZ: Double?,
     val state: RhrDeviationState?,
     val recentPoints: List<RhrDeviationPoint>,
+    val allPoints: List<RhrDeviationPoint> = recentPoints,
 )
 
 const val RHR_DEVIATION_MIN_NIGHTS = 8
@@ -457,7 +461,86 @@ fun computeRhrDeviation(summary: Summary): RhrDeviationSummary {
         latestZ = latest?.zScore,
         state = state,
         recentPoints = causalPoints.takeLast(21),
+        allPoints = causalPoints,
     )
+}
+
+/**
+ * Computes causal daily Open Readiness scores (0..100) across all qualifying paired nights
+ * for the full-history inspector.
+ */
+fun computeOpenReadinessSeries(summary: Summary): List<Pair<String, Double>> {
+    val nights = primaryNightsByWakeDay(summary)
+    val paired = nights.entries.mapNotNull { (date, row) ->
+        val hrv = validHrv(row.hrvMs) ?: return@mapNotNull null
+        val rhr = validRhr(row.rhr) ?: return@mapNotNull null
+        Triple(date, hrv, rhr)
+    }
+    if (paired.size < OPEN_READINESS_MIN_NIGHTS) return emptyList()
+
+    val lnSeries = paired.map { it.first to ln(it.second) }
+    val rhrSeries = paired.map { it.first to it.third }
+    val inBedSeries = nights.entries.mapNotNull { (d, r) -> validInBedH(r.inBedH)?.let { d to it } }
+    val acwrByDay = computeAcwr(summary).points.mapNotNull { pt -> pt.acwr?.let { pt.date to it } }.toMap()
+
+    val out = ArrayList<Pair<String, Double>>(paired.size)
+    for (idx in (OPEN_READINESS_MIN_NIGHTS - 1) until paired.size) {
+        val (curDate, curHrv, curRhr) = paired[idx]
+        val priorLn = priorWindow(lnSeries, curDate, 60L).let { win ->
+            if (win.size >= 7) win else lnSeries.subList(0, idx).takeLast(60).map { it.second }
+        }
+        val priorRhr = priorWindow(rhrSeries, curDate, 60L).let { win ->
+            if (win.size >= 7) win else rhrSeries.subList(0, idx).takeLast(60).map { it.second }
+        }
+        val baseLn = medianOf(priorLn) ?: continue
+        val scaleLn = robustScale(priorLn, floor = 0.08)
+        val hrvZ = ((ln(curHrv) - baseLn) / scaleLn).coerceIn(-3.0, 3.0)
+        val hrvScore = (70.0 + 15.0 * hrvZ).coerceIn(0.0, 100.0)
+
+        val baseRhr = medianOf(priorRhr) ?: continue
+        val scaleRhr = robustScale(priorRhr, floor = 1.5)
+        val rhrZ = ((curRhr - baseRhr) / scaleRhr).coerceIn(-3.0, 3.0)
+        val rhrScore = (70.0 - 15.0 * rhrZ).coerceIn(0.0, 100.0)
+
+        val curInBed = validInBedH(nights[curDate]?.inBedH)
+        val priorInBed14 = priorWindow(inBedSeries, curDate, 14L)
+        val targetH = when {
+            summary.sleepDebt?.valid == true && summary.sleepDebt.needH in 4.0..12.0 -> summary.sleepDebt.needH
+            priorInBed14.size >= 4 -> medianOf(priorInBed14)!!
+            else -> 8.0
+        }
+        val sleepScore = curInBed?.let { inBed ->
+            val delta = inBed - targetH
+            if (delta >= 0.0) (80.0 + min(20.0, delta * 15.0)).coerceIn(0.0, 100.0)
+            else (80.0 + delta * 25.0).coerceIn(0.0, 100.0)
+        }
+
+        val loadRatio = acwrByDay[curDate.toString()] ?: acwrByDay[curDate.minusDays(1).toString()]
+        val loadScore = loadRatio?.let { r ->
+            when {
+                r < 0.8 -> (85.0 - (0.8 - r) * 25.0).coerceIn(60.0, 85.0)
+                r <= 1.2 -> 85.0
+                r <= 1.5 -> (85.0 - (r - 1.2) * 100.0).coerceIn(55.0, 85.0)
+                else -> (55.0 - (r - 1.5) * 90.0).coerceIn(10.0, 55.0)
+            }
+        }
+
+        var wSum = WEIGHT_HRV + WEIGHT_RHR
+        var scoreSum = WEIGHT_HRV * hrvScore + WEIGHT_RHR * rhrScore
+        if (sleepScore != null) {
+            wSum += WEIGHT_SLEEP
+            scoreSum += WEIGHT_SLEEP * sleepScore
+        }
+        if (loadScore != null) {
+            wSum += WEIGHT_LOAD
+            scoreSum += WEIGHT_LOAD * loadScore
+        }
+        val score = (scoreSum / wSum).coerceIn(0.0, 100.0)
+        if (score.isFinite()) {
+            out.add(curDate.toString() to score)
+        }
+    }
+    return out
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════════════

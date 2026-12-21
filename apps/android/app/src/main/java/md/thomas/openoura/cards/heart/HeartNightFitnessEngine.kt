@@ -57,18 +57,19 @@ internal fun interpolatePercentile(value: Double, knots: DoubleArray): Double {
 
 /** Selects the longest primary night per wake date, chronologically oldest first. */
 internal fun primaryNightsChronological(summary: Summary): List<Pair<LocalDate, NightRow>> {
-    val best = TreeMap<LocalDate, NightRow>()
+    val best = TreeMap<LocalDate, Pair<Double, NightRow>>()
     for (night in summary.nights) {
         val wakeStr = summary.wakeYmd(night) ?: night.ymd ?: continue
         val wakeDate = parseStoredLocalDay(wakeStr) ?: continue
+        val curDur = night.inBedH?.takeIf { it.isFinite() && it > 0.0 && it <= 24.0 }
+            ?: night.metrics?.asleepMin?.takeIf { it.isFinite() && it in 1.0..1440.0 }?.div(60.0)
+            ?: -1.0
         val prev = best[wakeDate]
-        val curDur = night.inBedH?.takeIf { it.isFinite() && it >= 0.0 } ?: -1.0
-        val prevDur = prev?.inBedH?.takeIf { it.isFinite() && it >= 0.0 } ?: -1.0
-        if (prev == null || curDur > prevDur) {
-            best[wakeDate] = night
+        if (prev == null || curDur > prev.first) {
+            best[wakeDate] = curDur to night
         }
     }
-    return best.entries.map { it.key to it.value }
+    return best.entries.map { it.key to it.value.second }
 }
 
 private fun normalizeSexCode(sex: String?): Char {
@@ -116,6 +117,7 @@ data class RestingHrHistorySummary(
     val slopeBpmPer30d: Double?, // OLS slope over up to 30 recent nights when >= 7 nights exist
     val normBracket: RhrNormBracket,
     val nhanesPercentile: Double?, // Lower percentile = slower resting HR than adult peers
+    val allPoints: List<RestingHrPoint> = points,
 )
 
 /**
@@ -239,6 +241,7 @@ fun computeRestingHrHistory(summary: Summary): RestingHrHistorySummary {
         slopeBpmPer30d = slopePer30d,
         normBracket = normBracket,
         nhanesPercentile = pct,
+        allPoints = series.map { (day, rhr) -> RestingHrPoint(day.toString(), rhr) },
     )
 }
 
@@ -263,6 +266,7 @@ data class NocturnalHrDipSummary(
     val meanSleepingBpm: Double?,
     val meanDropBpm: Double?,
     val dipPattern: String?, // "reverse dip" | "blunted dip" | "typical dip" | "deep dip" | null
+    val allPairs: List<NocturnalDipPair> = pairs,
 )
 
 private val DAYTIME_HOURS = 8..21
@@ -347,6 +351,7 @@ fun computeNocturnalHrDip(
             meanSleepingBpm = heartMean(recent.map { it.sleepingHrBpm }),
             meanDropBpm = heartMean(recent.map { it.dropBpm }),
             dipPattern = classifyDipPattern(meanDip ?: latestDip),
+            allPairs = matchedPairs,
         )
     }
 
@@ -441,6 +446,7 @@ data class NocturnalHrCurveSummary(
     val shape: String?, // "hammock" | "downward slope" | "early drop" | "flat" | null
     val medianNadirProgressPct: Double?,
     val curvePoints: List<NocturnalCurvePoint>,
+    val allNadirPoints: List<Pair<String, Double>> = emptyList(),
 )
 
 internal const val NOCTURNAL_CURVE_MIN_SAMPLES = 6
@@ -547,6 +553,7 @@ fun computeNocturnalHrCurve(summary: Summary): NocturnalHrCurveSummary {
         shape = shape,
         medianNadirProgressPct = medianNadirPct,
         curvePoints = curvePoints,
+        allNadirPoints = validNights.map { it.date.toString() to it.nadirPct },
     )
 }
 

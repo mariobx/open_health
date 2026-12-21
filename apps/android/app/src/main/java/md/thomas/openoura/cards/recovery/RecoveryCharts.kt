@@ -302,8 +302,9 @@ fun HrvStabilityChart(
                     size = Size(plotW, max(0f, bottom - yCalm)),
                 )
 
-                // Causal personal baseline CV% dashed line
-                stability.baselineCvPct?.let { base ->
+                // Causal personal baseline CV% dashed line (or window average fallback)
+                val refCv = stability.baselineCvPct ?: pts.map { it.cv7Pct }.average().takeIf { it.isFinite() }
+                refCv?.let { base ->
                     val yb = yFor(base)
                     drawLine(
                         colors.ink2.copy(alpha = 0.55f),
@@ -336,9 +337,10 @@ fun HrvStabilityChart(
             }
         }
 
+        val avgCv = pts.map { it.cv7Pct }.average()
         Row(Modifier.fillMaxWidth().padding(start = 36.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             AxisTick(pts.first().date.takeLast(5), align = TextAlign.Start)
-            AxisTick("shaded <= 4% calm", align = TextAlign.Center)
+            AxisTick("Avg ${fmt(avgCv, 1)}% · <= 4% calm", align = TextAlign.Center)
             AxisTick(pts.last().date.takeLast(5), align = TextAlign.End)
         }
     }
@@ -410,8 +412,21 @@ fun RhrDeviationChart(
                     )
                 }
 
-                // Zero baseline
+                // Zero baseline + dashed window average shift line
                 drawLine(colors.ink2.copy(alpha = 0.55f), Offset(left, midY), Offset(right, midY), strokeWidth = 0.9.dp.toPx())
+                if (pts.size >= 2) {
+                    val avgShift = pts.map { it.delta60Bpm }.average()
+                    if (avgShift.isFinite()) {
+                        val yAvg = midY - (halfH * (avgShift / maxAbs).coerceIn(-1.0, 1.0)).toFloat()
+                        drawLine(
+                            colors.ink.copy(alpha = 0.55f),
+                            Offset(left, yAvg),
+                            Offset(right, yAvg),
+                            strokeWidth = 0.85.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f)),
+                        )
+                    }
+                }
 
                 val slotW = plotW / max(pts.size, 1).toFloat()
                 val barW = min(13.dp.toPx(), max(4.dp.toPx(), slotW * 0.62f))
@@ -438,9 +453,10 @@ fun RhrDeviationChart(
             }
         }
 
+        val avgShiftBpm = pts.map { it.delta60Bpm }.average()
         Row(Modifier.fillMaxWidth().padding(start = 38.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             AxisTick(pts.first().date.takeLast(5), align = TextAlign.Start)
-            AxisTick("bpm vs causal 60d median", align = TextAlign.Center)
+            AxisTick("Avg ${"%+.1f".format(avgShiftBpm)} bpm vs 60d base", align = TextAlign.Center)
             AxisTick(pts.last().date.takeLast(5), align = TextAlign.End)
         }
     }
@@ -476,7 +492,7 @@ fun FosterMonotonyChart(
         ) {
             foster.state?.let { RecoveryStatusPill(it.label, tone) }
             Text(
-                text = if (foster.isConstantLoad) "constant load (> 2.0)" else "warn > 2.0 (Foster)",
+                text = "Avg ${meanLoad.roundToInt()} ${foster.loadSource.unit}/d · limit 2.0",
                 fontFamily = Obs.mono,
                 fontSize = 10.sp,
                 color = colors.muted,
@@ -632,6 +648,18 @@ fun BanisterPmcChart(
                     drawPath(seg, (if (fresh) colors.good else colors.bad).copy(alpha = 0.14f))
                 }
 
+                val avgCtl = pts.map { it.ctl }.average()
+                if (avgCtl.isFinite()) {
+                    val yAvgCtl = yFor(avgCtl)
+                    drawLine(
+                        colors.ink2.copy(alpha = 0.50f),
+                        Offset(left, yAvgCtl),
+                        Offset(right, yAvgCtl),
+                        strokeWidth = 0.9.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f)),
+                    )
+                }
+
                 drawPath(
                     monotonePath(ctlCoords),
                     colors.deep,
@@ -647,9 +675,13 @@ fun BanisterPmcChart(
             }
         }
 
+        val avgCtl30 = pts.map { it.ctl }.average()
         Row(Modifier.fillMaxWidth().padding(start = 34.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             AxisTick(pts.first().date.takeLast(5), align = TextAlign.Start)
-            AxisTick(if (pmc.highRampWarning) "high 7d ramp (> +7)" else "load index (${pmc.loadSource.label})", align = TextAlign.Center)
+            AxisTick(
+                if (pmc.highRampWarning) "high 7d ramp (> +7)" else "Avg CTL ${fmt(avgCtl30, 1)} (${pmc.loadSource.label})",
+                align = TextAlign.Center,
+            )
             AxisTick(pts.last().date.takeLast(5), align = TextAlign.End)
         }
     }
@@ -700,6 +732,7 @@ fun StrainRecoveryChart(
         // Compact 14-day balance gap dots
         val pts = balance.recentPoints
         if (pts.size >= 2) {
+            val avgGap = pts.map { it.balanceGap }.average()
             Canvas(Modifier.fillMaxWidth().height(34.dp)) {
                 val padX = 6.dp.toPx()
                 val left = padX
@@ -708,6 +741,16 @@ fun StrainRecoveryChart(
                 val maxAmp = size.height * 0.38f
 
                 drawLine(colors.rule, Offset(left, midY), Offset(right, midY), strokeWidth = 0.8.dp.toPx())
+                if (avgGap.isFinite()) {
+                    val avgY = midY - (avgGap.coerceIn(-2.5, 2.5) / 2.5).toFloat() * maxAmp
+                    drawLine(
+                        colors.ink2.copy(alpha = 0.55f),
+                        Offset(left, avgY),
+                        Offset(right, avgY),
+                        strokeWidth = 0.85.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f)),
+                    )
+                }
                 val slotW = (right - left) / max(pts.size - 1, 1).toFloat()
                 pts.forEachIndexed { i, p ->
                     val cx = left + slotW * i
@@ -723,7 +766,7 @@ fun StrainRecoveryChart(
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 AxisTick(pts.first().date.takeLast(5), align = TextAlign.Start)
-                AxisTick("daily recovery minus strain", align = TextAlign.Center)
+                AxisTick("Avg gap ${"%+.2f".format(avgGap)} SD", align = TextAlign.Center)
                 AxisTick(pts.last().date.takeLast(5), align = TextAlign.End)
             }
         }

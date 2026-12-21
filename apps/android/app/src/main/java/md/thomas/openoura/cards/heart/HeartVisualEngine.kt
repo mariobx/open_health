@@ -81,6 +81,7 @@ data class NocturnalHrvCurveSummary(
     val peakGridIndex: Int,
     val vsEnvelopeMedianMs: Double?,
     val pattern: NocturnalHrvPattern?,
+    val allNightMeans: List<Pair<String, Double>> = emptyList(),
 )
 
 /**
@@ -224,6 +225,7 @@ fun computeNocturnalHrvCurve(summary: Summary): NocturnalHrvCurveSummary {
         peakGridIndex = peakIdx,
         vsEnvelopeMedianMs = vsEnvelope,
         pattern = pattern,
+        allNightMeans = validNights.map { it.date.toString() to it.meanMs },
     )
 }
 

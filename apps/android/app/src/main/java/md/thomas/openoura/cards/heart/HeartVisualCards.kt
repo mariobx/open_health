@@ -46,6 +46,7 @@ import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.DomainCard
 import md.thomas.openoura.cards.core.DomainCardEntry
 import md.thomas.openoura.cards.core.StatRow
+import md.thomas.openoura.cards.core.WidgetMetadataBatchA
 import md.thomas.openoura.ui.Obs
 import md.thomas.openoura.ui.fmt
 import md.thomas.openoura.ui.monotonePath
@@ -71,21 +72,23 @@ private fun fmtSignedHeart(value: Double?, decimals: Int = 1, suffix: String = "
     return "$sign${fmt(abs(clean), decimals)}$suffix"
 }
 
-// ── Widget 9: Overnight HRV Curve ─────────────────────────────────────────────────────────────
+// Widget 9: Overnight HRV Curve
 
 @Composable
 fun NocturnalHrvCurveCard(ctx: CardContext, modifier: Modifier = Modifier) {
     val data = remember(ctx.summary) { computeNocturnalHrvCurve(ctx.summary) }
+    val inspector = remember(ctx) { WidgetMetadataBatchA.buildInspectorSeries("heart:nocturnal_hrv_curve", ctx) }
     val headline = data.peakHrvMs?.let { "Peak ${it.roundToInt()} ms" }
 
     DomainCard(
         title = "Overnight HRV Curve",
-        question = "Did your overnight HRV climb early into deep recovery, or stay low until morning?",
+        question = "Did your overnight recovery ramp up early after bedtime, or stay muted until morning?",
         state = data.state,
-        source = "Per-night RMSSD series (summary.nights.series.hrv) with sleep start and wake timestamps.",
-        method = "Filters finite overnight RMSSD readings in 5 to 300 ms, resamples each qualifying night onto 21 sleep progress steps from 0% to 100%, and compares your latest night against a 14 night 25th to 75th percentile ghost band once at least 3 prior nights exist.",
+        source = "Overnight RMSSD trace (summary.nights.series.hrv) with sleep start and wake timestamps.",
+        method = "Filters finite overnight RMSSD readings in 5 to 300 ms, resamples each qualifying night onto 21 sleep progress steps from 0% to 100%, and compares your latest night against a 14 night 25th to 75th percentile normal band once at least 3 prior nights exist.",
         citation = "Shaffer & Ginsberg 2017 · Herzig 2018",
         headline = headline,
+        allTimeSeries = inspector,
         modifier = modifier,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -97,16 +100,16 @@ fun NocturnalHrvCurveCard(ctx: CardContext, modifier: Modifier = Modifier) {
             }
             StatRow(
                 listOf(
-                    "peak" to (data.peakHrvMs?.let { "${it.roundToInt()} ms" } ?: "-"),
-                    "peak time" to (data.peakClockLabel ?: "-"),
+                    "avg" to (data.meanHrvMs?.let { "${it.roundToInt()} ms" } ?: "n/a"),
+                    "peak" to (data.peakHrvMs?.let { "${it.roundToInt()} ms" } ?: "n/a"),
                     "2nd vs 1st" to fmtSignedHeart(halfDelta, 0, " ms"),
-                    "pattern" to (data.pattern?.label ?: "-"),
+                    "pattern" to (data.pattern?.label ?: "n/a"),
                 )
             )
             val footer = if (data.envelopeNightCount >= HRV_CURVE_MIN_ENVELOPE_NIGHTS) {
                 "Compared against your ${data.envelopeNightCount} night P25 to P75 band (${fmtSignedHeart(data.vsEnvelopeMedianMs, 0, " ms")} vs median). Drag across the curve to inspect."
             } else {
-                "Showing your latest night (${data.latestDate ?: "-"}). Your personal P25 to P75 envelope appears after 3 prior nights."
+                "Showing your latest night (${data.latestDate ?: "n/a"}). Personal P25 to P75 band appears after 3 prior nights."
             }
             Text(
                 text = footer,
@@ -324,6 +327,17 @@ private fun NocturnalHrvHorizonChart(
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())),
                         ),
                     )
+                } else {
+                    data.meanHrvMs?.takeIf { it.isFinite() }?.let { avgMs ->
+                        val avgY = yFor(avgMs)
+                        drawLine(
+                            color = colors.muted.copy(alpha = 0.72f),
+                            start = Offset(padX, avgY),
+                            end = Offset(padX + plotW, avgY),
+                            strokeWidth = 1.0.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())),
+                        )
+                    }
                 }
 
                 // Last night smooth curve + vertical gradient area fill
@@ -431,36 +445,38 @@ private fun NocturnalHrvHorizonChart(
     }
 }
 
-// ── Widget 10: Cardiac Aerobic Efficiency Trend ───────────────────────────────────────────────
+// Widget 10: Cardiac Aerobic Efficiency Trend
 
 @Composable
 fun AerobicEfficiencyCard(ctx: CardContext, modifier: Modifier = Modifier) {
     val data = remember(ctx) { computeAerobicEfficiency(ctx) }
+    val inspector = remember(ctx) { WidgetMetadataBatchA.buildInspectorSeries("heart:aerobic_efficiency", ctx) }
     val headline = data.deltaVs30dPct?.let { "${fmtSignedHeart(it, 1, "%")} eff" }
         ?: data.latestCei?.let { "${it.roundToInt()} ${data.unitLabel}" }
 
     DomainCard(
-        title = "Cardiac Efficiency",
-        question = "Is your heart producing more daily movement per extra heartbeat over recent weeks?",
+        title = "Aerobic Efficiency",
+        question = "Are you covering more daily steps for each extra heartbeat above your resting pulse?",
         state = data.state,
         source = "summary.activityDaily (steps, activeKcal), hourlyHrRaw or tag 128/96 waking heart rate (07:00 to 22:00), and summary.nights.rhr.",
-        method = "Divides daily movement (${if (data.usesKcalFallback) "active calories" else "steps"}) by excess waking heart rate above resting HR (floored at 4 bpm), excluding sparse wear days. Plots daily points beneath a 7 day smoothed curve shaded green above and amber below your 30 day median baseline.",
+        method = "Divides daily movement (${if (data.usesKcalFallback) "active calories" else "steps"}) by excess waking heart rate above resting HR (floored at 4 bpm), excluding sparse wear days. Plots daily points beneath a 7 day smoothed curve shaded green above and amber below your dashed 30 day baseline.",
         citation = "Coyle & González-Alonso 2001 · Spathis 2022",
         headline = headline,
+        allTimeSeries = inspector,
         modifier = modifier,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             AerobicEfficiencyTrendChart(data)
             StatRow(
                 listOf(
-                    "7d med" to (data.recent7dCei?.let { "${it.roundToInt()}" } ?: "-"),
-                    "30d base" to (data.baseline30dCei?.let { "${it.roundToInt()}" } ?: "-"),
+                    "7d med" to (data.recent7dCei?.let { "${it.roundToInt()}" } ?: "n/a"),
+                    "30d avg" to (data.baseline30dCei?.let { "${it.roundToInt()}" } ?: "n/a"),
                     "vs 30d" to fmtSignedHeart(data.deltaVs30dPct, 1, "%"),
                     "28d trend" to fmtSignedHeart(data.slope28dPctPerMonth, 1, "%"),
                 )
             )
             Text(
-                text = "Units: ${data.unitLabel} · 7d mean wake HR ${data.meanWakingHrBpm?.roundToInt() ?: 0} bpm vs RHR ${data.meanRhrBpm?.roundToInt() ?: 0} bpm (n = ${data.pairedDayCount} days).",
+                text = "Units: ${data.unitLabel} · 7d avg wake HR ${data.meanWakingHrBpm?.roundToInt() ?: 0} bpm vs RHR ${data.meanRhrBpm?.roundToInt() ?: 0} bpm (n = ${data.pairedDayCount} days).",
                 fontFamily = Obs.mono,
                 fontSize = 10.sp,
                 color = Obs.colors.muted,

@@ -82,13 +82,21 @@ private fun SleepLegendDot(color: Color, label: String) {
 }
 
 @Composable
-private fun DateBoundsRow(firstDate: String?, lastDate: String?, leftPadDp: Int = 0) {
+private fun DateBoundsRow(
+    firstDate: String?,
+    lastDate: String?,
+    leftPadDp: Int = 0,
+    centerLabel: String? = null,
+) {
     if (firstDate == null) return
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = leftPadDp.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         AxisTick(firstDate.takeLast(5), align = TextAlign.Start)
+        if (!centerLabel.isNullOrBlank()) {
+            AxisTick(centerLabel, align = TextAlign.Center)
+        }
         if (lastDate != null && lastDate != firstDate) {
             AxisTick(lastDate.takeLast(5), align = TextAlign.End)
         }
@@ -166,6 +174,18 @@ fun SleepDurationNeedChart(
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f)),
                 )
 
+                // Dashed observed average sleep duration line
+                result.meanHours?.takeIf { it.isFinite() && days.size >= 2 }?.let { avgH ->
+                    val yAvg = yForH(avgH)
+                    drawLine(
+                        color = colors.ink.copy(alpha = 0.80f),
+                        start = Offset(left, yAvg),
+                        end = Offset(right, yAvg),
+                        strokeWidth = 1.0.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 4f)),
+                    )
+                }
+
                 val n = days.size
                 val slotW = plotW / max(n, 1).toFloat()
                 val barW = min(16.dp.toPx(), max(4.dp.toPx(), slotW * 0.60f))
@@ -190,7 +210,12 @@ fun SleepDurationNeedChart(
             }
         }
 
-        DateBoundsRow(days.firstOrNull()?.date, days.lastOrNull()?.date, leftPadDp = 30)
+        DateBoundsRow(
+            firstDate = days.firstOrNull()?.date,
+            lastDate = days.lastOrNull()?.date,
+            leftPadDp = 30,
+            centerLabel = result.meanHours?.let { "Avg ${fmtHours(it)}" },
+        )
     }
 }
 
@@ -277,6 +302,16 @@ fun SleepDebtCurveChart(
                         accent.copy(alpha = 0.92f),
                         style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
                     )
+                    if (cumVals.size >= 2) {
+                        val yAvgDebt = yFor(cumVals.average())
+                        drawLine(
+                            colors.ink2.copy(alpha = 0.60f),
+                            Offset(left, yAvgDebt),
+                            Offset(right, yAvgDebt),
+                            strokeWidth = 0.9.dp.toPx(),
+                            pathEffect = dash,
+                        )
+                    }
                     drawCircle(colors.paper, radius = 4.dp.toPx(), center = pts.last())
                     drawCircle(accent, radius = 2.8.dp.toPx(), center = pts.last())
                 } else if (pts.size == 1) {
@@ -338,7 +373,12 @@ fun SleepDebtCurveChart(
             }
         }
 
-        DateBoundsRow(days.firstOrNull()?.date, days.lastOrNull()?.date, leftPadDp = 34)
+        DateBoundsRow(
+            firstDate = days.firstOrNull()?.date,
+            lastDate = days.lastOrNull()?.date,
+            leftPadDp = 34,
+            centerLabel = if (cumVals.isNotEmpty()) "Avg ${fmtMinutes(cumVals.average()).replace("\u2014", "n/a")}" else null,
+        )
     }
 }
 
@@ -522,6 +562,16 @@ fun DaytimeNapsChart(
                     strokeWidth = 0.85.dp.toPx(),
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f)),
                 )
+                result.meanNapMin?.takeIf { it.isFinite() && naps.size >= 2 }?.let { avgNap ->
+                    val yAvg = yFor(avgNap)
+                    drawLine(
+                        colors.ink2.copy(alpha = 0.65f),
+                        Offset(left, yAvg),
+                        Offset(right, yAvg),
+                        strokeWidth = 0.9.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f)),
+                    )
+                }
 
                 val slotW = plotW / max(naps.size, 1).toFloat()
                 val barW = min(16.dp.toPx(), max(5.dp.toPx(), slotW * 0.56f))
@@ -684,7 +734,7 @@ private fun SdGaugeRow(label: String, sdMin: Double?, accent: Color) {
             }
         }
         Text(
-            text = sdMin?.let { "±${fmtMinutes(it)}" } ?: "—",
+            text = sdMin?.let { "+/-${fmtMinutes(it).replace("\u2014", "n/a")}" } ?: "n/a",
             modifier = Modifier.width(48.dp),
             fontFamily = Obs.mono,
             fontSize = 10.sp,
@@ -766,6 +816,17 @@ fun SleepRegularityChart(
                     strokeWidth = 0.85.dp.toPx(),
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f)),
                 )
+                val pairAvg = pairs.map { it.sriScore }.average()
+                if (pairAvg.isFinite()) {
+                    val yAvg = yFor(pairAvg)
+                    drawLine(
+                        colors.ink2.copy(alpha = 0.65f),
+                        Offset(left, yAvg),
+                        Offset(right, yAvg),
+                        strokeWidth = 0.9.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f)),
+                    )
+                }
 
                 val slotW = plotW / pairs.size.toFloat()
                 val barW = min(14.dp.toPx(), max(4.dp.toPx(), slotW * 0.58f))
@@ -849,6 +910,11 @@ fun SleepEfficiencyChart(
                     drawLine(colors.bad.copy(alpha = 0.45f), Offset(left, y75), Offset(right, y75), 0.85.dp.toPx(), pathEffect = dash)
                 }
 
+                result.meanEfficiencyPct?.takeIf { it.isFinite() && pts.size >= 2 }?.let { avgEff ->
+                    val yAvg = yFor(avgEff)
+                    drawLine(colors.ink2.copy(alpha = 0.65f), Offset(left, yAvg), Offset(right, yAvg), 0.95.dp.toPx(), pathEffect = dash)
+                }
+
                 val coords = pts.mapIndexed { idx, p -> Offset(xFor(idx), yFor(p.efficiencyPct)) }
                 if (coords.size >= 2) {
                     val path = monotonePath(coords)
@@ -870,7 +936,12 @@ fun SleepEfficiencyChart(
             }
         }
 
-        DateBoundsRow(pts.firstOrNull()?.date, pts.lastOrNull()?.date, leftPadDp = 34)
+        DateBoundsRow(
+            firstDate = pts.firstOrNull()?.date,
+            lastDate = pts.lastOrNull()?.date,
+            leftPadDp = 34,
+            centerLabel = result.meanEfficiencyPct?.let { "Avg ${fmt(it, 0)}%" },
+        )
 
         // Proportion strip: average asleep vs awake in bed
         val asleep = result.meanAsleepMin
@@ -950,6 +1021,21 @@ fun LatencyWasoChart(
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f)),
                 )
 
+                // Personal average total wake line
+                if (pts.size >= 2) {
+                    val avgWake = pts.map { it.totalWakeMin }.average()
+                    if (avgWake.isFinite()) {
+                        val yAvg = bottom - hFor(avgWake)
+                        drawLine(
+                            colors.ink2.copy(alpha = 0.65f),
+                            Offset(left, yAvg),
+                            Offset(right, yAvg),
+                            strokeWidth = 0.9.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 4f)),
+                        )
+                    }
+                }
+
                 val slotW = plotW / max(pts.size, 1).toFloat()
                 val barW = min(16.dp.toPx(), max(4.dp.toPx(), slotW * 0.58f))
                 val cr = CornerRadius(2.dp.toPx(), 2.dp.toPx())
@@ -970,7 +1056,13 @@ fun LatencyWasoChart(
             }
         }
 
-        DateBoundsRow(pts.firstOrNull()?.date, pts.lastOrNull()?.date, leftPadDp = 34)
+        val avgTotalWake = pts.map { it.totalWakeMin }.average()
+        DateBoundsRow(
+            firstDate = pts.firstOrNull()?.date,
+            lastDate = pts.lastOrNull()?.date,
+            leftPadDp = 34,
+            centerLabel = if (avgTotalWake.isFinite()) "Avg ${fmtMinutes(avgTotalWake).replace("\u2014", "n/a")}" else null,
+        )
     }
 }
 
@@ -1033,6 +1125,10 @@ fun SleepFragmentationChart(
                 val dash = PathEffect.dashPathEffect(floatArrayOf(4f, 4f))
                 drawLine(colors.chart.copy(alpha = 0.45f), Offset(left, yNormHi), Offset(right, yNormHi), 0.85.dp.toPx(), pathEffect = dash)
                 drawLine(colors.good.copy(alpha = 0.45f), Offset(left, yNormLo), Offset(right, yNormLo), 0.85.dp.toPx(), pathEffect = dash)
+                result.meanFragIndex?.takeIf { it.isFinite() && pts.size >= 2 }?.let { avgFrag ->
+                    val yAvg = yFor(avgFrag)
+                    drawLine(colors.ink2.copy(alpha = 0.68f), Offset(left, yAvg), Offset(right, yAvg), 0.95.dp.toPx(), pathEffect = dash)
+                }
 
                 val coords = pts.mapIndexed { idx, p -> Offset(xFor(idx), yFor(p.fragIndex)) }
                 if (coords.size >= 2) {
@@ -1076,7 +1172,12 @@ fun SleepFragmentationChart(
             }
         }
 
-        DateBoundsRow(pts.firstOrNull()?.date, pts.lastOrNull()?.date, leftPadDp = 36)
+        DateBoundsRow(
+            firstDate = pts.firstOrNull()?.date,
+            lastDate = pts.lastOrNull()?.date,
+            leftPadDp = 36,
+            centerLabel = result.meanFragIndex?.let { "Avg ${fmt(it, 1)}/h" },
+        )
     }
 }
 
@@ -1211,7 +1312,7 @@ fun UltradianBalanceChart(
                         return bottom - (plotH * frac).toFloat()
                     }
 
-                    // 35% restorative guide
+                    // 35% restorative guide + personal average guide
                     val y35 = yFor(35.0)
                     drawLine(
                         colors.good.copy(alpha = 0.55f),
@@ -1220,6 +1321,16 @@ fun UltradianBalanceChart(
                         0.85.dp.toPx(),
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f)),
                     )
+                    result.meanRestorativePct?.takeIf { it.isFinite() }?.let { avgRest ->
+                        val yAvg = yFor(avgRest)
+                        drawLine(
+                            colors.ink2.copy(alpha = 0.65f),
+                            Offset(left, yAvg),
+                            Offset(right, yAvg),
+                            0.9.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f)),
+                        )
+                    }
 
                     val slotW = plotW / restPts.size.toFloat()
                     val barW = min(14.dp.toPx(), max(4.dp.toPx(), slotW * 0.58f))
@@ -1327,6 +1438,10 @@ fun CyclesRemLatencyChart(
                     val dash = PathEffect.dashPathEffect(floatArrayOf(4f, 4f))
                     drawLine(colors.rem.copy(alpha = 0.50f), Offset(left, y120), Offset(right, y120), 0.85.dp.toPx(), pathEffect = dash)
                     drawLine(colors.rem.copy(alpha = 0.50f), Offset(left, y70), Offset(right, y70), 0.85.dp.toPx(), pathEffect = dash)
+                    result.meanRemLatencyMin?.takeIf { it.isFinite() && remLatVals.size >= 2 }?.let { avgLat ->
+                        val yAvg = yFor(avgLat)
+                        drawLine(colors.ink2.copy(alpha = 0.68f), Offset(left, yAvg), Offset(right, yAvg), 0.95.dp.toPx(), pathEffect = dash)
+                    }
 
                     val latCoords = pts.mapIndexedNotNull { idx, p ->
                         p.remLatencyMin?.let { idx to Offset(xFor(idx), yFor(it)) }
@@ -1380,6 +1495,11 @@ fun CyclesRemLatencyChart(
             }
         }
 
-        DateBoundsRow(pts.firstOrNull()?.date, pts.lastOrNull()?.date, leftPadDp = 36)
+        DateBoundsRow(
+            firstDate = pts.firstOrNull()?.date,
+            lastDate = pts.lastOrNull()?.date,
+            leftPadDp = 36,
+            centerLabel = result.meanCycles?.let { "Avg ${fmt(it, 1)} cyc" },
+        )
     }
 }

@@ -32,6 +32,7 @@ data class SleepEfficiencyResult(
     val lowEfficiencyCount: Int, // < 75%
     val status: String?, // "on target" | "borderline" | "below target" | null
     val recentPoints: List<EfficiencyNightPoint>,
+    val allPoints: List<EfficiencyNightPoint> = recentPoints,
 )
 
 fun computeSleepEfficiency(summary: Summary): SleepEfficiencyResult {
@@ -94,6 +95,7 @@ fun computeSleepEfficiency(summary: Summary): SleepEfficiencyResult {
         lowEfficiencyCount = points.count { it.efficiencyPct < 75.0 - 1e-9 },
         status = status,
         recentPoints = points.takeLast(14),
+        allPoints = points,
     )
 }
 
@@ -123,6 +125,7 @@ data class LatencyAndWasoResult(
     val solStatus: String?,        // "fast" | "good" | "elevated" | null
     val wasoStatus: String?,       // "good" | "moderate" | "elevated" | null
     val recentPoints: List<SolWasoPoint>,
+    val allPoints: List<SolWasoPoint> = recentPoints,
 )
 
 fun computeLatencyAndWaso(summary: Summary): LatencyAndWasoResult {
@@ -177,6 +180,7 @@ fun computeLatencyAndWaso(summary: Summary): LatencyAndWasoResult {
         solStatus = solStatus,
         wasoStatus = wasoStatus,
         recentPoints = points.takeLast(14),
+        allPoints = points,
     )
 }
 
@@ -201,6 +205,7 @@ data class SleepFragmentationResult(
     val normHigh: Double, // 13.5 /h
     val status: String?,  // "consolidated" | "typical" | "elevated" | null
     val recentPoints: List<FragmentationNightPoint>,
+    val allPoints: List<FragmentationNightPoint> = recentPoints,
 )
 
 fun computeSleepFragmentation(summary: Summary): SleepFragmentationResult {
@@ -245,6 +250,7 @@ fun computeSleepFragmentation(summary: Summary): SleepFragmentationResult {
         normHigh = 13.5,
         status = status,
         recentPoints = points.takeLast(14),
+        allPoints = points,
     )
 }
 
@@ -440,6 +446,7 @@ data class UltradianBalanceResult(
     val backLoadedRemNights: Int,   // remSecondHalfPct >= 60%
     val patternLabel: String?,      // "typical split" | "partial split" | "shifted split" | null
     val recentPoints: List<UltradianBalancePoint>,
+    val allPoints: List<UltradianBalancePoint> = recentPoints,
 )
 
 fun computeUltradianBalance(summary: Summary): UltradianBalanceResult {
@@ -496,6 +503,7 @@ fun computeUltradianBalance(summary: Summary): UltradianBalanceResult {
         backLoadedRemNights = points.count { (it.remSecondHalfPct ?: -1.0) >= 60.0 - 1e-9 },
         patternLabel = pattern,
         recentPoints = points.takeLast(14),
+        allPoints = points,
     )
 }
 
@@ -520,6 +528,7 @@ data class CyclesAndRemLatencyResult(
     val remLatencyCount: Int,
     val remLatencyStatus: String?,   // "typical range" | "short" | "extended" | null
     val recentPoints: List<CycleRemPoint>,
+    val allPoints: List<CycleRemPoint> = recentPoints,
 )
 
 fun computeCyclesAndRemLatency(summary: Summary): CyclesAndRemLatencyResult {
@@ -567,5 +576,6 @@ fun computeCyclesAndRemLatency(summary: Summary): CyclesAndRemLatencyResult {
         remLatencyCount = remLatVals.size,
         remLatencyStatus = remLatStatus,
         recentPoints = points.takeLast(14),
+        allPoints = points,
     )
 }

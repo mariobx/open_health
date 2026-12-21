@@ -10,7 +10,7 @@ import md.thomas.openoura.cards.core.DomainScreen
 /** Recovery domain screen: readiness decisions, autonomic status, workload models, and recovery balance. */
 @Composable
 fun RecoveryScreen(ctx: CardContext, onBack: () -> Unit, modifier: Modifier = Modifier) {
-    val cards = remember(ctx.summary) { buildRecoveryCards(ctx) }
+    val cards = remember(ctx) { buildRecoveryCards(ctx) }
     DomainScreen(
         domain = DataDomain.RECOVERY,
         sections = RECOVERY_SECTIONS,
