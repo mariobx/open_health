@@ -1,5 +1,6 @@
 package md.thomas.openoura.cards.activity
 
+import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.CardState
 import md.thomas.openoura.data.Summary
 import md.thomas.openoura.data.Units
@@ -14,8 +15,16 @@ import kotlin.math.max
  * - Energy Expenditure & Physical Activity Level (PAL = TEE / BMR, FAO/WHO/UNU 2004)
  * - Step Streaks & All-Time Personal Bests
  *
- * ZERO Android UI imports. Never imputes missing days as zero.
+ * ZERO Android UI imports. Never imputes missing days as zero, and never fabricates steps
+ * from MET thresholds or undecoded tag 126/127 gait feature bytes.
  */
+
+const val TAG_REAL_STEP_FEATURE_1 = 126
+const val TAG_REAL_STEP_FEATURE_2 = 127
+
+/** Counts raw Ring 5 encoded gait packets (`real_step_event_feature_1`/`2`, tags 126/127). */
+fun countRawStepFeaturePackets(ctx: CardContext): Int =
+    ctx.events.count { it.tag == TAG_REAL_STEP_FEATURE_1 || it.tag == TAG_REAL_STEP_FEATURE_2 }
 
 private const val FEET_PER_METER = 3.280839895013123
 private const val STREAK_MIN_DAYS = 3
@@ -62,7 +71,10 @@ data class StepsTierResult(
     val recentDays: List<DailyStepsPoint>, // up to 14 latest observed days
 )
 
-fun computeStepsAndTier(summary: Summary): StepsTierResult {
+fun computeStepsAndTier(
+    summary: Summary,
+    rawStepPacketCount: Int = 0,
+): StepsTierResult {
     val age = summary.profile?.age?.takeIf { it.isFinite() && it > 0.0 }
     val paluchLow = if (age != null && age >= 60.0) 6_000 else 8_000
     val paluchHigh = if (age != null && age >= 60.0) 8_000 else 10_000
@@ -75,7 +87,14 @@ fun computeStepsAndTier(summary: Summary): StepsTierResult {
         }
         .sortedBy { it.date }
 
-    val gate = CardState.gate("day with step data", valid.size, 1)
+    val missingWhat = when {
+        rawStepPacketCount > 0 ->
+            "verified step day ($rawStepPacketCount raw tag 126/127 gait packets stored; verified step decoding is not enabled yet)"
+        summary.activityDaily.isNotEmpty() ->
+            "verified step day (ring tags 126/127 store encoded gait packets; verified step decoding is not enabled yet)"
+        else -> "day with verified step data"
+    }
+    val gate = CardState.gate(missingWhat, valid.size, 1)
     if (valid.isEmpty()) {
         return StepsTierResult(
             state = gate,
@@ -149,7 +168,10 @@ data class DistanceMilesResult(
     val recentDays: List<DailyDistancePoint>,
 )
 
-fun computeDistanceMiles(summary: Summary): DistanceMilesResult {
+fun computeDistanceMiles(
+    summary: Summary,
+    rawStepPacketCount: Int = 0,
+): DistanceMilesResult {
     val valid = summary.activityDaily.entries
         .mapNotNull { (rawDay, stat) ->
             val date = parseStoredLocalDay(rawDay) ?: return@mapNotNull null
@@ -169,7 +191,14 @@ fun computeDistanceMiles(summary: Summary): DistanceMilesResult {
         }
         .sortedBy { it.date }
 
-    val gate = CardState.gate("day with distance data", valid.size, 1)
+    val missingWhat = when {
+        rawStepPacketCount > 0 ->
+            "verified distance day ($rawStepPacketCount raw tag 126/127 gait packets stored; verified step decoding is not enabled yet)"
+        summary.activityDaily.isNotEmpty() ->
+            "verified distance day (miles depend on verified step decoding from ring tags 126/127)"
+        else -> "day with distance data"
+    }
+    val gate = CardState.gate(missingWhat, valid.size, 1)
     if (valid.isEmpty()) {
         return DistanceMilesResult(
             state = gate,
@@ -356,6 +385,7 @@ data class StreaksAndBestsResult(
     val bestMiles: PersonalBest?,
     val bestActiveCal: PersonalBest?,
     val calendarStrip: List<StreakCalendarCell>, // last 14 calendar days ending at latest recorded day
+    val observedStepDays: Int = 0,
 )
 
 fun computeStreaksAndBests(summary: Summary): StreaksAndBestsResult {
@@ -446,6 +476,7 @@ fun computeStreaksAndBests(summary: Summary): StreaksAndBestsResult {
         bestMiles = bestMiles,
         bestActiveCal = bestCal,
         calendarStrip = strip,
+        observedStepDays = stepsByDate.size,
     )
 }
 

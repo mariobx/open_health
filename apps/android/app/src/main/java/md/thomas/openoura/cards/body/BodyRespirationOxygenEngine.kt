@@ -12,7 +12,7 @@ import kotlin.math.min
  * 6. Nocturnal Respiratory Rate & Personal Baseline (Natarajan 2021; Chourpiliadis 2023)
  * 7. Respiratory Rate Stability & Variability (Miller 2020; Natarajan 2021)
  * 8. Nightly Blood Oxygen (SpO2) Mean, Nadir & Band Exposure (Gries & Brooks 1996)
- * 9. Overnight Oxygen Dip Estimate >= 3% (Berry 2012 AASM; Chung 2012 — wearable estimate only)
+ * 9. Overnight Oxygen Dip Estimate >= 3% (Berry 2012 AASM; Chung 2012, wearable estimate only)
  */
 
 // ── 6. Nocturnal Respiratory Rate & Personal Baseline ───────────────────────────────────────
@@ -317,7 +317,7 @@ fun computeBloodOxygenSummary(summary: Summary): BloodOxygenSummaryResult {
     )
 }
 
-// ── 9. Overnight Oxygen Dip Estimate (>= 3% Drops — Wearable Estimate Only) ─────────────────
+// ── 9. Overnight Oxygen Dip Estimate (>= 3% Drops, Wearable Estimate Only) ──────────────────
 
 private const val SPO2_DIP_MIN_SAMPLES = 10
 private const val SPO2_DIP_THRESHOLD_PCT = 3.0

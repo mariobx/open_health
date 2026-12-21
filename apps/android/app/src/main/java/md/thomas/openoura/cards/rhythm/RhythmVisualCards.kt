@@ -53,6 +53,7 @@ import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.DomainCard
 import md.thomas.openoura.cards.core.DomainCardEntry
 import md.thomas.openoura.cards.core.StatRow
+import md.thomas.openoura.cards.core.WidgetMetadataBatchB
 import md.thomas.openoura.ui.EmptyNote
 import md.thomas.openoura.ui.Obs
 import md.thomas.openoura.ui.ObsColors
@@ -86,14 +87,16 @@ fun buildExtraRhythmCards(ctx: CardContext): List<DomainCardEntry> = listOf(
             activeSnap.peakHour != null -> "Peak ${formatWholeHour(activeSnap.peakHour)}"
             else -> null
         }
+        val allTime = remember(ctx) { WidgetMetadataBatchB.buildInspectorSeries("rhythm:polar_energy_rose", ctx) }
         DomainCard(
-            title = "24 Hour Energy Rose",
-            question = "Which hours of the 24 hour clock carry most of your movement and pulse load?",
+            title = "24h Energy Clock",
+            question = "Which hours of the 24 hour clock carry most of your movement and heart rate load?",
             state = rose.state,
-            source = "Raw tag 80 live MET stream, summary.activity_profile, Core.hourlyHr or tag 128 pulse, and primary sleep hours",
-            method = "Bins your movement above rest into 24 clock hours and draws each petal with square root radial scaling so petal area matches hourly energy share. Color shows heart rate intensity relative to your resting pulse. The inner arc marks your typical sleep window and the needle shows the current hour. Tap any petal to inspect that hour.",
+            source = "Raw ring tag 80 live MET stream, summary.activity_profile, Core.hourlyHr or tag 128 pulse, and primary sleep hours.",
+            method = "Groups your movement above rest into 24 clock hours and sizes each petal with square root radius scaling so petal area matches true hourly energy share. Color shows heart rate effort above resting pulse, the inner arc marks your usual sleep window, and tapping any petal inspects that hour.",
             citation = "Refinetti 2007 · Windred 2024",
             headline = headline,
+            allTimeSeries = allTime,
         ) {
             PolarEnergyRoseCardBody(rose = rose)
         }
@@ -101,17 +104,19 @@ fun buildExtraRhythmCards(ctx: CardContext): List<DomainCardEntry> = listOf(
 
     DomainCardEntry(key = "consistency_calendar_grid", section = "Calendar") {
         val calendar = remember(ctx.summary) { computeConsistencyCalendar(ctx.summary) }
+        val allTime = remember(ctx) { WidgetMetadataBatchB.buildInspectorSeries("rhythm:consistency_calendar_grid", ctx) }
         val headline = calendar.default30dAll3.hitRatePct?.let { pct ->
             "${pct.roundToInt()}% hit · ${calendar.default30dAll3.currentStreak}d streak"
         }
         DomainCard(
             title = "Consistency Calendar",
-            question = "How consistently are you hitting your sleep, HRV, and step targets week after week?",
+            question = "How steadily are you hitting your daily sleep, HRV, and step targets week after week?",
             state = calendar.state,
-            source = "summary.nights (in_bed_h, hrv_ms), summary.sleep_debt (need_h), summary.vitals.hrv.baseline, and summary.activity_daily (steps)",
-            method = "Scores each calendar day from 0 (no data) to 4 (strong) against your sleep need, baseline HRV, and 7,500 daily steps, then combines them into an All 3 score. Switch between 30D, 90D, and ALL to scroll back through your full ring history, and tap any square to inspect that day.",
+            source = "summary.nights (in_bed_h, hrv_ms), summary.sleep_debt (need_h), summary.vitals.hrv.baseline, and summary.activity_daily (verified steps).",
+            method = "Scores each calendar day from 0 (no data) to 4 (strong) against your personal sleep need, baseline HRV, and 7,500 verified steps, combining recorded metrics into an All 3 score without penalizing days where verified steps are null.",
             citation = "Phillips 2017 · Windred 2024",
             headline = headline,
+            allTimeSeries = allTime,
         ) {
             ConsistencyCalendarCardBody(calendar = calendar)
         }

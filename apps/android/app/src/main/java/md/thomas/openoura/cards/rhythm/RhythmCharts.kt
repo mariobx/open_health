@@ -155,6 +155,7 @@ fun CircadianTempClockChart(
         return
     }
 
+    val avgTempF = populated.mapNotNull { it.medianF }.average()
     val allVals = populated.flatMap { listOfNotNull(it.p25F, it.medianF, it.p75F) }
     val rawMin = allVals.min()
     val rawMax = allVals.max()
@@ -167,6 +168,9 @@ fun CircadianTempClockChart(
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ClockLegendDot(colors.ink, "median °F")
             ClockLegendDot(colors.deep.copy(alpha = 0.45f), "night 20 to 06h")
+            if (avgTempF.isFinite()) {
+                ClockLegendDot(colors.muted, "Avg ${"%.1f".format(avgTempF)}°F")
+            }
         }
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -213,6 +217,16 @@ fun CircadianTempClockChart(
                 )
 
                 drawHorizontalGuides(left, right, top, bottom, colors.rule)
+                if (avgTempF.isFinite() && avgTempF in domLo..domHi) {
+                    val yAvg = yTemp(avgTempF)
+                    drawLine(
+                        color = colors.ink2.copy(alpha = 0.62f),
+                        start = Offset(left, yAvg),
+                        end = Offset(right, yAvg),
+                        strokeWidth = 0.95.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f)),
+                    )
+                }
 
                 val runs = splitContiguousRuns(profile.buckets) { it.medianF != null }
                 for (run in runs) {
@@ -290,8 +304,9 @@ fun HrCosinorChart(
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ClockLegendDot(colors.ink, "fitted wave")
+            ClockLegendDot(colors.muted, "Avg ${fit.mesor.roundToInt()} bpm")
             ClockLegendDot(colors.bad, "peak")
-            ClockLegendDot(colors.deep, "nadir")
+            ClockLegendDot(colors.deep, "low")
             if (summary.activityAcrophaseHour != null) {
                 ClockLegendDot(colors.good, "activity peak")
             }
@@ -426,6 +441,9 @@ fun BiphasicHarmonicChart(
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ClockLegendDot(colors.ink, "24h + 12h fit")
             ClockLegendDot(colors.muted, "24h only")
+            summary.mesor?.let { avgM ->
+                ClockLegendDot(colors.good, "Avg ${"%.2f".format(avgM)} MET")
+            }
             if (summary.middayDipHour != null) {
                 ClockLegendDot(colors.bad, "midday dip")
             }
@@ -448,6 +466,19 @@ fun BiphasicHarmonicChart(
             fun yVal(v: Double): Float {
                 val frac = ((v - yMin) / ySpan).coerceIn(0.0, 1.0)
                 return bottom - (plotH * frac).toFloat()
+            }
+
+            summary.mesor?.let { avgM ->
+                if (avgM in yMin..yMax) {
+                    val yAvg = yVal(avgM)
+                    drawLine(
+                        color = colors.good.copy(alpha = 0.55f),
+                        start = Offset(left, yAvg),
+                        end = Offset(right, yAvg),
+                        strokeWidth = 0.9.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f)),
+                    )
+                }
             }
 
             // Observed hourly MET bars
@@ -652,7 +683,7 @@ fun CircadianPhaseDialChart(
             // Center phase-angle readout
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "${fmt(phase.sleepToActivityAngleH, 1)}h",
+                    text = "${fmt(phase.sleepToActivityAngleH, 1).replace('\u2014'.toString(), "n/a")}h",
                     fontFamily = Obs.mono,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
@@ -693,10 +724,14 @@ fun NpcraM10L5Chart(
         return offset < len
     }
 
+    val avgBinMet = bins.average()
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ClockLegendDot(colors.good, "M10 active 10h")
             ClockLegendDot(colors.deep, "L5 quiet 5h")
+            if (avgBinMet.isFinite()) {
+                ClockLegendDot(colors.muted, "Avg ${"%.2f".format(avgBinMet)} MET")
+            }
         }
 
         Canvas(Modifier.fillMaxWidth().height(124.dp)) {
@@ -743,6 +778,16 @@ fun NpcraM10L5Chart(
                     size = Size(max(1.2f, binW * 0.78f), barH),
                 )
             }
+            if (avgBinMet.isFinite() && avgBinMet > 0.0 && avgBinMet < yMax * 0.98) {
+                val yAvg = bottom - (plotH * (avgBinMet / yMax).coerceIn(0.0, 1.0)).toFloat()
+                drawLine(
+                    color = colors.ink2.copy(alpha = 0.65f),
+                    start = Offset(left, yAvg),
+                    end = Offset(right, yAvg),
+                    strokeWidth = 0.95.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f)),
+                )
+            }
         }
 
         ClockHourTicksRow(startPaddingDp = 0)
@@ -764,7 +809,7 @@ fun IsIvGaugeChart(
         // Track 1: Interdaily Stability IS (0.0 .. 1.0, higher = steadier coupling)
         GaugeTrackRow(
             title = "Interdaily stability (IS)",
-            valueText = isVal?.let { "${fmt(it, 2)} · ${summary.stabilityLabel}" } ?: "--",
+            valueText = isVal?.let { "${fmt(it, 2).replace('\u2014'.toString(), "n/a")} · ${summary.stabilityLabel}" } ?: "n/a",
             value = isVal,
             minVal = 0.0,
             maxVal = 1.0,
@@ -780,10 +825,10 @@ fun IsIvGaugeChart(
             },
         )
 
-        // Track 2: Intradaily Variability IV (0.0 .. 2.0, lower = smoother rest-activity)
+        // Track 2: Intradaily Variability IV (0.0 .. 2.0, lower = smoother rest and activity)
         GaugeTrackRow(
             title = "Intradaily variability (IV)",
-            valueText = ivVal?.let { "${fmt(it, 2)} · ${summary.fragmentationLabel}" } ?: "--",
+            valueText = ivVal?.let { "${fmt(it, 2).replace('\u2014'.toString(), "n/a")} · ${summary.fragmentationLabel}" } ?: "n/a",
             value = ivVal,
             minVal = 0.0,
             maxVal = 2.0,
@@ -1020,6 +1065,7 @@ fun DailyPeakDriftChart(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             AxisTick(recent.first().date.takeLast(5), align = TextAlign.Start)
+            AxisTick("Avg ${formatClockHm(meanH)}", align = TextAlign.Center)
             if (recent.size > 1) {
                 AxisTick(recent.last().date.takeLast(5), align = TextAlign.End)
             }

@@ -28,6 +28,7 @@ import md.thomas.openoura.cards.core.StatRow
 import md.thomas.openoura.ui.Obs
 import md.thomas.openoura.ui.RangeTrack
 import md.thomas.openoura.ui.fmt
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -35,12 +36,15 @@ import kotlin.math.roundToInt
  * The 13 Quiet Ink Data tab cards for the Body domain.
  *
  * Sections:
- * - Temperature (5 cards: 2 Day-1 live, 3 nightly)
+ * - Temperature (5 cards: 2 Day 1 live, 3 nightly)
  * - Breathing (2 cards)
  * - Oxygen (2 cards)
  * - Symptoms (1 card)
- * - Build (3 Day-1 profile cards)
+ * - Build (3 Day 1 profile cards)
  */
+
+private fun fmtClean(value: Double?, decimals: Int = 1): String =
+    fmt(value, decimals).replace('\u2014'.toString(), "n/a")
 
 @Composable
 private fun StatusLine(
@@ -88,7 +92,10 @@ private fun CaveatText(text: String) {
 // ── Section 1: Temperature ──────────────────────────────────────────────────────────────────
 
 @Composable
-fun LiveSkinTempCard(data: LiveSkinTempResult) {
+fun LiveSkinTempCard(
+    data: LiveSkinTempResult,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     val dotTone = when (data.peripheralBand) {
         "warm periphery" -> colors.bad
@@ -99,19 +106,20 @@ fun LiveSkinTempCard(data: LiveSkinTempResult) {
         when {
             mins < 1.5 -> "just synced"
             mins < 90.0 -> "${mins.roundToInt()}m ago"
-            else -> "${"%.1f".format(mins / 60.0)}h ago"
+            else -> "${"%.1f".format(Locale.US, mins / 60.0)}h ago"
         }
     }
     val dayContext = if (data.isToday) "today" else (data.dayLabel ?: "latest day")
 
     DomainCard(
         title = "Live Skin Temp",
-        question = "What is your finger skin temperature right now and today's range?",
+        question = "What is your finger skin temperature right now, and how far has it swung today?",
         state = data.state,
-        source = "Raw ring telemetry tempsC (tags 70 temp_event, 105 temp_period).",
-        method = "Converts valid readings (20 to 43°C) to °F for the latest calendar day. Reports today's low, median, high, and trailing 60 minute rate of change (°F/hr) when readings span at least 5 minutes.",
-        citation = "Kräuchi 2007",
-        headline = data.latestF?.let { "${fmt(it, 1)}°F" },
+        source = "Raw ring thermistor telemetry (tags 70 temp_event and 105 temp_period, displayed in °F).",
+        method = "Converts valid skin readings (68.0 to 109.4°F) to °F on your latest calendar day, reporting today's low, median, high, and trailing 60 minute warming or cooling rate in °F/hr across spans of 5+ minutes.",
+        citation = "Kräuchi 2007 · Kistler 1998",
+        headline = data.latestF?.let { "${fmtClean(it, 1)}°F" },
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             StatusLine(
@@ -122,10 +130,10 @@ fun LiveSkinTempCard(data: LiveSkinTempResult) {
             LiveSkinTempGaugeChart(data)
             StatRow(
                 listOf(
-                    "low" to (data.dayMinF?.let { "${fmt(it, 1)}°F" } ?: "—"),
-                    "median" to (data.dayMedianF?.let { "${fmt(it, 1)}°F" } ?: "—"),
-                    "high" to (data.dayMaxF?.let { "${fmt(it, 1)}°F" } ?: "—"),
-                    "rate" to (data.rateFPerHour?.let { "${fmtSignedF(it, 1)}/h" } ?: "—"),
+                    "low" to (data.dayMinF?.let { "${fmtClean(it, 1)}°F" } ?: "n/a"),
+                    "median" to (data.dayMedianF?.let { "${fmtClean(it, 1)}°F" } ?: "n/a"),
+                    "high" to (data.dayMaxF?.let { "${fmtClean(it, 1)}°F" } ?: "n/a"),
+                    "rate" to (data.rateFPerHour?.let { "${fmtSignedF(it, 1)}/h" } ?: "n/a"),
                 )
             )
         }
@@ -133,20 +141,24 @@ fun LiveSkinTempCard(data: LiveSkinTempResult) {
 }
 
 @Composable
-fun RawThermalTraceCard(data: RawThermalCardData) {
+fun RawThermalTraceCard(
+    data: RawThermalCardData,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val t = data.summary
     DomainCard(
         title = "Raw Thermal Trace",
-        question = "How has your skin temperature moved across all synced readings?",
+        question = "How has your finger skin temperature moved across all synced readings?",
         state = data.state,
-        source = "Raw ring telemetry tempsC (tags 70 temp_event, 105 temp_period).",
-        method = "Keeps valid readings (20 to 43°C), converts them to °F in time order, computes min, median, max, and middle 50% spread (IQR), and downsamples evenly to at most 120 points.",
-        citation = "Ring Telemetry",
-        headline = t.medianF?.let { "${fmt(it, 1)}°F" },
+        source = "Raw ring thermistor telemetry (tags 70 temp_event and 105 temp_period, displayed in °F).",
+        method = "Keeps valid finger skin readings (68.0 to 109.4°F) in time order, computes min, median, max, and middle 50% spread (IQR) in °F, and downsamples evenly to at most 120 points.",
+        citation = "Kräuchi 2007 · Harding 2019",
+        headline = t.medianF?.let { "${fmtClean(it, 1)}°F" },
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             StatusLine(
-                label = t.spanHours?.let { "${fmt(it, 1)}h continuous span" } ?: "continuous stream",
+                label = t.spanHours?.let { "${fmtClean(it, 1)}h continuous span" } ?: "continuous stream",
                 dotColor = Obs.colors.chart,
                 trailing = "n=${t.sampleCount} readings",
             )
@@ -172,41 +184,52 @@ fun NightlyTempDeviationCard(
     } else {
         "maturing (${data.latestPriorCount}/14 prior)"
     }
+    val avgDelta = if (data.driftPoints.isNotEmpty()) {
+        data.driftPoints.map { it.deltaF }.average()
+    } else {
+        null
+    }
 
     DomainCard(
         title = "Nightly Temp Deviation",
-        question = "How far is your nightly skin temperature from your usual baseline?",
+        question = "How many degrees °F warmer or cooler did you sleep compared with your usual baseline?",
         state = data.state,
-        source = "Summary nights skin_temp (°C, primary sleep per wake date).",
-        method = "Converts nightly skin temperature to °F and compares each night against your median from up to 30 prior days (excluding tonight). Flags shifts outside your usual range at ±0.9°F (±0.5°C) or at least 2.0 MAD scaled standard deviations (1.4826 × MAD).",
+        source = "summary.nights skin_temp (primary sleep per wake date, displayed in °F).",
+        method = "Compares each night's sleeping finger temperature in °F against your median from up to 30 prior days (excluding tonight). Flags shifts outside your usual band at ±0.9°F or at least 2.0 MAD scaled standard deviations (1.4826 * MAD).",
         citation = "Mason 2022",
-        headline = fmtSignedF(data.latestDeltaF, 1),
+        headline = data.latestDeltaF?.let { fmtSignedF(it, 1) },
         allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             StatusLine(
                 label = data.status ?: "within usual range",
                 dotColor = dotTone,
-                trailing = maturityNote,
+                trailing = listOfNotNull(
+                    avgDelta?.let { "Avg ${fmtSignedF(it, 1)}" },
+                    maturityNote,
+                ).joinToString(" · "),
             )
             ThermalDriftBarsChart(points = data.driftPoints)
             StatRow(
                 listOf(
-                    "latest" to (data.latestTempF?.let { "${fmt(it, 1)}°F" } ?: "—"),
-                    "baseline" to (data.latestBaselineF?.let { "${fmt(it, 1)}°F" } ?: "—"),
-                    "mad z" to (data.latestRobustZ?.let { "%+.1fσ".format(it) } ?: "—"),
+                    "latest" to (data.latestTempF?.let { "${fmtClean(it, 1)}°F" } ?: "n/a"),
+                    "baseline" to (data.latestBaselineF?.let { "${fmtClean(it, 1)}°F" } ?: "n/a"),
+                    "mad z" to (data.latestRobustZ?.let { "%+.1fσ".format(Locale.US, it) } ?: "n/a"),
                     "nights" to "${data.validNights}",
                 )
             )
             if (data.outsideUsualRange) {
-                CaveatText("Wellness shift indicator only, not a fever or medical diagnosis.")
+                CaveatText("Wellness shift check only, not an oral fever thermometer or medical diagnosis.")
             }
         }
     }
 }
 
 @Composable
-fun ThermalStabilityCard(data: ThermalStabilityResult) {
+fun ThermalStabilityCard(
+    data: ThermalStabilityResult,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     val dotTone = when {
         data.warmStreakNights >= 3 -> colors.bad
@@ -215,16 +238,17 @@ fun ThermalStabilityCard(data: ThermalStabilityResult) {
         else -> colors.chart
     }
     val headline = data.slopeFPerWeek?.let { "${fmtSignedF(it, 1)}/wk" }
-        ?: data.sdF?.let { "±${fmt(it, 2)}°F" }
+        ?: data.sdF?.let { "±${fmtClean(it, 2)}°F" }
 
     DomainCard(
         title = "Thermal Stability & Slope",
-        question = "Is your nightly skin temperature steady or drifting this week?",
+        question = "Is your nightly skin temperature holding steady or drifting across the week?",
         state = data.state,
-        source = "Summary nights skin_temp (°C, primary sleep per wake date).",
-        method = "Measures night to night spread (SD and IQR in °F) over the last 14 nights. Fits a straight trend line over the past 7 days (minimum 4 nights) to report drift in °F/week, and counts consecutive warm nights at +0.5°F or higher over baseline.",
+        source = "summary.nights skin_temp (primary sleep per wake date, displayed in °F).",
+        method = "Measures night to night spread (SD and IQR in °F) across your last 14 nights, fits a 7 day trend line (minimum 4 nights) to report drift in °F/week, and counts consecutive warm nights at +0.5°F or higher above baseline.",
         citation = "Maijala 2019 · Mason 2022",
         headline = headline,
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             StatusLine(
@@ -235,9 +259,9 @@ fun ThermalStabilityCard(data: ThermalStabilityResult) {
             ThermalStabilityChart(data)
             StatRow(
                 listOf(
-                    "14d sd" to (data.sdF?.let { "${fmt(it, 2)}°F" } ?: "—"),
-                    "14d iqr" to (data.iqrF?.let { "${fmt(it, 2)}°F" } ?: "—"),
-                    "7d slope" to (data.slopeFPerWeek?.let { "${fmtSignedF(it, 1)}/wk" } ?: "—"),
+                    "14d sd" to (data.sdF?.let { "${fmtClean(it, 2)}°F" } ?: "n/a"),
+                    "14d iqr" to (data.iqrF?.let { "${fmtClean(it, 2)}°F" } ?: "n/a"),
+                    "7d slope" to (data.slopeFPerWeek?.let { "${fmtSignedF(it, 1)}/wk" } ?: "n/a"),
                     "warm streak" to "${data.warmStreakNights}d",
                 )
             )
@@ -246,7 +270,10 @@ fun ThermalStabilityCard(data: ThermalStabilityResult) {
 }
 
 @Composable
-fun OvernightTempCurveCard(data: OvernightTempCurveResult) {
+fun OvernightTempCurveCard(
+    data: OvernightTempCurveResult,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     val hasComposite = data.compositeMedianF.size >= 2
     val phaseNote = if (hasComposite) {
@@ -257,16 +284,17 @@ fun OvernightTempCurveCard(data: OvernightTempCurveResult) {
 
     DomainCard(
         title = "Overnight Temp Curve",
-        question = "How does your skin temperature warm at sleep onset and cool before waking?",
+        question = "How did your finger warm up as you fell asleep and cool down before you woke?",
         state = data.state,
-        source = "Latest primary night series.temp (°C) and series.temp_span coverage.",
-        method = "Converts overnight finger skin temperatures to °F and splits the night into sleep onset (first 25%), plateau (middle 50%), and before waking (final 25%) following Kräuchi (2007). Respects temp_span coverage and overlays a 20 bin personal median curve once 3+ nights exist.",
-        citation = "Kräuchi 2007",
-        headline = data.plateauMedianF?.let { "${fmt(it, 1)}°F" },
+        source = "Latest primary night series.temp (displayed in °F) and series.temp_span coverage.",
+        method = "Converts overnight finger temperatures to °F and splits the night into sleep onset warming (first 25%), middle sleep plateau (middle 50%), and pre wake cooling (final 25%) following Kräuchi (2007), overlaying a 20 bin personal median curve once 3+ nights exist.",
+        citation = "Kräuchi 2007 · Harding 2019",
+        headline = data.plateauMedianF?.let { "${fmtClean(it, 1)}°F" },
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             StatusLine(
-                label = data.amplitudeF?.let { "${fmt(it, 1)}°F overnight range" } ?: "overnight profile",
+                label = data.amplitudeF?.let { "${fmtClean(it, 1)}°F overnight range" } ?: "overnight profile",
                 dotColor = colors.chart,
                 trailing = phaseNote,
             )
@@ -274,9 +302,9 @@ fun OvernightTempCurveCard(data: OvernightTempCurveResult) {
             StatRow(
                 listOf(
                     "onset" to fmtSignedF(data.onsetChangeF, 1),
-                    "plateau" to (data.plateauMedianF?.let { "${fmt(it, 1)}°F" } ?: "—"),
+                    "plateau" to (data.plateauMedianF?.let { "${fmtClean(it, 1)}°F" } ?: "n/a"),
                     "pre wake" to fmtSignedF(data.preWakeChangeF, 1),
-                    "peak at" to (data.peakFraction?.let { "${(it * 100.0).roundToInt()}%" } ?: "—"),
+                    "peak at" to (data.peakFraction?.let { "${(it * 100.0).roundToInt()}%" } ?: "n/a"),
                 )
             )
         }
@@ -299,12 +327,12 @@ fun NocturnalBreathRateCard(
 
     DomainCard(
         title = "Nocturnal Breath Rate",
-        question = "How fast are you breathing during sleep compared to your usual baseline?",
+        question = "How many breaths per minute did you average asleep compared with your usual baseline?",
         state = data.state,
-        source = "Summary nights breath_rate (median overnight breaths/min).",
-        method = "Keeps valid sleep rates (6 to 40 br/min), compares the latest night against your prior 30 day median, and plots against the typical healthy adult sleep range (12 to 20 br/min).",
+        source = "summary.nights breath_rate (median sleeping breaths per minute).",
+        method = "Keeps valid sleeping rates (6 to 40 br/min), compares last night against your prior 30 day median, and plots against the typical healthy adult sleep band (12 to 20 br/min).",
         citation = "Natarajan 2021 · Chourpiliadis 2023",
-        headline = data.latestRpm?.let { "${fmt(it, 1)} br/m" },
+        headline = data.latestRpm?.let { "${fmtClean(it, 1)} br/m" },
         allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -316,10 +344,10 @@ fun NocturnalBreathRateCard(
             RespiratoryRateTrendChart(data)
             StatRow(
                 listOf(
-                    "baseline" to (data.causalBaselineRpm?.let { "${fmt(it, 1)}" } ?: "—"),
-                    "vs base" to (data.deltaFromBaselineRpm?.let { fmtSignedValue(it, "br/m", 1) } ?: "—"),
-                    "min" to (data.minRpm?.let { fmt(it, 1) } ?: "—"),
-                    "max" to (data.maxRpm?.let { fmt(it, 1) } ?: "—"),
+                    "baseline" to (data.causalBaselineRpm?.let { fmtClean(it, 1) } ?: "n/a"),
+                    "vs base" to (data.deltaFromBaselineRpm?.let { fmtSignedValue(it, "br/m", 1) } ?: "n/a"),
+                    "min" to (data.minRpm?.let { fmtClean(it, 1) } ?: "n/a"),
+                    "max" to (data.maxRpm?.let { fmtClean(it, 1) } ?: "n/a"),
                 )
             )
         }
@@ -327,7 +355,10 @@ fun NocturnalBreathRateCard(
 }
 
 @Composable
-fun BreathRateStabilityCard(data: RespiratoryStabilityResult) {
+fun BreathRateStabilityCard(
+    data: RespiratoryStabilityResult,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     val dotTone = when {
         data.sustainedShift -> colors.bad
@@ -337,12 +368,13 @@ fun BreathRateStabilityCard(data: RespiratoryStabilityResult) {
 
     DomainCard(
         title = "Breath Rate Stability",
-        question = "How steady is your overnight breathing rate from night to night?",
+        question = "How steady is your sleeping breath rate from night to night?",
         state = data.state,
-        source = "Summary nights breath_rate (median overnight breaths/min).",
-        method = "Computes 14 night spread (SD, IQR, and CV%) and compares your last 3 nights against your prior 30 day median, highlighting sustained shifts of +1.5 br/min or more.",
+        source = "summary.nights breath_rate (median sleeping breaths per minute).",
+        method = "Computes 14 night spread (SD, IQR, and CV%) and compares your last 3 nights against your strictly preceding 30 day median, highlighting sustained rises of +1.5 br/min or more.",
         citation = "Miller 2020 · Natarajan 2021",
-        headline = data.sdRpm?.let { "±${fmt(it, 2)} br/m" },
+        headline = data.sdRpm?.let { "±${fmtClean(it, 2)} br/m" },
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             StatusLine(
@@ -353,14 +385,14 @@ fun BreathRateStabilityCard(data: RespiratoryStabilityResult) {
             RespiratoryDeltaCorridorChart(data)
             StatRow(
                 listOf(
-                    "14d sd" to (data.sdRpm?.let { "${fmt(it, 2)}" } ?: "—"),
-                    "14d iqr" to (data.iqrRpm?.let { "${fmt(it, 2)}" } ?: "—"),
-                    "cv" to (data.cvPct?.let { "${fmt(it, 1)}%" } ?: "—"),
-                    "3d shift" to (data.recent3NightShiftRpm?.let { fmtSignedValue(it, "", 1).trim() } ?: "—"),
+                    "14d sd" to (data.sdRpm?.let { fmtClean(it, 2) } ?: "n/a"),
+                    "14d iqr" to (data.iqrRpm?.let { fmtClean(it, 2) } ?: "n/a"),
+                    "cv" to (data.cvPct?.let { "${fmtClean(it, 1)}%" } ?: "n/a"),
+                    "3d shift" to (data.recent3NightShiftRpm?.let { fmtSignedValue(it, "", 1).trim() } ?: "n/a"),
                 )
             )
             if (data.sustainedShift) {
-                CaveatText("Sustained shift above your usual range. Wellness indicator only, not a diagnosis.")
+                CaveatText("Sustained rise above your usual sleeping rate. Wellness trend indicator only, not a diagnosis.")
             }
         }
     }
@@ -382,68 +414,77 @@ fun BloodOxygenSummaryCard(
 
     DomainCard(
         title = "Nightly Blood Oxygen",
-        question = "What are your overnight blood oxygen average, low point, and time in band?",
+        question = "How did your overnight blood oxygen compare with your own personal ring median?",
         state = data.state,
-        source = "Summary nights spo2_mean and series.spo2 (%).",
-        method = "Keeps valid readings (70 to 100%) and reports your latest nightly average SpO2, overnight low point, personal multi night median, share at or above 95%, and wearable T90 (share below 90%).",
+        source = "summary.nights spo2_mean and series.spo2 from uncalibrated Ring 5 red to infrared light ratios (spo2_r_pi_event).",
+        method = "Converts raw red to infrared light ratios with an uncalibrated generic quadratic curve (105.2 - 5.1*R - 13.4*R²) and reports your nightly average, overnight low, personal multi night median, share at 95% or higher, and time below 90% (T90).",
         citation = "Gries & Brooks 1996",
-        headline = data.latestMeanPct?.let { "${fmt(it, 0)}%" },
+        headline = data.latestMeanPct?.let { "${fmtClean(it, 0)}%" },
         allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             StatusLine(
-                label = data.status ?: "typical nocturnal range",
+                label = "${data.status ?: "typical nocturnal range"} · uncalibrated curve",
                 dotColor = dotTone,
                 trailing = "n=${data.validNights} nights",
             )
             BloodOxygenRangeChart(data)
             StatRow(
                 listOf(
-                    "min nadir" to (data.latestMinPct?.let { "${fmt(it, 0)}%" } ?: "—"),
-                    "median" to (data.personalMedianPct?.let { "${fmt(it, 1)}%" } ?: "—"),
-                    "≥95%" to (data.latestPctAtOrAbove95?.let { "${fmt(it, 0)}%" } ?: "—"),
-                    "<90% (t90)" to (data.latestT90Pct?.let { "${fmt(it, 1)}%" } ?: "—"),
+                    "min low" to (data.latestMinPct?.let { "${fmtClean(it, 0)}%" } ?: "n/a"),
+                    "my median" to (data.personalMedianPct?.let { "${fmtClean(it, 1)}%" } ?: "n/a"),
+                    ">=95%" to (data.latestPctAtOrAbove95?.let { "${fmtClean(it, 0)}%" } ?: "n/a"),
+                    "<90% (t90)" to (data.latestT90Pct?.let { "${fmtClean(it, 1)}%" } ?: "n/a"),
                 )
+            )
+            CaveatText(
+                "Uncalibrated Ring 5 red to infrared light curve: a 92% to 93% reading here can sit several points lower than a medical fingertip oximeter. Read night to night shifts against your own median rather than treating this as an absolute clinical number."
             )
         }
     }
 }
 
 @Composable
-fun OvernightOxygenDipsCard(data: OvernightOxygenDipsResult) {
+fun OvernightOxygenDipsCard(
+    data: OvernightOxygenDipsResult,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     val dotTone = when {
         data.dipCount == 0 -> colors.good
         data.dipsPerHour != null && data.dipsPerHour >= 5.0 -> colors.bad
         else -> colors.chart
     }
-    val headline = data.dipsPerHour?.let { "${fmt(it, 1)} /hr" } ?: "${data.dipCount} dips"
+    val headline = data.dipsPerHour?.let { "${fmtClean(it, 1)} /hr" } ?: "${data.dipCount} dips"
 
     DomainCard(
         title = "Overnight O2 Dips",
-        question = "How many temporary blood oxygen dips happened while you slept?",
+        question = "How many temporary 3% blood oxygen drops showed up across your sleep trace?",
         state = data.state,
-        source = "Latest primary night series.spo2 (%) and in_bed_h.",
+        source = "Latest primary night series.spo2 (%) from Ring 5 optical ratios and in_bed_h.",
         method = "Counts temporary drops of 3% or more below a rolling 10 sample 90th percentile baseline until recovery, then divides total dips by hours in bed.",
         citation = "Berry 2012 · Chung 2012",
         headline = headline,
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             StatusLine(
-                label = if (data.dipCount == 0) "no ≥3% drops detected" else "${data.dipCount} wearable ≥3% dips",
+                label = if (data.dipCount == 0) "no >=3% drops detected" else "${data.dipCount} relative >=3% dips",
                 dotColor = dotTone,
-                trailing = data.durationHours?.let { "${fmt(it, 1)}h window" } ?: "n=${data.samples.size} pts",
+                trailing = data.durationHours?.let { "${fmtClean(it, 1)}h window" } ?: "n=${data.samples.size} pts",
             )
             OvernightOxygenDipsChart(data)
             StatRow(
                 listOf(
                     "dips" to "${data.dipCount}",
-                    "est. /hr" to (data.dipsPerHour?.let { fmt(it, 1) } ?: "—"),
-                    "max drop" to (data.deepestDropPct?.let { "-${fmt(it, 0)}%" } ?: "0%"),
-                    "lowest" to (data.lowestNadirPct?.let { "${fmt(it, 0)}%" } ?: "—"),
+                    "est. /hr" to (data.dipsPerHour?.let { fmtClean(it, 1) } ?: "n/a"),
+                    "max drop" to (data.deepestDropPct?.let { "-${fmtClean(it, 0)}%" } ?: "0%"),
+                    "lowest" to (data.lowestNadirPct?.let { "${fmtClean(it, 0)}%" } ?: "n/a"),
                 )
             )
-            CaveatText("Wearable PPG estimate only. This is not a clinical Oxygen Desaturation Index (ODI) or sleep apnea diagnosis.")
+            CaveatText(
+                "Uncalibrated Ring 5 optical estimate: counts relative 3% dips against your rolling sleep level. Finger motion or cold hands can mimic dips, and this is not a clinical Oxygen Desaturation Index or sleep apnea test."
+            )
         }
     }
 }
@@ -451,26 +492,31 @@ fun OvernightOxygenDipsCard(data: OvernightOxygenDipsResult) {
 // ── Section 4: Symptoms ─────────────────────────────────────────────────────────────────────
 
 @Composable
-fun SymptomRadarCard(data: SymptomRadarResult) {
+fun SymptomRadarCard(
+    data: SymptomRadarResult,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     val dotTone = when (data.statusCode) {
         "MAJOR_SIGNS" -> colors.alert
         "MINOR_SIGNS" -> colors.bad
         else -> colors.good
     }
+    val sourceLabel = data.sourceKind.replace("on-device", "on device").replace("z-score", "z score")
 
     DomainCard(
         title = "Symptom Radar",
-        question = "Are multiple overnight body signals outside your usual range today?",
+        question = "Did multiple overnight body signals move outside your usual range together?",
         state = data.state,
-        source = "Summary activeSymptoms (uses the on device model when present, else local baseline checks).",
-        method = "Checks four overnight signals (skin temperature offset in ±°F, breathing rate, lowest resting HR, and HRV) against each signal's prior personal median and MAD scaled spread (1.4826 × MAD).",
-        citation = "Mishra 2020 · Radin 2020",
+        source = "summary.activeSymptoms (on device model when bundled, else local causal baseline checks).",
+        method = "Checks four overnight signals (skin temperature offset in °F, sleeping breath rate, lowest resting HR, and HRV) against each signal's prior personal median and MAD scaled spread (1.4826 * MAD).",
+        citation = "Mishra 2020 · Radin 2020 · Mason 2022",
         headline = data.headline,
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             StatusLine(
-                label = "${data.flaggedCount}/${data.totalCount} signals shifted · ${data.sourceKind}",
+                label = "${data.flaggedCount}/${data.totalCount} signals shifted · $sourceLabel",
                 dotColor = dotTone,
                 trailing = data.date?.takeLast(5) ?: "${data.daysWithData}d base",
             )
@@ -485,7 +531,6 @@ fun SymptomRadarCard(data: SymptomRadarResult) {
                 )
             }
 
-            // Composite strain score bar (0..100%)
             data.scorePct?.let { pct ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -509,9 +554,8 @@ fun SymptomRadarCard(data: SymptomRadarResult) {
                 }
             }
 
-            // Per-biomarker tracks in US Imperial units
             for (b in data.biomarkers) {
-                val zText = b.zScore?.let { " · %+.1fσ".format(it) } ?: ""
+                val zText = b.zScore?.let { " · %+.1fσ".format(Locale.US, it) } ?: ""
                 val dirText = b.directionLabel?.let { " · $it" } ?: ""
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -522,7 +566,7 @@ fun SymptomRadarCard(data: SymptomRadarResult) {
                             color = colors.ink2,
                         )
                         Text(
-                            text = "${b.formattedValue}$zText$dirText",
+                            text = "${b.formattedValue.replace('\u2014'.toString(), "n/a")}$zText$dirText",
                             fontFamily = Obs.mono,
                             fontSize = 11.sp,
                             fontWeight = if (b.outsideUsualRange) FontWeight.Medium else FontWeight.Normal,
@@ -539,17 +583,20 @@ fun SymptomRadarCard(data: SymptomRadarResult) {
             }
 
             CaveatText(
-                (data.basis?.let { "Basis: $it. " } ?: "") +
-                    "Wellness check over noisy overnight biometrics, not a medical diagnosis."
+                (data.basis?.let { "Basis: ${it.replace('\u2014', ' ')}. " } ?: "") +
+                    "Wellness check over overnight biometrics, not a medical diagnosis."
             )
         }
     }
 }
 
-// ── Section 5: Build (Day-1 Live from Profile) ──────────────────────────────────────────────
+// ── Section 5: Build (Day 1 Live from Profile) ──────────────────────────────────────────────
 
 @Composable
-fun BodyMassRangeCard(data: BodyMassRangeResult) {
+fun BodyMassRangeCard(
+    data: BodyMassRangeResult,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     val dotTone = when (data.bmiBand) {
         WhoBmiBand.HEALTHY -> colors.good
@@ -561,81 +608,89 @@ fun BodyMassRangeCard(data: BodyMassRangeResult) {
     val heightStr = if (data.heightFeet != null && data.heightInches != null) {
         "${data.heightFeet}' ${data.heightInches}\""
     } else {
-        "—"
+        "n/a"
     }
     val healthyRangeStr = if (data.healthyMinLbs != null && data.healthyMaxLbs != null) {
-        "${data.healthyMinLbs.roundToInt()}-${data.healthyMaxLbs.roundToInt()} lbs"
+        "${data.healthyMinLbs.roundToInt()} to ${data.healthyMaxLbs.roundToInt()} lbs"
     } else {
-        "—"
+        "n/a"
     }
     val devineStr = when {
         data.devineRefLbs != null -> "${data.devineRefLbs.roundToInt()} lbs"
         data.devineFemaleLbs != null && data.devineMaleLbs != null ->
-            "${data.devineFemaleLbs.roundToInt()}-${data.devineMaleLbs.roundToInt()} lbs"
-        else -> "—"
+            "${data.devineFemaleLbs.roundToInt()} to ${data.devineMaleLbs.roundToInt()} lbs"
+        else -> "n/a"
     }
 
     DomainCard(
         title = "Body Mass & Range",
-        question = "Where does your weight sit on the BMI scale and healthy weight range?",
+        question = "Where does your profile weight in lbs sit on the BMI scale and healthy range?",
         state = data.state,
-        source = "Profile height_m, weight_kg, and sex (shown in ft/in and lbs).",
-        method = "Computes Body Mass Index (kg/m²) with WHO (2000) bands, the 18.5 to 24.9 healthy weight range in lbs for your height, and Devine (1974) clinical reference weight.",
+        source = "Profile height, weight, and sex (displayed in ft/in and lbs).",
+        method = "Computes Body Mass Index from your profile weight and height alongside WHO (2000) bands, maps the 18.5 to 24.9 healthy BMI band into lbs for your height, and shows Devine (1974) clinical reference weight in lbs.",
         citation = "WHO 2000 · Devine 1974",
-        headline = data.bmi?.let { "${fmt(it, 1)} BMI" },
+        headline = data.bmi?.let { "${fmtClean(it, 1)} BMI" },
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             StatusLine(
                 label = data.bmiBand?.label ?: "BMI",
                 dotColor = dotTone,
-                trailing = "$heightStr · ${data.weightLbs?.let { "${it.roundToInt()} lbs" } ?: "—"}",
+                trailing = "$heightStr · ${data.weightLbs?.let { "${it.roundToInt()} lbs" } ?: "n/a"}",
             )
             WhoBmiScaleBar(data)
             StatRow(
                 listOf(
                     "height" to heightStr,
-                    "weight" to (data.weightLbs?.let { "${it.roundToInt()} lbs" } ?: "—"),
+                    "weight" to (data.weightLbs?.let { "${it.roundToInt()} lbs" } ?: "n/a"),
                     "who range" to healthyRangeStr,
                     "devine ref" to devineStr,
                 )
             )
-            CaveatText("BMI scales weight to height and does not separate muscle mass from body fat.")
+            CaveatText("BMI scales weight against height only and cannot separate muscle mass from body fat.")
         }
     }
 }
 
 @Composable
-fun RestingMetabolismCard(data: RestingMetabolismResult) {
+fun RestingMetabolismCard(
+    data: RestingMetabolismResult,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     val bsaNote = data.bsaVsClinicalRefPct?.let { pct ->
         val sign = if (pct >= 0.0) "+" else "-"
-        "$sign${"%.0f".format(abs(pct))}% vs 1.73 m² ref"
+        "$sign${"%.0f".format(Locale.US, abs(pct))}% vs 18.6 ft² ref"
+    }
+    val kcalPerFt2Hr = if (data.bmrCalPerHour != null && data.bsaFt2 != null && data.bsaFt2 > 0.0) {
+        data.bmrCalPerHour / data.bsaFt2
+    } else {
+        null
     }
 
     DomainCard(
         title = "Resting Metabolism & BSA",
-        question = "How many calories does your body burn at complete rest?",
+        question = "How many kcal per day does your body burn at complete rest?",
         state = data.state,
-        source = "Profile height_m, weight_kg, age, and sex.",
-        method = "Estimates Basal Metabolic Rate with Mifflin-St Jeor (1990) in cal/day and Body Surface Area with Mosteller (1987) in ft² and m², plus resting burn per square meter per hour.",
+        source = "Profile height (ft/in), weight (lbs), age, and sex.",
+        method = "Estimates Basal Metabolic Rate with Mifflin-St Jeor (1990) in kcal/day and Body Surface Area with Mosteller (1987) in ft², plus resting burn per pound and per square foot.",
         citation = "Mifflin-St Jeor 1990 · Mosteller 1987",
-        headline = data.bmrCalPerDay?.let { "%,d cal/d".format(it.roundToInt()) },
+        headline = data.bmrCalPerDay?.let { "%,d kcal/d".format(Locale.US, it.roundToInt()) },
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             StatusLine(
-                label = data.bsaFt2?.let {
-                    "BSA ${fmt(it, 1)} ft² (${fmt(data.bsaM2, 2)} m²)"
-                } ?: "resting baseline",
+                label = data.bsaFt2?.let { "BSA ${fmtClean(it, 1)} ft²" } ?: "resting baseline",
                 dotColor = colors.chart,
                 trailing = bsaNote,
             )
             BsaReferenceGauge(data)
             StatRow(
                 listOf(
-                    "bmr / hr" to (data.bmrCalPerHour?.let { "${fmt(it, 0)} cal" } ?: "—"),
-                    "per lb / d" to (data.bmrCalPerLbDay?.let { "${fmt(it, 1)} cal" } ?: "—"),
-                    "bsa ft²" to (data.bsaFt2?.let { fmt(it, 1) } ?: "—"),
-                    "cal/m²/h" to (data.bmrPerM2PerHour?.let { fmt(it, 1) } ?: "—"),
+                    "bmr / hr" to (data.bmrCalPerHour?.let { "${fmtClean(it, 0)} kcal" } ?: "n/a"),
+                    "per lb / d" to (data.bmrCalPerLbDay?.let { "${fmtClean(it, 1)} kcal" } ?: "n/a"),
+                    "bsa ft²" to (data.bsaFt2?.let { fmtClean(it, 1) } ?: "n/a"),
+                    "kcal/ft²/h" to (kcalPerFt2Hr?.let { fmtClean(it, 2) } ?: "n/a"),
                 )
             )
             if (data.sexMidpointUsed) {
@@ -646,34 +701,38 @@ fun RestingMetabolismCard(data: RestingMetabolismResult) {
 }
 
 @Composable
-fun BodyCompartmentsCard(data: BodyCompartmentsResult) {
+fun BodyCompartmentsCard(
+    data: BodyCompartmentsResult,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
 
     DomainCard(
         title = "Body Compartments",
-        question = "How much of your weight is estimated as lean mass, body water, and fat?",
+        question = "How much of your weight is estimated as lean mass in lbs, body water, and fat?",
         state = data.state,
-        source = "Profile height_m, weight_kg, age, and sex.",
-        method = "Uses three standard body size equations: Boer (1984) for lean body mass, Watson (1980) for total body water, and Deurenberg (1991) for adult body fat percentage.",
+        source = "Profile height (ft/in), weight (lbs), age, and sex.",
+        method = "Applies three standard body size equations in US units: Boer (1984) for lean body mass in lbs, Watson (1980) for total body water in US gallons, and Deurenberg (1991) for adult body fat share.",
         citation = "Boer 1984 · Watson 1980 · Deurenberg 1991",
         headline = data.leanMassLbs?.let { "${it.roundToInt()} lbs lean" },
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             StatusLine(
-                label = if (data.sexMidpointUsed) "sex midpoint equation estimates" else "clinical equation estimates",
+                label = if (data.sexMidpointUsed) "sex midpoint equation estimates" else "profile equation estimates",
                 dotColor = colors.chart,
-                trailing = data.totalBodyWaterLiters?.let { "TBW ${fmt(it, 1)} L" },
+                trailing = data.totalBodyWaterGallons?.let { "TBW ${fmtClean(it, 1)} gal" },
             )
             BodyCompartmentBars(data)
             StatRow(
                 listOf(
-                    "lean mass" to (data.leanMassLbs?.let { "${it.roundToInt()} lbs" } ?: "—"),
-                    "lean %" to (data.leanMassPct?.let { "${fmt(it, 0)}%" } ?: "—"),
-                    "water" to (data.totalBodyWaterGallons?.let { "${fmt(it, 1)} gal" } ?: "—"),
-                    "fat est." to (data.deurenbergBodyFatPct?.let { "${fmt(it, 1)}%" } ?: "—"),
+                    "lean mass" to (data.leanMassLbs?.let { "${it.roundToInt()} lbs" } ?: "n/a"),
+                    "lean %" to (data.leanMassPct?.let { "${fmtClean(it, 0)}%" } ?: "n/a"),
+                    "water" to (data.totalBodyWaterGallons?.let { "${fmtClean(it, 1)} gal" } ?: "n/a"),
+                    "fat est." to (data.deurenbergBodyFatPct?.let { "${fmtClean(it, 1)}%" } ?: "n/a"),
                 )
             )
-            CaveatText("Estimates from height, weight, age, and sex only, not a direct DEXA or bioimpedance scan.")
+            CaveatText("Profile estimates from height, weight, age, and sex only, not a direct DEXA or bioimpedance scan.")
         }
     }
 }

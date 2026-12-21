@@ -458,7 +458,7 @@ private fun bucketMotionPeriods(points: List<RawMotionLevelPoint>, maxBars: Int)
     return out
 }
 
-// ── 3. Vigorous Intermittent Lifestyle Physical Activity (VILPA — Stamatakis 2022) ───────────
+// ── 3. Vigorous Intermittent Lifestyle Physical Activity (VILPA, Stamatakis 2022) ───────────
 
 data class ActivityBurst(
     val startHour: Double,

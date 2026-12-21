@@ -1,12 +1,17 @@
 package md.thomas.openoura.cards.body
 
+import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.CardState
+import md.thomas.openoura.cards.core.DataTrustLevel
+import md.thomas.openoura.cards.core.WidgetMetadataBatchB
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
+import java.time.ZoneOffset
 import kotlin.math.sqrt
 
 class BodyRespirationOxygenEngineTest {
@@ -257,5 +262,32 @@ class BodyRespirationOxygenEngineTest {
         assertNull(res.dipsPerHour) // never divides by null/zero hours
         assertEquals(5.0, res.deepestDropPct!!, 1e-9)
         assertEquals(93.0, res.lowestNadirPct!!, 1e-9)
+    }
+
+    @Test
+    fun spo2UncalibratedMetadataAndInspectorExplainRing5CurveAnd92To93Range() {
+        val d0 = LocalDate.of(2026, 6, 1)
+        val nights = listOf(
+            BodyTestFixtures.night(d0, inBedH = 7.8, spo2Mean = 92.0, spo2Series = List(12) { if (it == 5) 88.5 else 92.5 }),
+            BodyTestFixtures.night(d0.plusDays(1), inBedH = 8.1, spo2Mean = 93.0, spo2Series = List(12) { 93.0 }),
+        )
+        val ctx = CardContext(summary = BodyTestFixtures.summary(nights))
+
+        val metaSummary = WidgetMetadataBatchB.forWidget("body:body_spo2_summary")!!
+        val metaDips = WidgetMetadataBatchB.forWidget("body:body_spo2_dips")!!
+        assertEquals(DataTrustLevel.UNCALIBRATED, metaSummary.trustLevel)
+        assertEquals(DataTrustLevel.UNCALIBRATED, metaDips.trustLevel)
+        assertTrue(metaSummary.whatItMeans.contains("92%"))
+        assertTrue(metaSummary.whatItMeans.contains("personal"))
+
+        val spo2Series = WidgetMetadataBatchB.buildInspectorSeries("body:body_spo2_summary", ctx, ZoneOffset.UTC)!!
+        assertEquals(2, spo2Series.points.size)
+        assertEquals("%", spo2Series.unit)
+        assertTrue(spo2Series.detailRows.any { (it.detail ?: "").contains("92% to 93%") })
+
+        val dipsSeries = WidgetMetadataBatchB.buildInspectorSeries("body:body_spo2_dips", ctx, ZoneOffset.UTC)!!
+        assertEquals(2, dipsSeries.points.size)
+        assertEquals("dips/h", dipsSeries.unit)
+        assertNotNull(dipsSeries.detailRows.firstOrNull { it.label.contains("Calibration", ignoreCase = true) })
     }
 }

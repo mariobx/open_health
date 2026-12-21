@@ -6,6 +6,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.CardState
+import md.thomas.openoura.cards.core.WidgetMetadataBatchB
 import md.thomas.openoura.data.DailyStat
 import md.thomas.openoura.data.EventStore
 import md.thomas.openoura.data.NightRow
@@ -256,5 +257,36 @@ class RhythmVisualEngineTest {
         assertEquals(cal.totalWeeks, sAll.weeks.size)
         assertNotNull(sAll.hitRatePct)
         assertTrue(sAll.hitRatePct!!.isFinite())
+    }
+
+    @Test
+    fun consistencyCalendar_nullStepsDoesNotPenalizeSleepAndHrvDaysAndBuildsInspectorSeries() {
+        val start = LocalDate.of(2026, 5, 4)
+        val nights = (0 until 7).map { i ->
+            val d = start.plusDays(i.toLong()).toString()
+            NightRow(date = d, ymd = d, start = "23:00", end = "07:00", inBedH = 8.0, hrvMs = 64.0)
+        }
+        val dailyNullSteps = (0 until 7).associate { i ->
+            start.plusDays(i.toLong()).toString() to DailyStat(activeKcal = 450.0, totalKcal = 2_150.0, steps = null)
+        }
+        val summary = Summary(
+            nights = nights,
+            activityDaily = dailyNullSteps,
+            vitals = Vitals(hrv = Trend(baseline = 60.0)),
+            sleepDebt = SleepDebtSummary(valid = true, needH = 7.8, validDays = 7),
+        )
+        val cal = computeConsistencyCalendar(summary)
+        assertEquals(CardState.Ready, cal.state)
+        // Sleep and HRV both hit -> 2/2 present metrics hit -> level 3+ (not dragged down by null steps!)
+        assertEquals(7, cal.default30dAll3.goalsMetDays)
+        assertEquals(100.0, cal.default30dAll3.hitRatePct!!, 1e-6)
+
+        val series = WidgetMetadataBatchB.buildInspectorSeries(
+            "rhythm:consistency_calendar_grid",
+            CardContext(summary = summary),
+            utc,
+        )!!
+        assertEquals(7, series.points.size)
+        assertTrue(series.points.all { it.value == 100.0 })
     }
 }

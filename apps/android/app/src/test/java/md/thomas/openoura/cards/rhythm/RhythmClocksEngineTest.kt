@@ -93,8 +93,8 @@ class RhythmClocksEngineTest {
     fun formattersAndSingularPluralGateProduceCleanStrings() {
         assertEquals("00:00", formatClockHm(0.0))
         assertEquals("14:30", formatClockHm(14.5))
-        assertEquals("--:--", formatClockHm(null))
-        assertEquals("--:--", formatClockHm(Double.NaN))
+        assertEquals("n/a", formatClockHm(null))
+        assertEquals("n/a", formatClockHm(Double.NaN))
         assertEquals("+45m", formatSignedMinutes(45.0))
         assertEquals("-1h 15m", formatSignedMinutes(-75.0))
         assertEquals("0m", formatSignedMinutes(-0.1))

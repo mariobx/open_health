@@ -43,6 +43,7 @@ import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.DomainCard
 import md.thomas.openoura.cards.core.DomainCardEntry
 import md.thomas.openoura.cards.core.StatRow
+import md.thomas.openoura.cards.core.WidgetMetadataBatchB
 import md.thomas.openoura.ui.Obs
 import kotlin.math.abs
 import kotlin.math.max
@@ -58,7 +59,7 @@ fun buildExtraActivityCards(ctx: CardContext): List<DomainCardEntry> = listOf(
 )
 
 private fun fmtSignedPacePct(pct: Double?): String {
-    if (pct == null || !pct.isFinite()) return "-"
+    if (pct == null || !pct.isFinite()) return "n/a"
     val clean = if (abs(pct) < 0.5) 0.0 else pct
     val sign = if (clean >= 0.0) "+" else "-"
     return "$sign${abs(clean).roundToInt()}%"
@@ -67,6 +68,7 @@ private fun fmtSignedPacePct(pct: Double?): String {
 @Composable
 fun IntradayPaceConeCard(ctx: CardContext, modifier: Modifier = Modifier) {
     val data = remember(ctx) { computeIntradayPaceCone(ctx) }
+    val allTime = remember(ctx) { WidgetMetadataBatchB.buildInspectorSeries("activity:intraday_pace_cone", ctx) }
     val headline = when {
         data.hasPersonalCorridor && data.paceDeltaPct != null -> "${fmtSignedPacePct(data.paceDeltaPct)} pace"
         else -> "${data.currentCumMetMin.roundToInt()} MET-m"
@@ -74,12 +76,13 @@ fun IntradayPaceConeCard(ctx: CardContext, modifier: Modifier = Modifier) {
 
     DomainCard(
         title = "Daily Movement Pace",
-        question = "Are you ahead of or behind your usual movement pace for this time of day?",
+        question = "Are you running ahead of or behind your usual movement pace for this hour of the day?",
         state = data.state,
-        source = "Raw ring tag 80 minute level MET stream, summary.activityProfile (96 x 15 min bins), and waking bounds from summary.nights.",
-        method = "Accumulates net active MET minutes above 1.0 MET from wake to your latest synced hour, overlays your prior 14 day 25th to 75th percentile corridor once 3 prior days exist, and fans out a bedtime projection cone from your remaining historical pace.",
+        source = "Raw ring tag 80 minute MET stream, summary.activity_profile (96 x 15 min buckets), and waking bounds from summary.nights.",
+        method = "Adds up net active MET minutes above rest from wake through your latest synced hour, overlays your prior 14 day 25th to 75th percentile band once 3 prior days exist, and projects a bedtime range from your historical afternoon pace.",
         citation = "Saint-Maurice 2020 · Tudor-Locke 2011",
         headline = headline,
+        allTimeSeries = allTime,
         modifier = modifier,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -88,14 +91,14 @@ fun IntradayPaceConeCard(ctx: CardContext, modifier: Modifier = Modifier) {
                 listOf(
                     "so far" to "${data.currentCumMetMin.roundToInt()} MET-m",
                     "proj bed" to "${data.projectedEndMid.roundToInt()}",
-                    "proj range" to "${data.projectedEndLow.roundToInt()}-${data.projectedEndHigh.roundToInt()}",
+                    "proj range" to "${data.projectedEndLow.roundToInt()} to ${data.projectedEndHigh.roundToInt()}",
                     "status" to data.status.label,
                 )
             )
             val footer = if (data.hasPersonalCorridor) {
-                "Corridor uses your last ${data.historyDayCount} days (${data.targetDay ?: "today"}). Target line marks your median day (${data.dailyTargetMetMin.roundToInt()} MET-m)."
+                "Band uses your last ${data.historyDayCount} days (${data.targetDay ?: "today"}). Target line marks your median day (${data.dailyTargetMetMin.roundToInt()} MET-m)."
             } else {
-                "Day 1 live pace compared with a ${data.dailyTargetMetMin.roundToInt()} MET-m daily reference line. Your personal corridor unlocks after 3 prior days."
+                "Day 1 live pace compared with a ${data.dailyTargetMetMin.roundToInt()} MET-m daily reference line. Your personal band unlocks after 3 prior days."
             }
             Text(
                 text = footer,
@@ -432,7 +435,7 @@ private fun IntradayPaceConeChart(
             PaceLegendDot(lineAccent, "today")
             PaceLegendDot(lineAccent.copy(alpha = 0.35f), "cone")
             if (data.hasPersonalCorridor) {
-                PaceLegendDot(colors.chart.copy(alpha = 0.45f), "14d P25-P75")
+                PaceLegendDot(colors.chart.copy(alpha = 0.45f), "14d P25 to P75")
             } else {
                 PaceLegendDot(colors.muted, "WHO pace")
             }

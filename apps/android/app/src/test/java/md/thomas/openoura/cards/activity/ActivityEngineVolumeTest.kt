@@ -1,11 +1,14 @@
 package md.thomas.openoura.cards.activity
 
+import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.CardState
 import md.thomas.openoura.data.DailyStat
+import md.thomas.openoura.data.EventStore
 import md.thomas.openoura.data.Profile
 import md.thomas.openoura.data.Summary
 import md.thomas.openoura.data.Units
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -289,5 +292,55 @@ class ActivityEngineVolumeTest {
         assertEquals(StreakDayStatus.BELOW_7500, byDate[LocalDate.of(2026, 4, 2)]!!.status)
         assertEquals(StreakDayStatus.MISSING, byDate[LocalDate.of(2026, 4, 3)]!!.status)
         assertEquals(StreakDayStatus.HIT_7500, byDate[LocalDate.of(2026, 4, 4)]!!.status)
+    }
+
+    // ── Unverified Null Steps & Tag 126/127 Gait Packets Accuracy Enforcement ────────────────
+
+    @Test
+    fun nullSteps_degradesGracefullyWithoutFabricatingZeroStepsAndNotesTag126And127() {
+        val summaryWithNullSteps = Summary(
+            activityProfile = mapOf(
+                "2026-04-01" to List(96) { 2.0 },
+                "2026-04-02" to List(96) { 3.2 },
+                "2026-04-03" to List(96) { 1.8 },
+            ),
+            activityDaily = mapOf(
+                "2026-04-01" to DailyStat(activeKcal = 420.0, totalKcal = 2_120.0, steps = null, distanceM = null),
+                "2026-04-02" to DailyStat(activeKcal = 560.0, totalKcal = 2_260.0, steps = null, distanceM = null),
+                "2026-04-03" to DailyStat(activeKcal = 390.0, totalKcal = 2_090.0, steps = null, distanceM = null),
+            ),
+        )
+        val rawStepEvents = listOf(
+            EventStore.Ev(ds = 100L, tag = TAG_REAL_STEP_FEATURE_1, json = null, cu = 1_750_000_000L, body = byteArrayOf(1, 2)),
+            EventStore.Ev(ds = 130L, tag = TAG_REAL_STEP_FEATURE_2, json = null, cu = 1_750_000_030L, body = byteArrayOf(3, 4)),
+        )
+        val ctx = CardContext(summary = summaryWithNullSteps, events = rawStepEvents)
+        val rawCount = countRawStepFeaturePackets(ctx)
+        assertEquals(2, rawCount)
+
+        val stepsRes = computeStepsAndTier(summaryWithNullSteps, rawCount)
+        assertTrue(stepsRes.state is CardState.NeedsData)
+        val stepsNeed = stepsRes.state as CardState.NeedsData
+        assertTrue("Expected tag 126/127 explanation, got: ${stepsNeed.what}", stepsNeed.what.contains("126/127"))
+        assertNull(stepsRes.latestSteps)
+        assertNull(stepsRes.avg7d)
+
+        val distRes = computeDistanceMiles(summaryWithNullSteps, rawCount)
+        assertTrue(distRes.state is CardState.NeedsData)
+        assertTrue((distRes.state as CardState.NeedsData).what.contains("126/127"))
+        assertNull(distRes.latestMiles)
+
+        val streaksRes = computeStreaksAndBests(summaryWithNullSteps)
+        assertEquals(CardState.Ready, streaksRes.state)
+        assertEquals(0, streaksRes.observedStepDays)
+        assertNull(streaksRes.bestSteps)
+        assertNull(streaksRes.bestMiles)
+        assertEquals(560.0, streaksRes.bestActiveCal!!.value, 1e-9)
+
+        val zonesRes = computeIntensityZonesDetail(summaryWithNullSteps)
+        assertEquals(CardState.Ready, zonesRes.state)
+        assertNull("Null steps must never sum to 0.0 verified steps", zonesRes.rolling7dVerifiedSteps)
+        assertNull("Null distance must never sum to 0.0 verified miles", zonesRes.rolling7dVerifiedMiles)
+        assertFalse(zonesRes.inherited.rolling7dActiveCal <= 0.0)
     }
 }

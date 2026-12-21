@@ -55,8 +55,8 @@ class BodyMathTest {
         assertEquals("+0.0°F", fmtSignedF(-1e-12, 1))
         assertEquals("+1.2°F", fmtSignedF(1.24, 1))
         assertEquals("-0.8°F", fmtSignedF(-0.8, 1))
-        assertEquals("—", fmtSignedF(null))
-        assertEquals("—", fmtSignedF(Double.NaN))
+        assertEquals("n/a", fmtSignedF(null))
+        assertEquals("n/a", fmtSignedF(Double.NaN))
         assertEquals("+1.5 br/m", fmtSignedValue(1.5, "br/m", 1))
         assertEquals("-0.4 br/m", fmtSignedValue(-0.4, "br/m", 1))
     }

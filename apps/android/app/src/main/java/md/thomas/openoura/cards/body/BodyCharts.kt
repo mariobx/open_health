@@ -39,8 +39,8 @@ import kotlin.math.roundToInt
 /**
  * Quiet Ink dependency-free Compose `Canvas` visualizations for the Body domain.
  *
- * All readouts use US Imperial units (`°F`, `±°F`, `lbs`, `ft/in`, `ft²`, `gal`, `cal`) and
- * handle sparse, single-point, or flat series without dividing by zero.
+ * All readouts use US Imperial units (`°F`, `±°F`, `lbs`, `ft/in`, `ft²`, `gal`, `kcal`) and
+ * handle sparse, single point, or flat series without dividing by zero.
  */
 
 private fun DrawScope.drawBodyPlotBox(colors: ObsColors) {
@@ -134,7 +134,7 @@ fun LiveSkinTempGaugeChart(
                 cap = StrokeCap.Round,
             )
 
-            // Typical distal finger skin range (89.6 - 98.6°F)
+            // Typical distal finger skin range (89.6 to 98.6°F)
             val typX0 = xOf(DISTAL_TYPICAL_LOW_F)
             val typX1 = xOf(DISTAL_TYPICAL_HIGH_F)
             drawRoundRect(
@@ -144,7 +144,7 @@ fun LiveSkinTempGaugeChart(
                 cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
             )
 
-            // Today's observed min-max span
+            // Today's observed min to max span
             val obsX0 = xOf(minF)
             val obsX1 = xOf(maxF)
             val barH = 6.dp.toPx()
@@ -311,7 +311,7 @@ fun ThermalStabilityChart(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             AxisTick(pts.first().date.takeLast(5), align = TextAlign.Start)
-            AxisTick("shaded band: ±1 SD", align = TextAlign.Center)
+            AxisTick("Avg ${"%.1f".format(mean)}°F (±1 SD band)", align = TextAlign.Center)
             AxisTick(pts.last().date.takeLast(5), align = TextAlign.End)
         }
     }
@@ -518,7 +518,7 @@ fun RespiratoryRateTrendChart(
                     return bottom - (plotH * frac).toFloat()
                 }
 
-                // Healthy adult sleep reference band (12 - 20 br/min)
+                // Healthy adult sleep reference band (12 to 20 br/min)
                 val bandTop = yFor(ADULT_SLEEP_RR_HIGH_RPM)
                 val bandBot = yFor(ADULT_SLEEP_RR_LOW_RPM)
                 drawRect(
@@ -527,11 +527,12 @@ fun RespiratoryRateTrendChart(
                     size = Size(plotW, max(1f, abs(bandBot - bandTop))),
                 )
 
-                // Causal personal baseline guide
-                data.causalBaselineRpm?.let { base ->
-                    val by = yFor(base)
+                // Causal personal baseline or multi night average guide
+                val avgRpmGuide = data.causalBaselineRpm ?: pts.map { it.breathRate }.average()
+                if (avgRpmGuide.isFinite()) {
+                    val by = yFor(avgRpmGuide)
                     drawLine(
-                        color = colors.ink2.copy(alpha = 0.55f),
+                        color = colors.ink2.copy(alpha = 0.58f),
                         start = Offset(left, by),
                         end = Offset(right, by),
                         strokeWidth = 1.dp.toPx(),
@@ -559,12 +560,13 @@ fun RespiratoryRateTrendChart(
             }
         }
 
+        val avgRpm = pts.map { it.breathRate }.average()
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 34.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             AxisTick(pts.first().date.takeLast(5), align = TextAlign.Start)
-            AxisTick("adult band 12 to 20 br/m", align = TextAlign.Center)
+            AxisTick("Avg ${"%.1f".format(avgRpm)} br/m (adult 12 to 20)", align = TextAlign.Center)
             AxisTick(pts.last().date.takeLast(5), align = TextAlign.End)
         }
     }
@@ -629,13 +631,24 @@ fun RespiratoryDeltaCorridorChart(
                     pathEffect = dash,
                 )
 
-                // Zero baseline
+                // Zero baseline + average delta line
                 drawLine(
                     color = colors.ink2.copy(alpha = 0.55f),
                     start = Offset(left, midY),
                     end = Offset(right, midY),
                     strokeWidth = 0.9.dp.toPx(),
                 )
+                val avgDelta = bars.map { it.deltaRpm }.average()
+                if (avgDelta.isFinite() && abs(avgDelta) > 0.03) {
+                    val avgOff = (halfH * (avgDelta / maxAbs).coerceIn(-1.0, 1.0)).toFloat()
+                    drawLine(
+                        color = colors.ink.copy(alpha = 0.60f),
+                        start = Offset(left, midY - avgOff),
+                        end = Offset(right, midY - avgOff),
+                        strokeWidth = 0.95.dp.toPx(),
+                        pathEffect = dash,
+                    )
+                }
 
                 val n = bars.size
                 val slotW = plotW / max(n, 1).toFloat()
@@ -672,12 +685,13 @@ fun RespiratoryDeltaCorridorChart(
             }
         }
 
+        val avgDelta = bars.map { it.deltaRpm }.average()
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 40.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             AxisTick(bars.first().date.takeLast(5), align = TextAlign.Start)
-            AxisTick("dashed: ±1.5 br/m", align = TextAlign.Center)
+            AxisTick("Avg ${"%+.2f".format(avgDelta)} · dashed ±1.5 br/m", align = TextAlign.Center)
             AxisTick(bars.last().date.takeLast(5), align = TextAlign.End)
         }
     }
@@ -730,23 +744,33 @@ fun BloodOxygenRangeChart(
                     return bottom - (plotH * frac).toFloat()
                 }
 
-                // Dashed 95% (typical floor) and 90% (T90 reference) guides
                 val dash = PathEffect.dashPathEffect(floatArrayOf(4f, 4f))
+                val avgSpo2 = nights.map { it.meanPct }.average()
+                if (avgSpo2.isFinite() && avgSpo2 in domLo..domHi) {
+                    val yAvg = yFor(avgSpo2)
+                    drawLine(
+                        color = colors.ink2.copy(alpha = 0.72f),
+                        start = Offset(left, yAvg),
+                        end = Offset(right, yAvg),
+                        strokeWidth = 1.05.dp.toPx(),
+                        pathEffect = dash,
+                    )
+                }
                 val y95 = yFor(95.0)
                 drawLine(
-                    color = colors.good.copy(alpha = 0.45f),
+                    color = colors.good.copy(alpha = 0.35f),
                     start = Offset(left, y95),
                     end = Offset(right, y95),
-                    strokeWidth = 0.9.dp.toPx(),
+                    strokeWidth = 0.85.dp.toPx(),
                     pathEffect = dash,
                 )
                 if (90.0 >= domLo) {
                     val y90 = yFor(90.0)
                     drawLine(
-                        color = colors.bad.copy(alpha = 0.45f),
+                        color = colors.bad.copy(alpha = 0.38f),
                         start = Offset(left, y90),
                         end = Offset(right, y90),
-                        strokeWidth = 0.9.dp.toPx(),
+                        strokeWidth = 0.85.dp.toPx(),
                         pathEffect = dash,
                     )
                 }
@@ -788,12 +812,13 @@ fun BloodOxygenRangeChart(
             }
         }
 
+        val avgSpo2 = nights.map { it.meanPct }.average()
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 36.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             AxisTick(nights.first().date.takeLast(5), align = TextAlign.Start)
-            AxisTick("guides: 95% and 90%", align = TextAlign.Center)
+            AxisTick("Avg ${"%.1f".format(avgSpo2)}% (uncalibrated)", align = TextAlign.Center)
             if (nights.size > 1) {
                 AxisTick(nights.last().date.takeLast(5), align = TextAlign.End)
             } else {
@@ -853,16 +878,19 @@ fun OvernightOxygenDipsChart(
                     return bottom - (plotH * frac).toFloat()
                 }
 
-                // 95% dashed reference
+                // Overnight personal average dashed guide
                 val dash = PathEffect.dashPathEffect(floatArrayOf(4f, 4f))
-                val y95 = yFor(95.0)
-                drawLine(
-                    color = colors.good.copy(alpha = 0.45f),
-                    start = Offset(left, y95),
-                    end = Offset(right, y95),
-                    strokeWidth = 0.85.dp.toPx(),
-                    pathEffect = dash,
-                )
+                val avgSample = samples.average()
+                if (avgSample.isFinite() && avgSample in domLo..domHi) {
+                    val yAvg = yFor(avgSample)
+                    drawLine(
+                        color = colors.ink2.copy(alpha = 0.65f),
+                        start = Offset(left, yAvg),
+                        end = Offset(right, yAvg),
+                        strokeWidth = 0.95.dp.toPx(),
+                        pathEffect = dash,
+                    )
+                }
 
                 // SpO2 trace polyline + subtle area fill
                 val trace = Path()
@@ -906,12 +934,13 @@ fun OvernightOxygenDipsChart(
             }
         }
 
+        val avgSample = samples.average()
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 36.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             AxisTick("start", align = TextAlign.Start)
-            AxisTick(data.nightDate?.takeLast(5) ?: "", align = TextAlign.Center)
+            AxisTick("Avg ${"%.1f".format(avgSample)}% ${data.nightDate?.takeLast(5) ?: ""}".trim(), align = TextAlign.Center)
             AxisTick("wake", align = TextAlign.End)
         }
     }
@@ -1054,7 +1083,7 @@ fun BsaReferenceGauge(
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             AxisTick("${"%.0f".format(domLo)} ft²", align = TextAlign.Start)
-            AxisTick("ref 18.6 ft² (1.73 m²)", align = TextAlign.Center)
+            AxisTick("ref 18.6 ft²", align = TextAlign.Center)
             AxisTick("${"%.0f".format(domHi)} ft²", align = TextAlign.End)
         }
     }
@@ -1073,7 +1102,7 @@ fun BodyCompartmentBars(
             add(
                 Triple(
                     "Lean mass (Boer)",
-                    "${fmt(data.leanMassLbs, 0)} lbs · ${fmt(pct, 0)}%",
+                    "${fmt(data.leanMassLbs, 0).replace('\u2014'.toString(), "n/a")} lbs · ${fmt(pct, 0).replace('\u2014'.toString(), "n/a")}%",
                     Pair(pct / 100.0, colors.ink),
                 )
             )
@@ -1082,7 +1111,7 @@ fun BodyCompartmentBars(
             add(
                 Triple(
                     "Body water (Watson)",
-                    "${fmt(data.totalBodyWaterGallons, 1)} gal · ${fmt(pct, 0)}%",
+                    "${fmt(data.totalBodyWaterGallons, 1).replace('\u2014'.toString(), "n/a")} gal · ${fmt(pct, 0).replace('\u2014'.toString(), "n/a")}%",
                     Pair(pct / 100.0, colors.deep.copy(alpha = 0.80f)),
                 )
             )
@@ -1091,7 +1120,7 @@ fun BodyCompartmentBars(
             add(
                 Triple(
                     "Body fat est. (Deurenberg)",
-                    "${fmt(pct, 1)}%",
+                    "${fmt(pct, 1).replace('\u2014'.toString(), "n/a")}%",
                     Pair(pct / 100.0, colors.chart),
                 )
             )

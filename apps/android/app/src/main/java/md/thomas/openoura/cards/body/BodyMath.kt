@@ -136,7 +136,7 @@ internal fun fitLinearRegression(xs: List<Double>, ys: List<Double>): LinearFit?
 
 /** Signed Fahrenheit delta formatter with explicit `+` / `-` sign (e.g. `+0.6°F`, `-0.3°F`). */
 internal fun fmtSignedF(deltaF: Double?, decimals: Int = 1): String {
-    if (deltaF == null || !deltaF.isFinite()) return "—"
+    if (deltaF == null || !deltaF.isFinite()) return "n/a"
     val normalized = if (abs(deltaF) < 1e-9) 0.0 else deltaF
     val sign = if (normalized >= 0.0) "+" else "-"
     return "$sign%.${decimals}f°F".format(abs(normalized))
@@ -144,7 +144,7 @@ internal fun fmtSignedF(deltaF: Double?, decimals: Int = 1): String {
 
 /** Signed generic unit formatter (e.g. `+1.2 br/m`, `-0.4 br/m`). */
 internal fun fmtSignedValue(delta: Double?, unit: String, decimals: Int = 1): String {
-    if (delta == null || !delta.isFinite()) return "—"
+    if (delta == null || !delta.isFinite()) return "n/a"
     val normalized = if (abs(delta) < 1e-9) 0.0 else delta
     val sign = if (normalized >= 0.0) "+" else "-"
     return "$sign%.${decimals}f $unit".format(abs(normalized))

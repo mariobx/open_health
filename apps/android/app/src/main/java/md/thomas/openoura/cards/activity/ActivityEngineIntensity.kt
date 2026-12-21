@@ -5,6 +5,7 @@ import md.thomas.openoura.aggregations.buildCircadianActivity
 import md.thomas.openoura.aggregations.parseClockHour
 import md.thomas.openoura.cards.core.CardState
 import md.thomas.openoura.data.Summary
+import md.thomas.openoura.data.Units
 import md.thomas.openoura.data.WorkoutSession
 import md.thomas.openoura.trends.exactMedian
 import md.thomas.openoura.trends.parseStoredLocalDay
@@ -152,12 +153,43 @@ data class IntensityZonesResult(
     val avg7dModerateMin: Double?,
     val avg7dVigorousMin: Double?,
     val avg7dDays: Int,
+    val rolling7dVerifiedSteps: Double? = null,
+    val rolling7dVerifiedMiles: Double? = null,
 )
 
 fun computeIntensityZonesDetail(summary: Summary): IntensityZonesResult {
     val showcase = buildCircadianActivity(summary)
     val profiles = sortedValidProfiles(summary)
     val gate = CardState.gate("day with MET profile", profiles.size, 1)
+
+    val validDaily = summary.activityDaily.entries
+        .mapNotNull { (k, v) ->
+            val d = parseStoredLocalDay(k) ?: return@mapNotNull null
+            val hasAny = (v.steps?.let { it.isFinite() && it >= 0.0 } == true) ||
+                (v.distanceM?.let { it.isFinite() && it >= 0.0 } == true) ||
+                (v.activeKcal?.let { it.isFinite() && it >= 0.0 } == true)
+            if (hasAny) d to v else null
+        }
+        .sortedBy { it.first }
+    val dailyAnchor = validDaily.lastOrNull()?.first
+    val rollingDailySlice = if (dailyAnchor != null) {
+        val cutoff = dailyAnchor.minusDays(6)
+        validDaily.filter { !it.first.isBefore(cutoff) && !it.first.isAfter(dailyAnchor) }
+    } else {
+        emptyList()
+    }
+    val verifiedStepsValues = rollingDailySlice.mapNotNull { (_, stat) ->
+        stat.steps?.takeIf { it.isFinite() && it >= 0.0 }
+    }
+    val verifiedDistanceValues = rollingDailySlice.mapNotNull { (_, stat) ->
+        stat.distanceM?.takeIf { it.isFinite() && it >= 0.0 }
+    }
+    val verifiedSteps7d = if (verifiedStepsValues.isNotEmpty()) verifiedStepsValues.sum() else null
+    val verifiedMiles7d = if (verifiedDistanceValues.isNotEmpty()) {
+        Units.mToMiles(verifiedDistanceValues.sum())
+    } else {
+        null
+    }
 
     if (profiles.isEmpty()) {
         return IntensityZonesResult(
@@ -169,6 +201,8 @@ fun computeIntensityZonesDetail(summary: Summary): IntensityZonesResult {
             avg7dModerateMin = null,
             avg7dVigorousMin = null,
             avg7dDays = 0,
+            rolling7dVerifiedSteps = verifiedSteps7d,
+            rolling7dVerifiedMiles = verifiedMiles7d,
         )
     }
 
@@ -209,6 +243,8 @@ fun computeIntensityZonesDetail(summary: Summary): IntensityZonesResult {
         avg7dModerateMin = if (win7.isNotEmpty()) win7.sumOf { it.moderateMin } / n else null,
         avg7dVigorousMin = if (win7.isNotEmpty()) win7.sumOf { it.vigorousMin } / n else null,
         avg7dDays = win7.size,
+        rolling7dVerifiedSteps = verifiedSteps7d,
+        rolling7dVerifiedMiles = verifiedMiles7d,
     )
 }
 
