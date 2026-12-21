@@ -77,6 +77,20 @@ class SyncEngine(private val context: Context) {
 
         fun isRunning(): Boolean = runLock.isLocked
 
+        /**
+         * Run a destructive or replacing DB operation exclusively against BLE sync so a
+         * background sync can never race a DB pull/swap or local reset. Returns `null` if
+         * a BLE sync currently holds [runLock].
+         */
+        fun <T> withExclusiveDbAccess(block: () -> T): T? {
+            if (!runLock.tryLock()) return null
+            return try {
+                block()
+            } finally {
+                runLock.unlock()
+            }
+        }
+
         internal fun isAuthenticationFailure(message: String): Boolean {
             val s = message.lowercase()
             return s.contains("authentication failed") || s.contains("ring rejected auth")

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -111,7 +112,7 @@ fun OpenOuraBottomBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(62.dp)
+            .defaultMinSize(minHeight = 62.dp)
             .background(colors.paper),
     ) {
         Box(
@@ -123,8 +124,8 @@ fun OpenOuraBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .selectableGroup(),
+                .selectableGroup()
+                .padding(vertical = 8.dp),
         ) {
             for (tab in MainTab.entries) {
                 val isSelected = tab == selected
@@ -132,18 +133,19 @@ fun OpenOuraBottomBar(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight()
                         .selectable(
                             selected = isSelected,
                             onClick = { onSelect(tab) },
                             role = Role.Tab,
-                        ),
+                        )
+                        .padding(vertical = 2.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (isSelected) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
+                                .offset(y = (-8).dp)
                                 .width(24.dp)
                                 .height(2.dp)
                                 .background(
@@ -185,6 +187,7 @@ fun OpenOuraBottomBar(
                             color = tint,
                             maxLines = 1,
                             softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -223,41 +226,42 @@ fun NightSpecBottomBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(64.dp)
-            .background(NightSpecPalette.CanvasBlack),
+            .defaultMinSize(minHeight = 64.dp)
+            .background(NightSpecPalette.NavGlassSlate),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(0.5.dp)
-                .background(NightSpecPalette.GrayMedium),
+                .background(NightSpecPalette.NightSpecHairline),
         )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .selectableGroup(),
+                .selectableGroup()
+                .padding(vertical = 8.dp),
         ) {
             for (tab in NightSpecTab.entries) {
                 val isSelected = tab == selected
-                val iconTint = if (isSelected) NightSpecPalette.WarmOffWhite else NightSpecPalette.GrayLight
-                val textTint = if (isSelected) NightSpecPalette.CoolOffWhite else NightSpecPalette.GrayLightest
+                val iconTint = if (isSelected) NightSpecPalette.CoolOffWhite else NightSpecPalette.GrayLightest.copy(alpha = 0.65f)
+                val textTint = if (isSelected) NightSpecPalette.CoolOffWhite else NightSpecPalette.GrayLightest.copy(alpha = 0.72f)
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight()
                         .selectable(
                             selected = isSelected,
                             onClick = { onSelect(tab) },
                             role = Role.Tab,
-                        ),
+                        )
+                        .padding(vertical = 2.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (isSelected) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
-                                .width(26.dp)
+                                .offset(y = (-8).dp)
+                                .width(28.dp)
                                 .height(2.5.dp)
                                 .background(
                                     color = NightSpecPalette.LightBlue,
@@ -275,6 +279,7 @@ fun NightSpecBottomBar(
                                 tab = tab,
                                 tint = iconTint,
                                 strokeWidth = 1.6.dp,
+                                filled = isSelected,
                             )
                             if (tab == NightSpecTab.TODAY && (syncBusy || recentlySynced)) {
                                 Box(
@@ -293,10 +298,11 @@ fun NightSpecBottomBar(
                             text = tab.label,
                             fontFamily = Obs.prose,
                             fontSize = 11.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                             color = textTint,
                             maxLines = 1,
                             softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -450,7 +456,7 @@ private fun InterfaceModePicker(
                 }
                 val shortCopy = when (mode) {
                     AppUiMode.CLASSIC -> "Quiet Ink paper layout"
-                    AppUiMode.NIGHT_SPEC -> "Monochrome dark Insights & Vitals"
+                    AppUiMode.NIGHT_SPEC -> "Midnight slate Oura 4 layout"
                 }
 
                 Column(
@@ -466,9 +472,10 @@ private fun InterfaceModePicker(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Row(
+                            modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
@@ -481,6 +488,7 @@ private fun InterfaceModePicker(
                                 color = colors.ink,
                                 maxLines = 1,
                                 softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         if (isSelected) {
@@ -500,7 +508,7 @@ private fun InterfaceModePicker(
                         fontSize = 11.sp,
                         lineHeight = 14.sp,
                         color = colors.muted,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -545,9 +553,10 @@ private fun NightSpecTabIcon(
     tab: NightSpecTab,
     tint: Color,
     strokeWidth: Dp,
+    filled: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    Canvas(modifier = modifier.size(19.dp)) {
+    Canvas(modifier = modifier.size(20.dp)) {
         val w = size.width
         val h = size.height
         val strokePx = strokeWidth.toPx()
@@ -556,8 +565,11 @@ private fun NightSpecTabIcon(
         when (tab) {
             NightSpecTab.TODAY -> {
                 val center = Offset(w * 0.5f, h * 0.5f)
+                if (filled) {
+                    drawCircle(tint.copy(alpha = 0.22f), radius = w * 0.42f, center = center)
+                }
                 drawCircle(tint, radius = w * 0.38f, center = center, style = stroke)
-                drawCircle(tint.copy(alpha = 0.55f), radius = w * 0.14f, center = center)
+                drawCircle(tint, radius = if (filled) w * 0.18f else w * 0.12f, center = center)
             }
 
             NightSpecTab.VITALS -> {
@@ -570,7 +582,11 @@ private fun NightSpecTabIcon(
                     lineTo(w * 0.77f, h * 0.54f)
                     lineTo(w * 0.94f, h * 0.54f)
                 }
-                drawPath(pulse, color = tint, style = stroke)
+                drawPath(
+                    pulse,
+                    color = tint,
+                    style = Stroke(width = if (filled) strokePx * 1.35f else strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
             }
 
             NightSpecTab.MY_HEALTH -> {
@@ -582,6 +598,9 @@ private fun NightSpecTabIcon(
                     cubicTo(w * 0.90f, h * 0.26f, w * 0.88f, h * 0.60f, w * 0.50f, h * 0.84f)
                     close()
                 }
+                if (filled) {
+                    drawPath(heart, color = tint.copy(alpha = 0.26f))
+                }
                 drawPath(heart, color = tint, style = stroke)
             }
 
@@ -591,7 +610,12 @@ private fun NightSpecTabIcon(
                 val cell = (w - pad * 2f - gap) / 2f
                 val corner = CornerRadius(2.2.dp.toPx(), 2.2.dp.toPx())
                 val cellSize = Size(cell, cell)
-
+                if (filled) {
+                    drawRoundRect(tint.copy(alpha = 0.26f), Offset(pad, pad), cellSize, corner)
+                    drawRoundRect(tint.copy(alpha = 0.26f), Offset(pad + cell + gap, pad), cellSize, corner)
+                    drawRoundRect(tint.copy(alpha = 0.26f), Offset(pad, pad + cell + gap), cellSize, corner)
+                    drawRoundRect(tint.copy(alpha = 0.26f), Offset(pad + cell + gap, pad + cell + gap), cellSize, corner)
+                }
                 drawRoundRect(tint, Offset(pad, pad), cellSize, corner, style = stroke)
                 drawRoundRect(tint, Offset(pad + cell + gap, pad), cellSize, corner, style = stroke)
                 drawRoundRect(tint, Offset(pad, pad + cell + gap), cellSize, corner, style = stroke)

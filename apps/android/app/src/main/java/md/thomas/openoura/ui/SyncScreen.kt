@@ -220,10 +220,7 @@ fun SyncScreen(
                     )
                     BasicTextField(
                         value = hubUser,
-                        onValueChange = {
-                            hubUser = it
-                            ManziSync.saveHubCredentials(context, hubUser, hubPass)
-                        },
+                        onValueChange = { hubUser = it },
                         singleLine = true,
                         textStyle = TextStyle(fontFamily = Obs.mono, fontSize = 14.sp, color = colors.ink),
                         cursorBrush = SolidColor(colors.ink),
@@ -251,10 +248,7 @@ fun SyncScreen(
                     )
                     BasicTextField(
                         value = hubPass,
-                        onValueChange = {
-                            hubPass = it
-                            ManziSync.saveHubCredentials(context, hubUser, hubPass)
-                        },
+                        onValueChange = { hubPass = it },
                         singleLine = true,
                         textStyle = TextStyle(fontFamily = Obs.mono, fontSize = 14.sp, color = colors.ink),
                         cursorBrush = SolidColor(colors.ink),
@@ -270,6 +264,13 @@ fun SyncScreen(
                     )
                     ActionRowInline(if (showHubPass) "hide" else "show") {
                         showHubPass = !showHubPass
+                    }
+                    ActionRowInline("save") {
+                        val u = hubUser
+                        val p = hubPass
+                        scope.launch(Dispatchers.IO) {
+                            ManziSync.saveHubCredentials(context, u, p)
+                        }
                     }
                 }
                 val hasHubAuth = hubUser.isNotBlank() && hubPass.isNotEmpty()
@@ -441,15 +442,25 @@ fun SyncScreen(
                             scope.launch {
                                 updateBusy = true
                                 updateStatus = "downloading verified APK…"
+                                var lastPct = -1
+                                var lastTickMs = 0L
                                 val res = withContext(Dispatchers.IO) {
                                     AppUpdater.downloadAndVerifyApk(context, check.remote) { done, total ->
-                                        val pct = if (total > 0) " (${(done * 100 / total).coerceIn(0, 100)}%)" else ""
-                                        scope.launch { updateStatus = "downloading APK$pct…" }
+                                        val pct = if (total > 0) ((done * 100) / total).toInt().coerceIn(0, 100) else -1
+                                        val nowMs = System.currentTimeMillis()
+                                        if ((pct >= 0 && pct != lastPct) || nowMs - lastTickMs >= 100L) {
+                                            lastPct = pct
+                                            lastTickMs = nowMs
+                                            val labelPct = if (pct >= 0) " ($pct%)" else ""
+                                            scope.launch { updateStatus = "downloading APK$labelPct…" }
+                                        }
                                     }
                                 }
                                 res.onSuccess { apkFile ->
                                     updateStatus = "SHA-256 verified. Opening Android installer…"
-                                    AppUpdater.launchInstaller(context, apkFile)
+                                    AppUpdater.launchInstaller(context, apkFile).onFailure { err ->
+                                        updateStatus = err.message ?: "could not open installer"
+                                    }
                                 }.onFailure { err ->
                                     updateStatus = err.message ?: "APK download failed"
                                 }

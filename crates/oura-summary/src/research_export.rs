@@ -95,6 +95,12 @@ pub struct Request {
     pub tz_offset_hours: f64,
 }
 
+impl Request {
+    pub fn build_with_tz(db: &Path, req: &Request, tz: &crate::TimeZoneSpec) -> Result<Export> {
+        build_inner(db, req, tz)
+    }
+}
+
 /// The finished export: files in a fixed order (`README.md`, `manifest.json`, then
 /// one CSV per requested stream).
 pub struct Export {
@@ -128,11 +134,20 @@ struct Beat {
 }
 
 pub fn build(db: &Path, req: &Request) -> Result<Export> {
-    anyhow::ensure!(req.end_unix > req.start_unix, "the end of the window must be after its start");
     anyhow::ensure!(
         req.tz_offset_hours.is_finite() && (-24.0..=24.0).contains(&req.tz_offset_hours),
         "invalid UTC offset"
     );
+    let tz = crate::TimeZoneSpec::from_offset_hours(req.tz_offset_hours)?;
+    build_inner(db, req, &tz)
+}
+
+pub fn build_with_tz(db: &Path, req: &Request, tz: &crate::TimeZoneSpec) -> Result<Export> {
+    build_inner(db, req, tz)
+}
+
+fn build_inner(db: &Path, req: &Request, tz_spec: &crate::TimeZoneSpec) -> Result<Export> {
+    anyhow::ensure!(req.end_unix > req.start_unix, "the end of the window must be after its start");
     let mut streams = req.streams.clone();
     streams.sort();
     streams.dedup();
@@ -267,10 +282,11 @@ pub fn build(db: &Path, req: &Request) -> Result<Export> {
         csv.push('\n');
         for r in &list {
             *clock_counts.entry(r.source.label()).or_default() += 1;
+            let row_tz = tz_spec.offset_hours_at(r.unix.round() as i64);
             csv.push_str(&format!(
                 "{},{},{},{},{}\n",
                 iso(r.unix, 0.0),
-                iso(r.unix, tz),
+                iso(r.unix, row_tz),
                 fmt_unix(r.unix),
                 r.cols,
                 r.source.label()
@@ -283,7 +299,8 @@ pub fn build(db: &Path, req: &Request) -> Result<Export> {
     if !markers.is_empty() {
         let mut csv = String::from("utc_time,local_time,unix_s,label,clock_source\n");
         for (unix, label) in &markers {
-            csv.push_str(&format!("{},{},{},{},phone\n", iso(*unix, 0.0), iso(*unix, tz), fmt_unix(*unix), csv_text(label)));
+            let row_tz = tz_spec.offset_hours_at(unix.round() as i64);
+            csv.push_str(&format!("{},{},{},{},phone\n", iso(*unix, 0.0), iso(*unix, row_tz), fmt_unix(*unix), csv_text(label)));
         }
         counts.insert("markers".into(), json!(markers.len()));
         csvs.push(("markers.csv".to_string(), csv));
@@ -297,6 +314,7 @@ pub fn build(db: &Path, req: &Request) -> Result<Export> {
             "start_unix": req.start_unix,
             "end_unix": req.end_unix,
             "tz_offset_hours": tz,
+            "tz_name": tz_spec.name(),
         },
         "ring": device.map(|d| json!({ "serial": d.0, "hardware": d.1, "firmware": d.2 })),
         "rows": counts,

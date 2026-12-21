@@ -799,6 +799,18 @@ internal open class UniffiVTableCallbackInterfaceSyncProgressListener(
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -844,6 +856,10 @@ internal interface UniffiLib : Library {
     ): Double
     fun uniffi_oura_core_fn_func_backup_database(`dbPath`: RustBuffer.ByValue,`destPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
+    fun uniffi_oura_core_fn_func_biometrics_catalog_json(`dbPath`: RustBuffer.ByValue,`tzIana`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_oura_core_fn_func_biometrics_range_json(`dbPath`: RustBuffer.ByValue,`tzIana`: RustBuffer.ByValue,`startUnix`: Long,`endUnix`: Long,`metricsCsv`: RustBuffer.ByValue,`resolution`: RustBuffer.ByValue,`maxPoints`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_oura_core_fn_func_core_version(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_oura_core_fn_func_database_integrity(`dbPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -852,7 +868,13 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_oura_core_fn_func_export_database(`dbPath`: RustBuffer.ByValue,`outPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_oura_core_fn_func_export_events_delta_json(`dbPath`: RustBuffer.ByValue,`afterCapturedUnix`: Long,`afterId`: Long,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_oura_core_fn_func_hourly_hr_json(`dbPath`: RustBuffer.ByValue,`tzOffset`: Long,`days`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_oura_core_fn_func_hourly_hr_json_tz(`dbPath`: RustBuffer.ByValue,`tzIana`: RustBuffer.ByValue,`minutes`: Int,`days`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_oura_core_fn_func_merge_events_delta_json(`dbPath`: RustBuffer.ByValue,`payloadJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_oura_core_fn_func_quick_summary_json(`dbPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -861,6 +883,8 @@ internal interface UniffiLib : Library {
     fun uniffi_oura_core_fn_func_rmssd(`ibiMs`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Double
     fun uniffi_oura_core_fn_func_summary_json(`dbPath`: RustBuffer.ByValue,`tzOffset`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_oura_core_fn_func_summary_json_tz(`dbPath`: RustBuffer.ByValue,`tzIana`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun ffi_oura_core_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -978,6 +1002,10 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_oura_core_checksum_func_backup_database(
     ): Short
+    fun uniffi_oura_core_checksum_func_biometrics_catalog_json(
+    ): Short
+    fun uniffi_oura_core_checksum_func_biometrics_range_json(
+    ): Short
     fun uniffi_oura_core_checksum_func_core_version(
     ): Short
     fun uniffi_oura_core_checksum_func_database_integrity(
@@ -986,7 +1014,13 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_oura_core_checksum_func_export_database(
     ): Short
+    fun uniffi_oura_core_checksum_func_export_events_delta_json(
+    ): Short
     fun uniffi_oura_core_checksum_func_hourly_hr_json(
+    ): Short
+    fun uniffi_oura_core_checksum_func_hourly_hr_json_tz(
+    ): Short
+    fun uniffi_oura_core_checksum_func_merge_events_delta_json(
     ): Short
     fun uniffi_oura_core_checksum_func_quick_summary_json(
     ): Short
@@ -995,6 +1029,8 @@ internal interface UniffiLib : Library {
     fun uniffi_oura_core_checksum_func_rmssd(
     ): Short
     fun uniffi_oura_core_checksum_func_summary_json(
+    ): Short
+    fun uniffi_oura_core_checksum_func_summary_json_tz(
     ): Short
     fun uniffi_oura_core_checksum_method_ringsession_cancel(
     ): Short
@@ -1035,6 +1071,12 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_oura_core_checksum_func_backup_database() != 40677.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oura_core_checksum_func_biometrics_catalog_json() != 63084.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oura_core_checksum_func_biometrics_range_json() != 57892.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oura_core_checksum_func_core_version() != 24695.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1047,7 +1089,16 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_oura_core_checksum_func_export_database() != 30024.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oura_core_checksum_func_export_events_delta_json() != 64008.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oura_core_checksum_func_hourly_hr_json() != 21410.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oura_core_checksum_func_hourly_hr_json_tz() != 33845.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oura_core_checksum_func_merge_events_delta_json() != 61370.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oura_core_checksum_func_quick_summary_json() != 3685.toShort()) {
@@ -1060,6 +1111,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oura_core_checksum_func_summary_json() != 27782.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oura_core_checksum_func_summary_json_tz() != 35844.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oura_core_checksum_method_ringsession_cancel() != 11635.toShort()) {
@@ -2379,6 +2433,31 @@ public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.Str
     
 
         /**
+         * Catalog of raw event counts, native cadences, and earliest/latest timestamps in `db_path`.
+         */ fun `biometricsCatalogJson`(`dbPath`: kotlin.String, `tzIana`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_oura_core_fn_func_biometrics_catalog_json(
+        FfiConverterString.lower(`dbPath`),FfiConverterString.lower(`tzIana`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Multi-resolution lossless biometric series query over `[start_unix, end_unix]`.
+         * Pass `start_unix = 0` / `end_unix = 0` for default range; `resolution` in `auto|raw|1m|5m|15m|1h|1d`.
+         */ fun `biometricsRangeJson`(`dbPath`: kotlin.String, `tzIana`: kotlin.String, `startUnix`: kotlin.Long, `endUnix`: kotlin.Long, `metricsCsv`: kotlin.String, `resolution`: kotlin.String, `maxPoints`: kotlin.UInt): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_oura_core_fn_func_biometrics_range_json(
+        FfiConverterString.lower(`dbPath`),FfiConverterString.lower(`tzIana`),FfiConverterLong.lower(`startUnix`),FfiConverterLong.lower(`endUnix`),FfiConverterString.lower(`metricsCsv`),FfiConverterString.lower(`resolution`),FfiConverterUInt.lower(`maxPoints`),_status)
+}
+    )
+    }
+    
+
+        /**
          * Build/version string — a trivial call to validate the FFI round-trip.
          */ fun `coreVersion`(): kotlin.String {
             return FfiConverterString.lift(
@@ -2442,6 +2521,18 @@ public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.Str
     
 
         /**
+         * Export an incremental delta batch of raw events after `(after_captured_unix, after_id)`.
+         */ fun `exportEventsDeltaJson`(`dbPath`: kotlin.String, `afterCapturedUnix`: kotlin.Long, `afterId`: kotlin.Long, `limit`: kotlin.UInt): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_oura_core_fn_func_export_events_delta_json(
+        FfiConverterString.lower(`dbPath`),FfiConverterLong.lower(`afterCapturedUnix`),FfiConverterLong.lower(`afterId`),FfiConverterUInt.lower(`limit`),_status)
+}
+    )
+    }
+    
+
+        /**
          * Hourly heart-rate bars for the HR detail screen — one bar per local-clock
          * hour, `{low, high, mean, count}`, plus the newest quality-gated
          * reading as `latest`.
@@ -2456,6 +2547,30 @@ public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.Str
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_oura_core_fn_func_hourly_hr_json(
         FfiConverterString.lower(`dbPath`),FfiConverterLong.lower(`tzOffset`),FfiConverterUInt.lower(`days`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * DST-aware multi-resolution heart-rate bins (`minutes` must divide 60; `days == 0` = all history).
+         */ fun `hourlyHrJsonTz`(`dbPath`: kotlin.String, `tzIana`: kotlin.String, `minutes`: kotlin.UInt, `days`: kotlin.UInt): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_oura_core_fn_func_hourly_hr_json_tz(
+        FfiConverterString.lower(`dbPath`),FfiConverterString.lower(`tzIana`),FfiConverterUInt.lower(`minutes`),FfiConverterUInt.lower(`days`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Losslessly merge an incremental delta batch of raw events into `db_path` via `INSERT OR IGNORE`.
+         */ fun `mergeEventsDeltaJson`(`dbPath`: kotlin.String, `payloadJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_oura_core_fn_func_merge_events_delta_json(
+        FfiConverterString.lower(`dbPath`),FfiConverterString.lower(`payloadJson`),_status)
 }
     )
     }
@@ -2518,6 +2633,18 @@ public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.Str
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_oura_core_fn_func_summary_json(
         FfiConverterString.lower(`dbPath`),FfiConverterLong.lower(`tzOffset`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * DST-aware full dashboard summary using an IANA timezone name (e.g. `"America/New_York"`).
+         */ fun `summaryJsonTz`(`dbPath`: kotlin.String, `tzIana`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_oura_core_fn_func_summary_json_tz(
+        FfiConverterString.lower(`dbPath`),FfiConverterString.lower(`tzIana`),_status)
 }
     )
     }

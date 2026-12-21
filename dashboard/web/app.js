@@ -247,11 +247,18 @@ function ridgeSvg(profile) {
   return `<svg class="day-ridge" viewBox="0 0 100 ${RIDGE_H}" preserveAspectRatio="none"><path d="${d}"/></svg>`;
 }
 
+const fmtStepsSummary = (ds) => {
+  if (!ds) return "no activity totals";
+  if (ds.steps != null) return `${kfmt(ds.steps)} steps`;
+  if (ds.real_step_packets > 0) return `${ds.real_step_packets} step pkts (uncalibrated)`;
+  return "steps uncalibrated";
+};
+
 // the combined day card: a clickable Sleep region (→ sleep detail) above a clickable
 // Activity region (→ activity detail). Used as the hero on the home panel.
 function dayCard(d, ymd) {
   const card = el("div", "day-card");
-  card.append(el("div", "day-date", dayTitle(ymd)));
+  card.append(el("div", "day-date", esc(dayTitle(ymd))));
 
   const n = nightForDay(d, ymd);
   if (n) {
@@ -271,7 +278,7 @@ function dayCard(d, ymd) {
   const ap = el("button", "day-part");
   ap.type = "button";
   const ds = (d.activity_daily || {})[ymd];
-  const stat = ds ? `${kfmt(ds.steps)} steps · ${Math.round(ds.active_kcal)} cal` : "no activity totals";
+  const stat = ds ? `${esc(fmtStepsSummary(ds))} · ${Math.round(ds.active_kcal || 0)} cal` : "no activity totals";
   ap.append(el("div", "dp-head",
     `<span class="dp-tag">Activity</span><span class="dp-meta">${stat}</span><span class="dp-chev"></span>`));
   const prof = (d.activity_profile || {})[ymd];
@@ -499,8 +506,8 @@ function renderIllness(d) {
         dispVal = `${df >= 0 ? "+" : ""}${df.toFixed(1)}`;
       }
       list.append(el("div", `il-bm il-${b.reason === "ELEVATED" ? "up" : "down"}`,
-        `<span class="il-bm-name">${BIOMARKER_LABEL[b.type] || b.type}</span>` +
-        `<span class="il-bm-val">${dispVal}${unit} <em>${dir}</em></span>`));
+        `<span class="il-bm-name">${esc(BIOMARKER_LABEL[b.type] || b.type)}</span>` +
+        `<span class="il-bm-val">${esc(dispVal)}${esc(unit)} <em>${esc(dir)}</em></span>`));
     }
     box.append(list);
   }
@@ -540,7 +547,11 @@ function renderSpo2(d) {
   // SpO2 gauge scale: clamp the reading into [SPO2_MIN, 100] and map to 0–100% fill.
   const SPO2_MIN = 85, SPO2_HEALTHY = 95;
   box.append(el("div", "big-metric", `<span class="n">${n0.spo2_mean}</span><span class="u">% avg, last night</span>`));
-  box.append(el("div", "sub", "Calibrated from the ring's R-ratio (Oura's own curve)."));
+  const spo2Cal = d.accuracy_notes?.spo2_calibration;
+  const spo2Sub = spo2Cal === "ring_firmware_percent"
+    ? "Measured directly by ring firmware."
+    : "Uncalibrated quadratic estimate from raw R-ratio (Gen 4/Oreo coefficients; not per-unit factory calibrated).";
+  box.append(el("div", "sub", spo2Sub));
   const pct = Math.max(0, Math.min(100, ((n0.spo2_mean - SPO2_MIN) / (100 - SPO2_MIN)) * 100));
   const g = el("div", "gauge");
   const fill = el("i");
@@ -598,8 +609,8 @@ function openActDetail(s) {
         ${work ? '<span class="ad-tag">workout</span>' : ""}
       </div>
       <div class="ad-grid">
-        ${kv("Time", `${hhmm(s.start)}–${s.end}`)}
-        ${kv("Duration", `${s.duration_min} min`)}
+        ${kv("Time", `${esc(hhmm(s.start))}–${esc(s.end)}`)}
+        ${kv("Duration", `${esc(s.duration_min)} min`)}
         ${s.active_kcal != null ? kv("Active calories", `${Math.round(s.active_kcal).toLocaleString()} cal`) : ""}
         ${kv("Confidence", conf)}
         ${kv("Workout", work ? "yes" : "no")}
@@ -691,7 +702,7 @@ function openDayPage(d, ymd, focus = null, keepScroll = false) {
     return b;
   };
   const when = el("div", "rpt-when");
-  when.append(step(older, "‹", "Previous", "←"), el("div", "rpt-title", dayTitle(ymd)), step(newer, "›", "Next", "→"));
+  when.append(step(older, "‹", "Previous", "←"), el("div", "rpt-title", esc(dayTitle(ymd))), step(newer, "›", "Next", "→"));
   head.append(back, when, exp);
   const cursor = dayCursor(axis);
   const body = el("div", "rpt-body");
@@ -708,10 +719,10 @@ function openDayPage(d, ymd, focus = null, keepScroll = false) {
 // (floored to the hour) when it began the evening before, else local midnight, to the
 // midnight that ends the day. `frac` maps a time onto it and `at` maps back.
 function dayAxis(d, ymd) {
-  const tz = d.tz || 0;
-  const [y, mo, dd] = ymd.split("-").map(Number);
-  const dayStart = Date.UTC(y, mo - 1, dd) / 1000 - tz * 3600;
   const n = nightForDay(d, ymd);
+  const tzSec = n && n.tz_offset_s != null ? Number(n.tz_offset_s) : (d.tz || 0) * 3600;
+  const [y, mo, dd] = ymd.split("-").map(Number);
+  const dayStart = Date.UTC(y, mo - 1, dd) / 1000 - tzSec;
   const t0 = n && n.start_unix != null && n.start_unix < dayStart ? Math.floor(n.start_unix / 3600) * 3600 : dayStart;
   const t1 = dayStart + 86400;
   const pad = (v) => String(v).padStart(2, "0");
@@ -720,14 +731,13 @@ function dayAxis(d, ymd) {
     frac: (t) => (t - t0) / (t1 - t0),
     at: (f) => t0 + f * (t1 - t0),
     clock: (t) => {
-      const s = (((Math.floor(t) + tz * 3600) % 86400) + 86400) % 86400;
+      const s = (((Math.floor(t) + tzSec) % 86400) + 86400) % 86400;
       return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}`;
     },
-    // 6-hourly ticks on the local clock, plus the axis start when it isn't one
     ticks() {
       const out = [];
       for (let t = Math.ceil(t0 / 3600) * 3600; t <= t1; t += 3600) {
-        const h = ((((t + tz * 3600) / 3600) % 24) + 24) % 24;
+        const h = ((((t + tzSec) / 3600) % 24) + 24) % 24;
         if (h % 6 === 0 || t === t0) out.push({ f: (t - t0) / (t1 - t0), label: t === t1 ? "24" : pad(h) });
       }
       return out;
@@ -999,7 +1009,7 @@ function sleepSection(d, ymd, axis, cursor) {
     statTile("Time in bed", num(n.in_bed_h) + " h") +
     statTile("Asleep", asleepH != null ? asleepH.toFixed(1) + " h" : "—") +
     statTile("Efficiency", n.efficiency != null ? n.efficiency + "%" : "—") +
-    statTile(n.bedtime_manual ? "Bedtime · edited" : "Bedtime", `${n.start}–${n.end}`);
+    statTile(n.bedtime_manual ? "Bedtime · edited" : "Bedtime", `${esc(n.start)}–${esc(n.end)}`);
   sec.append(strip);
   if (canEditBedtime) {
     const editor = el("form", "bedtime-editor");
@@ -1011,7 +1021,7 @@ function sleepSection(d, ymd, axis, cursor) {
       `<label class="be-field"><span>Wake-up</span><input type="time" name="end" value="${esc(n.end || "07:00")}" required></label>` +
       `<div class="be-actions">` +
       `<button type="submit" class="be-save">Apply</button>` +
-      (n.bedtime_manual ? `<button type="button" class="be-reset" title="Restore ring-detected window${rawRange ? ` (${rawRange})` : ""}">Reset</button>` : "") +
+      (n.bedtime_manual ? `<button type="button" class="be-reset" title="Restore ring-detected window${rawRange ? ` (${esc(rawRange)})` : ""}">Reset</button>` : "") +
       `<button type="button" class="be-cancel">Cancel</button>` +
       `</div>`;
     const toggleEditor = () => {
@@ -1217,7 +1227,7 @@ function activitySection(d, ymd, axis, cursor) {
   const prof = (d.activity_profile || {})[ymd] || [];
   const strip = el("div", "stat-strip");
   strip.innerHTML =
-    statTile("Steps", ds ? Math.round(ds.steps || 0).toLocaleString() : "—") +
+    statTile("Steps", ds ? (ds.steps != null ? Math.round(ds.steps).toLocaleString() : (ds.real_step_packets > 0 ? `${ds.real_step_packets} pkts*` : "—")) : "—") +
     statTile("Active energy", ds ? Math.round(ds.active_kcal || 0) + " cal" : "—") +
     statTile("Total energy", ds ? Math.round(ds.total_kcal || 0) + " cal" : "—") +
     (ds && ds.distance_m != null ? statTile("Distance", (ds.distance_m / 1609.344).toFixed(2) + " mi") : "");
@@ -1457,8 +1467,8 @@ function openDaysBrowser(d, days) {
     const row = el("button", "daylist-row");
     row.type = "button";
     const left = el("div", "dl-left");
-    left.append(el("div", "dl-date", dayTitle(ymd)));
-    left.append(el("div", "dl-sub", ds ? `${kfmt(ds.steps)} steps · ${Math.round(ds.active_kcal)} cal` : (n ? "sleep only" : "—")));
+    left.append(el("div", "dl-date", esc(dayTitle(ymd))));
+    left.append(el("div", "dl-sub", ds ? `${esc(fmtStepsSummary(ds))} · ${Math.round(ds.active_kcal || 0)} cal` : (n ? "sleep only" : "—")));
     row.append(left);
     if (n && n.stages && n.stages.length) {
       const hyp = hypnogram(n.stages);
@@ -1633,9 +1643,9 @@ function renderDevice(d) {
   const ins = el("div", "insights");
   (dev.insights || []).forEach((i) => {
     const row = el("div", "insight");
-    row.append(el("div", null, `${i.name}${i.status === "gated" && i.why ? `<span class="why"> · ${i.why}</span>` : ""}`));
-    const st = el("span", "status " + i.status);
-    st.innerHTML = `<i></i>${i.status}`;
+    row.append(el("div", null, `${esc(i.name)}${i.status === "gated" && i.why ? `<span class="why"> · ${esc(i.why)}</span>` : ""}`));
+    const st = el("span", "status " + esc(i.status));
+    st.innerHTML = `<i></i>${esc(i.status)}`;
     row.append(st);
     ins.append(row);
   });
@@ -1664,7 +1674,7 @@ function renderDevice(d) {
     kvItem("API", esc(dev.api_version || "—")) +
     kvItem("MAC", esc(dev.mac || "—")) +
     kvItem("Hardware", esc(dev.hardware_id || "—")) +
-    kvItem("Battery", dev.battery_v != null ? `${dev.battery_pct != null ? dev.battery_pct + "%" : "—"} · ${dev.battery_v} V` + (dev.battery_recorded ? `<br><span style="color:var(--faint);font-size:11px">Recorded ${dev.battery_recorded}${dev.battery_recorded_hm ? " " + dev.battery_recorded_hm : ""}</span>` : "") : (dev.battery_pct != null ? `${dev.battery_pct}%` : "—")) +
+    kvItem("Battery", dev.battery_v != null ? `${dev.battery_pct != null ? esc(dev.battery_pct) + "%" : "—"} · ${esc(dev.battery_v)} V` + (dev.battery_recorded ? `<br><span style="color:var(--faint);font-size:11px">Recorded ${esc(dev.battery_recorded)}${dev.battery_recorded_hm ? " " + esc(dev.battery_recorded_hm) : ""}</span>` : "") : (dev.battery_pct != null ? `${esc(dev.battery_pct)}%` : "—")) +
     kvItem("Last sync", `${esc(dev.synced || "—")} ${esc(dev.synced_hm || "")}`) +
     kvItem("Sync cursor", dev.next_cursor != null ? dev.next_cursor.toLocaleString() : "—") +
     kvItem("History", historyDetail) +
@@ -2276,7 +2286,7 @@ async function load() {
   LAST_DEVICE_SERIAL = d.device && d.device.serial;
   $("digest").classList.remove("skeleton", "skeleton-text");
   $("digest").classList.add("reveal");
-  $("digest").innerHTML = (d.digest || "").replace(/([+-]?\d[\d.]*\s?(?:%|bpm|ms|m\/s|°F|mi))/g, '<span class="metric">$1</span>');
+  $("digest").innerHTML = esc(d.digest || "").replace(/([+-]?\d[\d.]*\s?(?:%|bpm|ms|m\/s|°F|mi))/g, '<span class="metric">$1</span>');
   renderActions(d);
   renderTiles(d);
   HR_QUARTER_LOAD = null;
@@ -2343,8 +2353,313 @@ document.addEventListener("visibilitychange", () => {
       const j = await r.json();
       if (j.error) throw new Error(j.error);
       status.textContent = `Marked at ${new Date(j.unix * 1000).toLocaleTimeString()}. It will be in markers.csv.`;
-    } catch (err) {
-      status.textContent = `Could not save the marker: ${err.message}`;
-    }
+    } catch (err) { status.textContent = err.message; }
   });
+})();
+
+// ── Deep Biometrics Explorer (multi-resolution, brush-to-zoom over raw events) ──
+(function bioExplorer() {
+  const wrap = document.getElementById("bio-canvas-wrap");
+  const canvas = document.getElementById("bio-canvas");
+  if (!wrap || !canvas) return;
+  const ctx = canvas.getContext("2d");
+  const metricSel = document.getElementById("bio-metric");
+  const resSel = document.getElementById("bio-res");
+  const fromEl = document.getElementById("bio-from");
+  const toEl = document.getElementById("bio-to");
+  const resetBtn = document.getElementById("bio-reset");
+  const statsEl = document.getElementById("bio-stats");
+  const noteEl = document.getElementById("bio-note");
+  const tipEl = document.getElementById("bio-tip");
+  const brushEl = document.getElementById("bio-brush");
+  const rangeBtns = [...document.querySelectorAll("#bio-ranges button")];
+
+  const st = {
+    catalog: null,
+    rangeKey: "30d",
+    startUnix: null,
+    endUnix: null,
+    data: null,
+    dragStartX: null,
+    dragCurX: null,
+    hoverIdx: null,
+    layout: { padL: 52, padR: 16, padT: 16, padB: 28, minT: 0, maxT: 1, minV: 0, maxV: 1 },
+  };
+
+  const toDateInput = (u) => {
+    const d = new Date(u * 1000);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+
+  async function ensureCatalog() {
+    if (st.catalog) return st.catalog;
+    try {
+      st.catalog = await (await fetch("/api/biometrics/catalog")).json();
+    } catch { st.catalog = null; }
+    return st.catalog;
+  }
+
+  function applyRangeKey(key) {
+    st.rangeKey = key;
+    rangeBtns.forEach((b) => b.classList.toggle("active", b.dataset.range === key));
+    const latest = st.catalog?.latest_unix || Math.floor(Date.now() / 1000);
+    const earliest = st.catalog?.earliest_unix || (latest - 30 * 86400);
+    const spans = { "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400, "90d": 90 * 86400, "1y": 365 * 86400 };
+    if (key === "all") {
+      st.startUnix = earliest;
+      st.endUnix = latest;
+    } else {
+      st.endUnix = latest;
+      st.startUnix = Math.max(earliest, latest - (spans[key] || 30 * 86400));
+    }
+    fromEl.value = toDateInput(st.startUnix);
+    toEl.value = toDateInput(st.endUnix);
+    resetBtn.hidden = true;
+    fetchSeries();
+  }
+
+  async function fetchSeries() {
+    const m = metricSel.value;
+    const res = resSel.value;
+    const q = new URLSearchParams({ metrics: m, resolution: res, max_points: "1500" });
+    if (st.startUnix) q.set("start", String(Math.floor(st.startUnix)));
+    if (st.endUnix) q.set("end", String(Math.ceil(st.endUnix)));
+    noteEl.textContent = "Loading lossless stream data…";
+    try {
+      const json = await (await fetch(`/api/biometrics?${q}`)).json();
+      st.data = json;
+      const s = json.series?.[m];
+      if (!s || !s.points?.length) {
+        statsEl.textContent = "No samples recorded in this window.";
+        noteEl.textContent = "Try widening the time range or picking another biometric stream.";
+        draw();
+        return;
+      }
+      const x = s.stats;
+      statsEl.replaceChildren();
+      const addStat = (k, v) => {
+        const sp = document.createElement("span");
+        sp.textContent = `${k} `;
+        const b = document.createElement("b");
+        b.textContent = v;
+        sp.append(b);
+        statsEl.append(sp);
+      };
+      addStat("Res", s.resolution.toUpperCase());
+      addStat("Native pts", Number(s.native_count).toLocaleString());
+      if (x) {
+        addStat("Min", `${x.min} ${s.unit}`);
+        addStat("P25–P75", `${x.p25}–${x.p75}`);
+        addStat("Median", `${x.median} ${s.unit}`);
+        addStat("Max", `${x.max} ${s.unit}`);
+      }
+      noteEl.textContent = `${json.start_local} → ${json.end_local} (${json.tz_name})${s.decimated ? " · extreme-preserving decimation active" : ""} · Drag chart to zoom in.`;
+      draw();
+    } catch {
+      noteEl.textContent = "Could not load /api/biometrics.";
+    }
+  }
+
+  function draw() {
+    const dpr = window.devicePixelRatio || 1;
+    const W = wrap.clientWidth || 800;
+    const H = wrap.clientHeight || 280;
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    const m = metricSel.value;
+    const s = st.data?.series?.[m];
+    if (!s || !s.points?.length) return;
+    const pts = s.points;
+    const isBucket = s.mode === "bucketed";
+    const cs = getComputedStyle(document.documentElement);
+    const accent = cs.getPropertyValue("--accent").trim() || "#0d9488";
+    const muted = cs.getPropertyValue("--muted").trim() || "#6a7078";
+    const lineCol = cs.getPropertyValue("--line").trim() || "rgba(128,128,128,0.18)";
+
+    const padL = 52, padR = 16, padT = 16, padB = 28;
+    const plotW = Math.max(10, W - padL - padR);
+    const plotH = Math.max(10, H - padT - padB);
+    const minT = pts[0].t, maxT = Math.max(pts[pts.length - 1].t, minT + 1);
+    let minV = Infinity, maxV = -Infinity;
+    for (const p of pts) {
+      const lo = isBucket ? p.min : p.v;
+      const hi = isBucket ? p.max : p.v;
+      if (lo < minV) minV = lo;
+      if (hi > maxV) maxV = hi;
+    }
+    const vPad = Math.max((maxV - minV) * 0.1, 0.5);
+    minV -= vPad; maxV += vPad;
+    st.layout = { padL, padR, padT, padB, minT, maxT, minV, maxV };
+
+    const xOf = (t) => padL + ((t - minT) / (maxT - minT)) * plotW;
+    const yOf = (v) => padT + (1 - (v - minV) / (maxV - minV)) * plotH;
+
+    // Grid + Y ticks
+    ctx.strokeStyle = lineCol;
+    ctx.fillStyle = muted;
+    ctx.font = "10px ui-monospace, monospace";
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    for (let i = 0; i <= 4; i++) {
+      const frac = i / 4;
+      const y = padT + frac * plotH;
+      const val = maxV - frac * (maxV - minV);
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+      ctx.fillText(Math.abs(val) >= 100 ? val.toFixed(0) : val.toFixed(1), padL - 6, y);
+    }
+
+    // X ticks
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    const spanS = maxT - minT;
+    for (let i = 0; i <= 4; i++) {
+      const t = minT + (i / 4) * spanS;
+      const x = xOf(t);
+      const d = new Date(t * 1000);
+      const lbl = spanS <= 48 * 3600
+        ? `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
+        : `${d.getMonth() + 1}/${d.getDate()}`;
+      ctx.fillText(lbl, x, H - padB + 8);
+    }
+
+    if (isBucket && pts.length > 1) {
+      // Min-max ribbon
+      ctx.fillStyle = "rgba(13, 148, 136, 0.14)";
+      ctx.beginPath();
+      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(xOf(p.t), yOf(p.max)) : ctx.lineTo(xOf(p.t), yOf(p.max))));
+      for (let i = pts.length - 1; i >= 0; i--) ctx.lineTo(xOf(pts[i].t), yOf(pts[i].min));
+      ctx.closePath(); ctx.fill();
+      // P25-P75 IQR band
+      ctx.fillStyle = "rgba(13, 148, 136, 0.28)";
+      ctx.beginPath();
+      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(xOf(p.t), yOf(p.p75)) : ctx.lineTo(xOf(p.t), yOf(p.p75))));
+      for (let i = pts.length - 1; i >= 0; i--) ctx.lineTo(xOf(pts[i].t), yOf(pts[i].p25));
+      ctx.closePath(); ctx.fill();
+      // Median curve
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(xOf(p.t), yOf(p.median)) : ctx.lineTo(xOf(p.t), yOf(p.median))));
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(xOf(p.t), yOf(p.v)) : ctx.lineTo(xOf(p.t), yOf(p.v))));
+      ctx.stroke();
+      ctx.fillStyle = accent;
+      if (pts.length <= 400) {
+        for (const p of pts) {
+          ctx.beginPath(); ctx.arc(xOf(p.t), yOf(p.v), 2.1, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    }
+
+    // Hover crosshair
+    if (st.hoverIdx != null && pts[st.hoverIdx]) {
+      const p = pts[st.hoverIdx];
+      const hx = xOf(p.t);
+      const hy = yOf(isBucket ? p.median : p.v);
+      ctx.strokeStyle = muted;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(hx, padT); ctx.lineTo(hx, H - padB); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = accent;
+      ctx.beginPath(); ctx.arc(hx, hy, 4, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  function nearestIdx(px) {
+    const m = metricSel.value;
+    const pts = st.data?.series?.[m]?.points;
+    if (!pts?.length) return null;
+    const { padL, padR, minT, maxT } = st.layout;
+    const W = wrap.clientWidth || 800;
+    const frac = Math.max(0, Math.min(1, (px - padL) / Math.max(1, W - padL - padR)));
+    const target = minT + frac * (maxT - minT);
+    let best = 0, bestD = Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const d = Math.abs(pts[i].t - target);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return best;
+  }
+
+  canvas.addEventListener("pointerdown", (e) => {
+    const rect = canvas.getBoundingClientRect();
+    st.dragStartX = e.clientX - rect.left;
+    st.dragCurX = st.dragStartX;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    if (st.dragStartX != null) {
+      st.dragCurX = x;
+      const lo = Math.min(st.dragStartX, x), hi = Math.max(st.dragStartX, x);
+      brushEl.hidden = hi - lo < 8;
+      brushEl.style.left = `${lo}px`;
+      brushEl.style.width = `${hi - lo}px`;
+    }
+    const idx = nearestIdx(x);
+    st.hoverIdx = idx;
+    const m = metricSel.value;
+    const s = st.data?.series?.[m];
+    if (idx != null && s?.points?.[idx]) {
+      const p = s.points[idx];
+      tipEl.hidden = false;
+      tipEl.textContent = s.mode === "bucketed"
+        ? `${p.local}  med ${p.median} ${s.unit} (${p.min}–${p.max}, n=${p.count})`
+        : `${p.local}  ${p.v} ${s.unit} [${p.source}]`;
+      const left = Math.min(Math.max(8, x + 12), Math.max(8, (wrap.clientWidth || 600) - 290));
+      tipEl.style.left = `${left}px`;
+    } else {
+      tipEl.hidden = true;
+    }
+    draw();
+  });
+  canvas.addEventListener("pointerup", () => {
+    if (st.dragStartX != null && st.dragCurX != null && Math.abs(st.dragCurX - st.dragStartX) >= 18) {
+      const { padL, padR, minT, maxT } = st.layout;
+      const W = wrap.clientWidth || 800;
+      const f0 = Math.max(0, Math.min(1, (Math.min(st.dragStartX, st.dragCurX) - padL) / Math.max(1, W - padL - padR)));
+      const f1 = Math.max(0, Math.min(1, (Math.max(st.dragStartX, st.dragCurX) - padL) / Math.max(1, W - padL - padR)));
+      if (f1 > f0) {
+        st.startUnix = minT + f0 * (maxT - minT);
+        st.endUnix = minT + f1 * (maxT - minT);
+        fromEl.value = toDateInput(st.startUnix);
+        toEl.value = toDateInput(st.endUnix);
+        resetBtn.hidden = false;
+        rangeBtns.forEach((b) => b.classList.remove("active"));
+        fetchSeries();
+      }
+    }
+    st.dragStartX = null;
+    st.dragCurX = null;
+    brushEl.hidden = true;
+  });
+  canvas.addEventListener("pointerleave", () => { st.hoverIdx = null; tipEl.hidden = true; draw(); });
+
+  rangeBtns.forEach((b) => b.addEventListener("click", () => applyRangeKey(b.dataset.range)));
+  metricSel.addEventListener("change", fetchSeries);
+  resSel.addEventListener("change", fetchSeries);
+  const applyDateInputs = () => {
+    if (fromEl.value && toEl.value) {
+      st.startUnix = Math.floor(new Date(fromEl.value + "T00:00:00").getTime() / 1000);
+      st.endUnix = Math.floor(new Date(toEl.value + "T23:59:59").getTime() / 1000);
+      resetBtn.hidden = false;
+      rangeBtns.forEach((b) => b.classList.remove("active"));
+      fetchSeries();
+    }
+  };
+  fromEl.addEventListener("change", applyDateInputs);
+  toEl.addEventListener("change", applyDateInputs);
+  resetBtn.addEventListener("click", () => applyRangeKey("30d"));
+  window.addEventListener("resize", draw);
+
+  ensureCatalog().then(() => applyRangeKey("30d"));
 })();

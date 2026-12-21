@@ -52,7 +52,7 @@ class ManziSyncTest {
     }
 
     @Test
-    fun `normalizeAndValidateHubUrl accepts https and local or tailscale http`() {
+    fun `normalizeAndValidateHubUrl accepts https and loopback http only`() {
         assertEquals(
             "https://oura.pakbania.nyc",
             normalizeAndValidateHubUrl("https://oura.pakbania.nyc/"),
@@ -66,18 +66,6 @@ class ManziSyncTest {
             normalizeAndValidateHubUrl("https://oura.pakbania.nyc:8443/hub/"),
         )
         assertEquals(
-            "http://100.84.127.45:8090",
-            normalizeAndValidateHubUrl("http://100.84.127.45:8090"),
-        )
-        assertEquals(
-            "http://100.64.0.1:8090",
-            normalizeAndValidateHubUrl("http://100.64.0.1:8090/"),
-        )
-        assertEquals(
-            "http://100.127.255.254:8090",
-            normalizeAndValidateHubUrl("http://100.127.255.254:8090"),
-        )
-        assertEquals(
             "http://127.0.0.1:8090",
             normalizeAndValidateHubUrl("http://127.0.0.1:8090"),
         )
@@ -85,18 +73,17 @@ class ManziSyncTest {
             "http://localhost:8090",
             normalizeAndValidateHubUrl("http://localhost:8090/"),
         )
-        assertEquals(
-            "http://192.168.1.42:8090",
-            normalizeAndValidateHubUrl("http://192.168.1.42:8090/"),
-        )
     }
 
     @Test
-    fun `normalizeAndValidateHubUrl rejects cleartext internet, non-http schemes, and malformed urls`() {
+    fun `normalizeAndValidateHubUrl rejects cleartext non-loopback, non-http schemes, and malformed urls`() {
         assertNull(normalizeAndValidateHubUrl("http://example.com"))
         assertNull(normalizeAndValidateHubUrl("http://oura.pakbania.nyc"))
         assertNull(normalizeAndValidateHubUrl("http://8.8.8.8:8090"))
-        // Outside RFC 6598 CGNAT 100.64.0.0/10
+        assertNull(normalizeAndValidateHubUrl("http://100.84.127.45:8090"))
+        assertNull(normalizeAndValidateHubUrl("http://100.64.0.1:8090/"))
+        assertNull(normalizeAndValidateHubUrl("http://100.127.255.254:8090"))
+        assertNull(normalizeAndValidateHubUrl("http://192.168.1.42:8090/"))
         assertNull(normalizeAndValidateHubUrl("http://100.63.255.254:8090"))
         assertNull(normalizeAndValidateHubUrl("http://100.128.0.1:8090"))
         assertNull(normalizeAndValidateHubUrl("ftp://oura.pakbania.nyc"))

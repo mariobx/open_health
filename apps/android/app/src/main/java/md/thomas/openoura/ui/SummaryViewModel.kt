@@ -57,8 +57,11 @@ class SummaryViewModel(app: Application) : AndroidViewModel(app) {
     private var job: Job? = null
 
     init {
-        summary = SummaryCache.load(app)
-        reload()
+        viewModelScope.launch {
+            val cached = withContext(Dispatchers.IO) { SummaryCache.load(app) }
+            if (summary == null && cached != null) summary = cached
+            reload()
+        }
     }
 
     fun reload() {
@@ -78,12 +81,12 @@ class SummaryViewModel(app: Application) : AndroidViewModel(app) {
                     if (summary == null) summary = base
                 } else {
                     summary = base
-                    SummaryCache.save(app, base)
+                    withContext(Dispatchers.IO) { SummaryCache.save(app, base) }
                     HealthExport.push(app, base)
                 }
 
                 val (h, q, pulse) = withContext(Dispatchers.IO) {
-                    val hourly = Core.hourlyHr(app, 14u)
+                    val hourly = Core.hourlyHr(app, days = 0u, minutes = 15u)
                     val quick = Core.quick(app)
                     Triple(hourly, quick, Core.parseLivePulse(quick, hourly))
                 }
@@ -114,7 +117,7 @@ class SummaryViewModel(app: Application) : AndroidViewModel(app) {
                 if (mine != generation) return@launch
                 if (withModels != null) {
                     summary = withModels
-                    SummaryCache.save(app, withModels)
+                    withContext(Dispatchers.IO) { SummaryCache.save(app, withModels) }
                     // Push again after the models land: the second pass is the one that
                     // carries sleep stages and detected sessions.
                     HealthExport.push(app, withModels)

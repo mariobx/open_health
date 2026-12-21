@@ -121,6 +121,7 @@ impl Catalog {
             t.genotypes = folded;
         }
         for s in &mut self.scores {
+            s.snps.retain(|snp| snp.weight.is_finite());
             s.bands.sort_by(|a, b| cmp_band_max(a.max, b.max));
         }
     }

@@ -57,6 +57,39 @@ fn header_kv(line: &str) -> Option<(String, String)> {
     Some((k.trim().to_ascii_lowercase(), v.trim().to_string()))
 }
 
+const MAX_PGS_LINE_BYTES: usize = 256 * 1024;
+
+/// Read a single UTF-8 line capped at `max_bytes` to prevent gzip-bomb OOMs.
+pub(crate) fn read_line_bounded(reader: &mut dyn BufRead, buf: &mut String, max_bytes: usize) -> Result<usize> {
+    buf.clear();
+    let mut raw = Vec::new();
+    let mut total = 0usize;
+    loop {
+        let chunk = reader.fill_buf()?;
+        if chunk.is_empty() {
+            break;
+        }
+        let nl = chunk.iter().position(|&b| b == b'\n');
+        let take = nl.map_or(chunk.len(), |i| i + 1);
+        total = total.saturating_add(take);
+        if total > max_bytes {
+            return Err(anyhow!("line exceeds maximum allowed length of {max_bytes} bytes"));
+        }
+        raw.extend_from_slice(&chunk[..take]);
+        reader.consume(take);
+        if nl.is_some() {
+            break;
+        }
+    }
+    if raw.is_empty() {
+        return Ok(0);
+    }
+    let s = String::from_utf8(raw).map_err(|e| anyhow!("invalid UTF-8 line: {e}"))?;
+    let n = s.len();
+    *buf = s;
+    Ok(n)
+}
+
 /// Read only the header metadata (cheap — used to populate the score selector).
 pub fn read_meta(path: &Path) -> Result<PgsMeta> {
     let mut reader = open_reader(path)?;
@@ -71,8 +104,7 @@ pub fn read_meta(path: &Path) -> Result<PgsMeta> {
     };
     let mut line = String::new();
     loop {
-        line.clear();
-        if reader.read_line(&mut line)? == 0 {
+        if read_line_bounded(&mut reader, &mut line, MAX_PGS_LINE_BYTES)? == 0 {
             break;
         }
         if !line.starts_with('#') {
@@ -142,8 +174,7 @@ pub fn load(path: &Path) -> Result<ScoreSpec> {
     // Skip header metadata, capturing the column header row.
     let mut header: Option<Vec<String>> = None;
     loop {
-        line.clear();
-        if reader.read_line(&mut line)? == 0 {
+        if read_line_bounded(&mut reader, &mut line, MAX_PGS_LINE_BYTES)? == 0 {
             break;
         }
         if line.starts_with('#') {
@@ -163,8 +194,7 @@ pub fn load(path: &Path) -> Result<ScoreSpec> {
 
     let mut variants = Vec::new();
     loop {
-        line.clear();
-        if reader.read_line(&mut line)? == 0 {
+        if read_line_bounded(&mut reader, &mut line, MAX_PGS_LINE_BYTES)? == 0 {
             break;
         }
         let trimmed = line.trim_end_matches(['\n', '\r']);
@@ -177,7 +207,10 @@ pub fn load(path: &Path) -> Result<ScoreSpec> {
             Some(a) => a.to_ascii_uppercase(),
             None => continue,
         };
-        let weight: f64 = match cell(&f, Some(cols.weight)).and_then(|w| w.parse().ok()) {
+        let weight: f64 = match cell(&f, Some(cols.weight))
+            .and_then(|w| w.parse::<f64>().ok())
+            .filter(|w| w.is_finite())
+        {
             Some(w) => w,
             None => continue,
         };
@@ -280,5 +313,22 @@ rs2\t2\t200\tA\tG\t0.8\t2\t250\trs2\n";
         assert_eq!(spec.variants[0].effect, "T");
         assert_eq!(spec.variants[0].other.as_deref(), Some("C"));
         assert_eq!(spec.weight_type, "OR");
+    }
+
+    #[test]
+    fn rejects_non_finite_weights() {
+        let dir = std::env::temp_dir().join(format!("pgs-nan-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let body = "#pgs_id=PGS000998\n\
+rsID\teffect_allele\teffect_weight\n\
+rs1\tA\tNaN\n\
+rs2\tG\tinf\n\
+rs3\tC\t-inf\n\
+rs4\tT\t0.25\n";
+        let p = write(&dir, "PGS000998.txt", body);
+        let spec = load(&p).unwrap();
+        assert_eq!(spec.variants.len(), 1);
+        assert_eq!(spec.variants[0].rsid, "rs4");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

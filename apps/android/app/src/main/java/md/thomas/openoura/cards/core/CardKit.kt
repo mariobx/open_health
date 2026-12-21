@@ -13,9 +13,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,6 +49,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -305,6 +309,8 @@ fun DomainCard(
                     fontSize = 17.sp,
                     fontWeight = if (isNightSpec) FontWeight.SemiBold else FontWeight.Medium,
                     color = colors.ink,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = question,
@@ -328,6 +334,8 @@ fun DomainCard(
                             fontWeight = FontWeight.Medium,
                             color = colors.ink,
                             style = TextStyle(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                     if (hasInspector) {
@@ -373,10 +381,11 @@ fun DomainCard(
             is CardState.NeedsData -> NeedsDataNote(state)
         }
 
+        @OptIn(ExperimentalLayoutApi::class)
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 val expandPrompt = when {
                     aboutOpen -> "hide details"
@@ -389,6 +398,8 @@ fun DomainCard(
                     fontFamily = Obs.mono,
                     fontSize = 11.sp,
                     color = colors.link,
+                    maxLines = 1,
+                    softWrap = false,
                 )
                 if (effectiveTrust != null) {
                     DataTrustPill(trustLevel = effectiveTrust)
@@ -623,8 +634,9 @@ private fun CitationSourceGlyph(
         CitationSourceKind.WIKIPEDIA -> {
             Box(
                 modifier = modifier
-                    .size(14.dp)
-                    .border(BorderStroke(0.85.dp, tint.copy(alpha = 0.7f)), CircleShape),
+                    .defaultMinSize(minWidth = 14.dp, minHeight = 14.dp)
+                    .border(BorderStroke(0.85.dp, tint.copy(alpha = 0.7f)), CircleShape)
+                    .padding(horizontal = 2.dp, vertical = 1.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -633,7 +645,9 @@ private fun CitationSourceGlyph(
                     fontSize = 8.sp,
                     fontWeight = FontWeight.Bold,
                     color = tint,
-                    lineHeight = 9.sp,
+                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -641,8 +655,9 @@ private fun CitationSourceGlyph(
         CitationSourceKind.PUBMED -> {
             Box(
                 modifier = modifier
+                    .defaultMinSize(minWidth = 18.dp, minHeight = 14.dp)
                     .border(BorderStroke(0.75.dp, tint.copy(alpha = 0.65f)), RoundedCornerShape(3.dp))
-                    .padding(horizontal = 2.5.dp, vertical = 0.5.dp),
+                    .padding(horizontal = 3.dp, vertical = 1.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -651,7 +666,9 @@ private fun CitationSourceGlyph(
                     fontSize = 7.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = tint,
-                    lineHeight = 9.sp,
+                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -773,10 +790,21 @@ private fun NeedsDataNote(state: CardState.NeedsData) {
 @Composable
 fun StatRow(items: List<Pair<String, String>>, modifier: Modifier = Modifier) {
     val colors = Obs.colors
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((label, value) in items) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(label.uppercase(), fontFamily = Obs.mono, fontSize = 10.sp, letterSpacing = 0.6.sp, color = colors.muted)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    label.uppercase(),
+                    fontFamily = Obs.mono,
+                    fontSize = 10.sp,
+                    letterSpacing = 0.6.sp,
+                    color = colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     value,
                     fontFamily = Obs.mono,
@@ -784,6 +812,8 @@ fun StatRow(items: List<Pair<String, String>>, modifier: Modifier = Modifier) {
                     fontWeight = FontWeight.Medium,
                     color = colors.ink,
                     style = TextStyle(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

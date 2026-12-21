@@ -24,7 +24,10 @@ function h(tag, attrs, ...kids) {
   return n;
 }
 const clear = (node) => { node.replaceChildren(); return node; };
-const extLink = (href, label) => h("a", { href, target: "_blank", rel: "noopener" }, label);
+const extLink = (href, label) => {
+  const safe = typeof href === "string" && href.trim().toLowerCase().startsWith("https://") ? href.trim() : "#";
+  return h("a", { href: safe, target: "_blank", rel: "noopener noreferrer" }, label);
+};
 // esc is kept only for the few messages that embed trusted <code> markup (empty states).
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -79,7 +82,7 @@ async function refreshFiles(initial) {
     } else {
       sel.append(h("option", null, "no genome files"));
       $("genome-dir").textContent = dir ? `none in ${dir}` : "";
-      showEmpty(d.error || (dir
+      showEmpty(d.error ? esc(d.error) : (dir
         ? `No <code>*.vcf.gz</code> in <code>${esc(dir)}</code>. Point the explorer elsewhere with <code>oura dashboard --dna-files &lt;dir&gt;</code> or <code>$OURA_DNA_FILES</code>.`
         : "No genome directory."));
     }

@@ -291,12 +291,12 @@ impl<'a> ScoreAccumulator<'a> {
             self.top.push(c);
             return;
         }
-        if let Some((i, min)) = self.top.iter().enumerate().min_by(|a, b| {
-            a.1.contribution
-                .abs()
-                .partial_cmp(&b.1.contribution.abs())
-                .unwrap()
-        }) {
+        if let Some((i, min)) = self
+            .top
+            .iter()
+            .enumerate()
+            .min_by(|a, b| a.1.contribution.abs().total_cmp(&b.1.contribution.abs()))
+        {
             if c.contribution.abs() > min.contribution.abs() {
                 self.top[i] = c;
             }
@@ -304,12 +304,8 @@ impl<'a> ScoreAccumulator<'a> {
     }
 
     pub fn finish(mut self) -> ScoreResult {
-        self.top.sort_by(|a, b| {
-            b.contribution
-                .abs()
-                .partial_cmp(&a.contribution.abs())
-                .unwrap()
-        });
+        self.top
+            .sort_by(|a, b| b.contribution.abs().total_cmp(&a.contribution.abs()));
         let total = self.spec.variants.len();
         let band = band_for(&self.spec.bands, self.sum);
         // Bands (illustrative scores) drive a value/span gauge; PGS files have no

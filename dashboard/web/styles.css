@@ -55,7 +55,74 @@
 ::selection { background: color-mix(in oklab, var(--accent) 20%, transparent); }
 :focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
 
-/* mask-based icon: inherits text color, themes automatically */
+/* ── Deep Biometrics Explorer ─────────────────────────────────────────────── */
+.bio-explorer { margin-bottom: var(--s4); }
+.bio-head { flex-wrap: wrap; gap: var(--s2); }
+.bio-ranges { display: flex; flex-wrap: wrap; gap: 4px; }
+.bio-ranges button {
+  font: 600 11px/1 var(--sans);
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--muted);
+  cursor: pointer;
+}
+.bio-ranges button.active, .bio-ranges button:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.bio-controls {
+  display: flex; flex-wrap: wrap; align-items: end; gap: var(--s3);
+  margin: var(--s2) 0 var(--s3);
+}
+.bio-field { display: flex; flex-direction: column; gap: 4px; }
+.bio-field label { font: 600 10px/1 var(--sans); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.bio-field select, .bio-field input[type="date"] {
+  font: 500 12px/1.2 var(--sans);
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text);
+}
+.bio-stats {
+  display: flex; flex-wrap: wrap; gap: var(--s3);
+  font: 500 12px/1.3 var(--mono);
+  color: var(--muted);
+  margin-bottom: var(--s2);
+}
+.bio-stats b { color: var(--text); font-weight: 600; }
+.bio-canvas-wrap {
+  position: relative;
+  width: 100%;
+  height: 280px;
+  user-select: none;
+  touch-action: none;
+}
+#bio-canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
+.bio-brush {
+  position: absolute; top: 14px; bottom: 28px;
+  background: color-mix(in oklab, var(--accent) 22%, transparent);
+  border-left: 1px solid var(--accent);
+  border-right: 1px solid var(--accent);
+  pointer-events: none;
+}
+.bio-tip {
+  position: absolute; top: 12px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: color-mix(in oklab, var(--surface) 94%, transparent);
+  color: var(--text);
+  font: 500 11px/1.4 var(--mono);
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 3;
+}
+.bio-note { margin: var(--s2) 0 0; font-size: 11px; color: var(--faint); }
+
 .ic {
   display: inline-block; width: 1em; height: 1em; flex: none;
   background: currentColor;

@@ -47,7 +47,10 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -102,7 +105,7 @@ fun ContributorProgressBar(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -115,7 +118,10 @@ fun ContributorProgressBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(8.dp))
+            NightSpecProvenancePill(
+                label = contributor.tier.label,
+                accent = valueColor,
+            )
             Text(
                 text = contributor.valueText,
                 fontFamily = Obs.mono,
@@ -124,6 +130,7 @@ fun ContributorProgressBar(
                 color = valueColor,
                 style = TABULAR,
                 maxLines = 1,
+                softWrap = false,
             )
         }
 
@@ -228,13 +235,18 @@ fun CalibratingArcBadge(
             )
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
             Text(
                 text = status.label,
                 fontFamily = Obs.prose,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = NightSpecPalette.CoolOffWhite,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = "Collecting personal baseline days without fabricating scores.",
@@ -472,23 +484,28 @@ fun SleepHypnogramHeader(
 
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(
                 text = "Time asleep",
                 fontFamily = Obs.prose,
                 fontSize = 12.sp,
                 color = NightSpecPalette.GrayLightest,
+                maxLines = 1,
             )
             Text(
                 text = asleepLabel,
-                fontFamily = Obs.mono,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-                color = NightSpecPalette.WarmOffWhite,
+                fontFamily = Obs.serif,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Medium,
+                color = NightSpecPalette.CoolOffWhite,
                 style = TABULAR,
+                maxLines = 1,
             )
         }
         Column(
@@ -496,16 +513,18 @@ fun SleepHypnogramHeader(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
-                text = "Total duration $totalBedLabel",
+                text = "In bed $totalBedLabel",
                 fontFamily = Obs.mono,
                 fontSize = 11.sp,
                 color = NightSpecPalette.GrayLightest,
                 style = TABULAR,
+                maxLines = 1,
+                softWrap = false,
             )
             val span = if (sleep.startHm != null && sleep.endHm != null) {
                 "${sleep.startHm} to ${sleep.endHm}"
             } else {
-                sleep.efficiencyPct?.let { "${it.roundToInt()}% efficiency" } ?: ""
+                sleep.efficiencyPct?.let { "${it.roundToInt()}% eff." } ?: ""
             }
             if (span.isNotEmpty()) {
                 Text(
@@ -514,6 +533,8 @@ fun SleepHypnogramHeader(
                     fontSize = 11.sp,
                     color = NightSpecPalette.LightBlue,
                     style = TABULAR,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -534,10 +555,31 @@ fun SleepDetailChart(
     }
 
     val stageLabels = listOf("Awake", "REM", "Light", "Deep")
+    var scrubIdx by remember(stages) { mutableStateOf<Int?>(null) }
+    val latestOnScrub by rememberUpdatedState<(Int?) -> Unit> { scrubIdx = it }
+
+    fun stageName(code: Int): String = when (code) {
+        4 -> "Awake"
+        3 -> "REM"
+        2 -> "Light"
+        else -> "Deep"
+    }
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        scrubIdx?.let { i ->
+            val pct = ((i.toFloat() / max(1, stages.lastIndex)) * 100f).roundToInt()
+            Text(
+                text = "${stageName(stages[i])} · $pct% into night",
+                fontFamily = Obs.mono,
+                fontSize = 10.sp,
+                color = NightSpecPalette.LightBlue,
+                style = TABULAR,
+                maxLines = 1,
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -546,16 +588,19 @@ fun SleepDetailChart(
         ) {
             Column(
                 modifier = Modifier
+                    .width(42.dp)
                     .height(height)
-                    .padding(end = 8.dp, top = 8.dp, bottom = 8.dp),
+                    .padding(end = 6.dp, top = 8.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 for (label in stageLabels) {
                     Text(
                         text = label,
                         fontFamily = Obs.mono,
-                        fontSize = 10.sp,
+                        fontSize = 9.sp,
                         color = NightSpecPalette.GrayLightest,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
@@ -563,17 +608,33 @@ fun SleepDetailChart(
             Canvas(
                 modifier = Modifier
                     .weight(1f)
-                    .height(height),
+                    .height(height)
+                    .pointerInput(stages) {
+                        fun idxAt(x: Float): Int = ((x / max(1f, size.width.toFloat())).coerceIn(0f, 1f) * (stages.size - 1)).roundToInt().coerceIn(0, stages.lastIndex)
+                        detectTapGestures { p ->
+                            val next = idxAt(p.x)
+                            latestOnScrub(if (scrubIdx == next) null else next)
+                        }
+                    }
+                    .pointerInput(stages) {
+                        fun idxAt(x: Float): Int = ((x / max(1f, size.width.toFloat())).coerceIn(0f, 1f) * (stages.size - 1)).roundToInt().coerceIn(0, stages.lastIndex)
+                        detectHorizontalDragGestures(
+                            onDragStart = { p -> latestOnScrub(idxAt(p.x)) },
+                            onHorizontalDrag = { ch, _ ->
+                                ch.consume()
+                                latestOnScrub(idxAt(ch.position.x))
+                            },
+                        )
+                    },
             ) {
                 val padY = 12.dp.toPx()
                 val usableH = max(1f, size.height - padY * 2f)
                 val rowStep = usableH / 3f
 
-                // 4 horizontal lane guides: 0=Awake(4), 1=REM(3), 2=Light(2), 3=Deep(1)
                 for (lane in 0..3) {
                     val y = padY + lane * rowStep
                     drawLine(
-                        color = NightSpecPalette.GrayMedium.copy(alpha = 0.5f),
+                        color = Color(0x18FFFFFF),
                         start = Offset(0f, y),
                         end = Offset(size.width, y),
                         strokeWidth = 0.75.dp.toPx(),
@@ -591,21 +652,28 @@ fun SleepDetailChart(
                     4 -> NightSpecPalette.CoolOffWhite
                     3 -> NightSpecPalette.LightBlue
                     2 -> NightSpecPalette.BlueMediumBedtime
-                    else -> NightSpecPalette.BlueDarkDelta
+                    else -> Color(0xFF3E6CB0)
                 }
 
                 val segW = size.width / stages.size.toFloat()
-                val barThick = 12.dp.toPx()
-                val cr = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                val barThick = 14.dp.toPx()
+                val cr = CornerRadius(6.dp.toPx(), 6.dp.toPx())
 
-                var prevY: Float? = null
-                stages.forEachIndexed { idx, code ->
-                    val x = idx * segW
+                // Merge contiguous identical stages into sleek rounded pill bands
+                var runStart = 0
+                var prevRunY: Float? = null
+                while (runStart < stages.size) {
+                    val code = stages[runStart]
+                    var runEnd = runStart + 1
+                    while (runEnd < stages.size && stages[runEnd] == code) runEnd++
+                    val x = runStart * segW
+                    val w = max((runEnd - runStart) * segW, 3.dp.toPx())
                     val y = laneY(code)
-                    if (prevY != null && abs(prevY!! - y) > 1f) {
+                    val py = prevRunY
+                    if (py != null && abs(py - y) > 1f) {
                         drawLine(
-                            color = NightSpecPalette.GrayLight.copy(alpha = 0.45f),
-                            start = Offset(x, prevY!!),
+                            color = Color(0x40FFFFFF),
+                            start = Offset(x, py),
                             end = Offset(x, y),
                             strokeWidth = 1.dp.toPx(),
                         )
@@ -613,21 +681,35 @@ fun SleepDetailChart(
                     drawRoundRect(
                         color = stageColor(code),
                         topLeft = Offset(x, y - barThick * 0.5f),
-                        size = Size(max(segW + 0.8f, 2f), barThick),
+                        size = Size(w, barThick),
                         cornerRadius = cr,
                     )
-                    prevY = y
+                    prevRunY = y
+                    runStart = runEnd
+                }
+
+                scrubIdx?.let { i ->
+                    val cx = (i + 0.5f) * segW
+                    drawLine(
+                        color = NightSpecPalette.CoolOffWhite.copy(alpha = 0.7f),
+                        start = Offset(cx, 0f),
+                        end = Offset(cx, size.height),
+                        strokeWidth = 1.dp.toPx(),
+                    )
                 }
             }
         }
 
         if (startHm != null || endHm != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 42.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(startHm ?: "", fontFamily = Obs.mono, fontSize = 10.sp, color = NightSpecPalette.GrayLightest, style = TABULAR)
-                Text(endHm ?: "", fontFamily = Obs.mono, fontSize = 10.sp, color = NightSpecPalette.GrayLightest, style = TABULAR)
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Spacer(Modifier.width(42.dp))
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(startHm ?: "", fontFamily = Obs.mono, fontSize = 10.sp, color = NightSpecPalette.GrayLightest, style = TABULAR, maxLines = 1, softWrap = false)
+                    Text(endHm ?: "", fontFamily = Obs.mono, fontSize = 10.sp, color = NightSpecPalette.GrayLightest, style = TABULAR, maxLines = 1, softWrap = false)
+                }
             }
         }
     }
@@ -689,7 +771,10 @@ fun SleepStageDurationChart(
                     fontSize = 11.sp,
                     color = NightSpecPalette.GrayLightest,
                     style = TABULAR,
-                    modifier = Modifier.width(92.dp),
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.width(96.dp),
                 )
             }
         }
@@ -768,70 +853,149 @@ fun NighttimeHeartRateChart(
         EmptyChartPlaceholder("Wear your ring overnight to plot your sleeping heart rate curve.", height)
         return
     }
+    var scrubIdx by remember(clean) { mutableStateOf<Int?>(null) }
+    val latestOnScrub by rememberUpdatedState<(Int?) -> Unit> { scrubIdx = it }
+    val textMeasurer = rememberTextMeasurer()
+    val effectiveLow = lowestBpm?.takeIf { it.isFinite() } ?: clean.min()
 
-    Canvas(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(height),
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        val padX = 10.dp.toPx()
-        val padY = 14.dp.toPx()
-        val plotW = max(1f, size.width - padX * 2f)
-        val plotH = max(1f, size.height - padY * 2f)
-
-        val lo = clean.min() - 3.0
-        val hi = clean.max() + 3.0
-        val span = max(hi - lo, 1.0)
-        fun yFor(v: Double): Float = padY + plotH * (1f - ((v - lo) / span).coerceIn(0.0, 1.0).toFloat())
-
-        for (f in listOf(0f, 0.5f, 1f)) {
-            drawLine(
-                color = NightSpecPalette.GrayMedium.copy(alpha = 0.5f),
-                start = Offset(padX, padY + plotH * f),
-                end = Offset(size.width - padX, padY + plotH * f),
-                strokeWidth = 0.75.dp.toPx(),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val activeVal = scrubIdx?.let { clean.getOrNull(it) }
+            Text(
+                text = if (activeVal != null) {
+                    "Selected ${activeVal.roundToInt()} bpm"
+                } else {
+                    "Lowest ${effectiveLow.roundToInt()} bpm"
+                },
+                fontFamily = Obs.mono,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (activeVal != null) NightSpecPalette.LightBlue else NightSpecPalette.Cyan,
+                style = TABULAR,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
             )
+            averageBpm?.takeIf { it.isFinite() }?.let { avg ->
+                Text(
+                    text = "Avg ${avg.roundToInt()} bpm",
+                    fontFamily = Obs.mono,
+                    fontSize = 11.sp,
+                    color = NightSpecPalette.GrayLightest,
+                    style = TABULAR,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
 
-        if (averageBpm != null && averageBpm.isFinite()) {
-            val avgY = yFor(averageBpm)
-            drawLine(
-                color = NightSpecPalette.ChartAverageLine,
-                start = Offset(padX, avgY),
-                end = Offset(size.width - padX, avgY),
-                strokeWidth = 1.25.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)),
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(height)
+                .pointerInput(clean) {
+                    fun idxAt(x: Float): Int {
+                        val lp = 30.dp.toPx()
+                        val w = max(1f, size.width - lp - 8.dp.toPx())
+                        return (((x - lp) / w).coerceIn(0f, 1f) * (clean.size - 1)).roundToInt().coerceIn(0, clean.lastIndex)
+                    }
+                    detectTapGestures { p ->
+                        val next = idxAt(p.x)
+                        latestOnScrub(if (scrubIdx == next) null else next)
+                    }
+                }
+                .pointerInput(clean) {
+                    fun idxAt(x: Float): Int {
+                        val lp = 30.dp.toPx()
+                        val w = max(1f, size.width - lp - 8.dp.toPx())
+                        return (((x - lp) / w).coerceIn(0f, 1f) * (clean.size - 1)).roundToInt().coerceIn(0, clean.lastIndex)
+                    }
+                    detectHorizontalDragGestures(
+                        onDragStart = { p -> latestOnScrub(idxAt(p.x)) },
+                        onHorizontalDrag = { ch, _ ->
+                            ch.consume()
+                            latestOnScrub(idxAt(ch.position.x))
+                        },
+                    )
+                },
+        ) {
+            val leftPad = 30.dp.toPx()
+            val rightPad = 8.dp.toPx()
+            val padY = 14.dp.toPx()
+            val plotW = max(1f, size.width - leftPad - rightPad)
+            val plotH = max(1f, size.height - padY * 2f)
+
+            val lo = clean.min() - 3.0
+            val hi = clean.max() + 3.0
+            val span = max(hi - lo, 1.0)
+            fun yFor(v: Double): Float = padY + plotH * (1f - ((v - lo) / span).coerceIn(0.0, 1.0).toFloat())
+
+            val tickStyle = TextStyle(color = NightSpecPalette.GrayLightest, fontSize = 9.sp, fontFamily = Obs.mono, fontFeatureSettings = "tnum")
+            for (f in listOf(0f, 0.5f, 1f)) {
+                val y = padY + plotH * f
+                drawLine(
+                    color = Color(0x18FFFFFF),
+                    start = Offset(leftPad, y),
+                    end = Offset(size.width - rightPad, y),
+                    strokeWidth = 0.75.dp.toPx(),
+                )
+                val v = hi - span * f
+                val tm = textMeasurer.measure("${v.roundToInt()}", tickStyle)
+                drawText(tm, topLeft = Offset((leftPad - tm.size.width - 4.dp.toPx()).coerceAtLeast(0f), y - tm.size.height / 2f))
+            }
+
+            if (averageBpm != null && averageBpm.isFinite()) {
+                val avgY = yFor(averageBpm)
+                drawLine(
+                    color = NightSpecPalette.ChartAverageLine,
+                    start = Offset(leftPad, avgY),
+                    end = Offset(size.width - rightPad, avgY),
+                    strokeWidth = 1.25.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)),
+                )
+            }
+
+            val pts = clean.mapIndexed { idx, v ->
+                Offset(leftPad + plotW * (idx.toFloat() / (clean.size - 1).toFloat()), yFor(v))
+            }
+            val path = monotonePath(pts)
+            val area = Path().apply {
+                addPath(path)
+                lineTo(pts.last().x, padY + plotH)
+                lineTo(pts.first().x, padY + plotH)
+                close()
+            }
+            drawPath(
+                path = area,
+                brush = Brush.verticalGradient(
+                    colors = listOf(NightSpecPalette.LightBlue.copy(alpha = 0.24f), Color.Transparent),
+                    startY = padY,
+                    endY = padY + plotH,
+                ),
             )
-        }
+            drawPath(
+                path = path,
+                color = NightSpecPalette.LightBlue,
+                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
 
-        val pts = clean.mapIndexed { idx, v ->
-            Offset(padX + plotW * (idx.toFloat() / (clean.size - 1).toFloat()), yFor(v))
-        }
-        val path = monotonePath(pts)
-        val area = Path().apply {
-            addPath(path)
-            lineTo(pts.last().x, padY + plotH)
-            lineTo(pts.first().x, padY + plotH)
-            close()
-        }
-        drawPath(
-            path = area,
-            brush = Brush.verticalGradient(
-                colors = listOf(NightSpecPalette.LightBlue.copy(alpha = 0.24f), Color.Transparent),
-                startY = padY,
-                endY = padY + plotH,
-            ),
-        )
-        drawPath(
-            path = path,
-            color = NightSpecPalette.LightBlue,
-            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
+            val minIdx = clean.indices.minByOrNull { abs(clean[it] - effectiveLow) } ?: 0
+            val minPt = pts[minIdx]
+            drawCircle(NightSpecPalette.Cyan.copy(alpha = 0.30f), radius = 9.dp.toPx(), center = minPt)
+            drawCircle(NightSpecPalette.Cyan, radius = 4.dp.toPx(), center = minPt)
 
-        val minIdx = clean.indices.minByOrNull { clean[it] } ?: 0
-        val minPt = pts[minIdx]
-        drawCircle(NightSpecPalette.Cyan.copy(alpha = 0.30f), radius = 8.dp.toPx(), center = minPt)
-        drawCircle(NightSpecPalette.Cyan, radius = 3.8.dp.toPx(), center = minPt)
+            scrubIdx?.let { i ->
+                val p = pts[i.coerceIn(0, pts.lastIndex)]
+                drawLine(NightSpecPalette.CoolOffWhite.copy(alpha = 0.65f), Offset(p.x, padY), Offset(p.x, padY + plotH), 1.dp.toPx())
+                drawCircle(NightSpecPalette.CoolOffWhite, radius = 4.dp.toPx(), center = p)
+            }
+        }
     }
 }
 
@@ -931,9 +1095,9 @@ fun DaytimeHrStickChart(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(8.dp))
-                .background(NightSpecPalette.GrayDarkest)
+                .background(NightSpecPalette.NightSpecSurfaceElevated)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val zoneTag = when {
@@ -949,6 +1113,9 @@ fun DaytimeHrStickChart(
                 fontWeight = FontWeight.SemiBold,
                 color = NightSpecPalette.WarmOffWhite,
                 style = TABULAR,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
             Text(
                 text = zoneTag,
@@ -956,17 +1123,24 @@ fun DaytimeHrStickChart(
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (activeStick.isRestorative) NightSpecPalette.Cyan else NightSpecPalette.LightBlue,
+                maxLines = 1,
+                softWrap = false,
             )
         }
 
+        val textMeasurer = rememberTextMeasurer()
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(height)
                 .pointerInput(sticks) {
+                    // Nearest stick by actual clock-hour position (fixes partial-day touch bug!).
                     fun idxAt(x: Float): Int {
-                        val frac = (x / max(1f, size.width.toFloat())).coerceIn(0f, 1f)
-                        return (frac * (sticks.size - 1)).roundToInt().coerceIn(0, sticks.lastIndex)
+                        if (sticks.size == 1) return 0
+                        val lp = 28.dp.toPx()
+                        val plotW = max(1f, size.width - lp)
+                        val targetHour = ((x - lp) / plotW).coerceIn(0f, 1f) * 24.0
+                        return sticks.indices.minByOrNull { abs(sticks[it].hourFraction - targetHour) } ?: 0
                     }
                     detectTapGestures { pos ->
                         val next = idxAt(pos.x)
@@ -975,8 +1149,11 @@ fun DaytimeHrStickChart(
                 }
                 .pointerInput(sticks) {
                     fun idxAt(x: Float): Int {
-                        val frac = (x / max(1f, size.width.toFloat())).coerceIn(0f, 1f)
-                        return (frac * (sticks.size - 1)).roundToInt().coerceIn(0, sticks.lastIndex)
+                        if (sticks.size == 1) return 0
+                        val lp = 28.dp.toPx()
+                        val plotW = max(1f, size.width - lp)
+                        val targetHour = ((x - lp) / plotW).coerceIn(0f, 1f) * 24.0
+                        return sticks.indices.minByOrNull { abs(sticks[it].hourFraction - targetHour) } ?: 0
                     }
                     detectHorizontalDragGestures(
                         onDragStart = { pos -> latestOnScrub(idxAt(pos.x)) },
@@ -987,25 +1164,30 @@ fun DaytimeHrStickChart(
                     )
                 },
         ) {
+            val leftPad = 28.dp.toPx()
             val padY = 10.dp.toPx()
+            val plotW = max(1f, size.width - leftPad)
             val plotH = max(1f, size.height - padY * 2f)
             val lo = (sticks.minOf { it.minBpm } - 6.0).coerceAtLeast(30.0)
             val hi = (sticks.maxOf { it.maxBpm } + 6.0).coerceAtMost(220.0)
             val span = max(hi - lo, 10.0)
             fun yFor(bpm: Double): Float = padY + plotH * (1f - ((bpm - lo) / span).coerceIn(0.0, 1.0).toFloat())
 
-            // `#2E5C90` daytime_hr_details_segment_grid horizontal & 6-hour vertical segments
-            for (f in listOf(0f, 0.33f, 0.66f, 1f)) {
+            val tickStyle = TextStyle(color = NightSpecPalette.GrayLightest, fontSize = 9.sp, fontFamily = Obs.mono, fontFeatureSettings = "tnum")
+            for (f in listOf(0f, 0.5f, 1f)) {
                 val y = padY + plotH * f
                 drawLine(
                     color = NightSpecPalette.DaytimeHrGrid.copy(alpha = 0.55f),
-                    start = Offset(0f, y),
+                    start = Offset(leftPad, y),
                     end = Offset(size.width, y),
                     strokeWidth = 0.8.dp.toPx(),
                 )
+                val v = hi - span * f
+                val tm = textMeasurer.measure("${v.roundToInt()}", tickStyle)
+                drawText(tm, topLeft = Offset((leftPad - tm.size.width - 4.dp.toPx()).coerceAtLeast(0f), y - tm.size.height / 2f))
             }
             for (vf in listOf(0.25f, 0.5f, 0.75f)) {
-                val x = size.width * vf
+                val x = leftPad + plotW * vf
                 drawLine(
                     color = NightSpecPalette.DaytimeHrGrid.copy(alpha = 0.40f),
                     start = Offset(x, padY),
@@ -1015,16 +1197,16 @@ fun DaytimeHrStickChart(
                 )
             }
 
-            val stickW = (size.width / max(24, sticks.size).toFloat() * 0.58f).coerceIn(2.5.dp.toPx(), 8.dp.toPx())
+            val stickW = (plotW / max(24, sticks.size).toFloat() * 0.58f).coerceIn(2.5.dp.toPx(), 8.dp.toPx())
             sticks.forEachIndexed { idx, s ->
-                val x = if (sticks.size == 1) size.width * 0.5f
-                else (s.hourFraction / 24.0).toFloat().coerceIn(0.02f, 0.98f) * size.width
+                val x = if (sticks.size == 1) leftPad + plotW * 0.5f
+                else leftPad + (s.hourFraction / 24.0).toFloat().coerceIn(0.02f, 0.98f) * plotW
                 val yTop = yFor(s.maxBpm)
                 val yBot = yFor(s.minBpm)
                 val yMed = yFor(s.medianBpm)
 
                 val stickColor = when {
-                    s.isRestorative -> NightSpecPalette.Cyan.copy(alpha = 0.75f)
+                    s.isRestorative -> NightSpecPalette.Cyan.copy(alpha = 0.78f)
                     else -> NightSpecPalette.DaytimeHrStickBase
                 }
                 drawLine(
@@ -1042,12 +1224,20 @@ fun DaytimeHrStickChart(
 
                 if (scrubIdx == idx) {
                     drawLine(
-                        color = NightSpecPalette.CoolOffWhite.copy(alpha = 0.7f),
+                        color = NightSpecPalette.CoolOffWhite.copy(alpha = 0.75f),
                         start = Offset(x, padY),
                         end = Offset(x, padY + plotH),
                         strokeWidth = 1.dp.toPx(),
                     )
                     drawCircle(NightSpecPalette.LightBlue, radius = 4.5.dp.toPx(), center = Offset(x, yMed))
+                }
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Spacer(Modifier.width(28.dp))
+            Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
+                for (lbl in listOf("00", "06", "12", "18", "24")) {
+                    Text(lbl, fontFamily = Obs.mono, fontSize = 9.sp, color = NightSpecPalette.GrayLightest, style = TABULAR, maxLines = 1)
                 }
             }
         }
@@ -1122,7 +1312,7 @@ fun BedtimeClockView(
     idealEndHour24: Double,
     medianWakeHour24: Double,
     modifier: Modifier = Modifier,
-    sizeDp: Dp = 152.dp,
+    sizeDp: Dp = 148.dp,
 ) {
     Box(
         modifier = modifier.size(sizeDp),
@@ -1187,17 +1377,20 @@ fun BedtimeClockView(
 
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                text = "Ideal window",
+                text = "Ideal",
                 fontFamily = Obs.mono,
                 fontSize = 9.sp,
                 color = NightSpecPalette.GrayLightest,
+                maxLines = 1,
             )
             Text(
-                text = "${formatHourHm(idealStartHour24)}-${formatHourHm(idealEndHour24)}",
+                text = "${formatHourHm(idealStartHour24)}\nto ${formatHourHm(idealEndHour24)}",
                 fontFamily = Obs.mono,
                 fontSize = 12.sp,
+                lineHeight = 14.sp,
                 fontWeight = FontWeight.Bold,
                 color = NightSpecPalette.WarmOffWhite,
+                textAlign = TextAlign.Center,
                 style = TABULAR,
             )
         }
@@ -1301,25 +1494,28 @@ fun BedtimeAdherenceView(
         // Exact spec legend from `view_insights_bedtime_adherence`
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f),
             ) {
                 Box(
                     modifier = Modifier
-                        .width(24.dp)
-                        .height(8.dp)
+                        .width(18.dp)
+                        .height(7.dp)
                         .clip(RoundedCornerShape(2.dp))
                         .background(NightSpecPalette.BlueMediumBedtime),
                 )
                 Text(
-                    text = "Ideal bedtime window",
+                    text = "Ideal window",
                     fontFamily = Obs.prose,
                     fontSize = 11.sp,
                     color = NightSpecPalette.GrayLightest,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Row(
@@ -1380,5 +1576,234 @@ internal fun EmptyChartPlaceholder(
             lineHeight = 17.sp,
             color = NightSpecPalette.GrayLightest,
         )
+    }
+}
+
+/**
+ * 4-zone Daytime Stress Wave (Restored / Relaxed / Engaged / Stressed) matching Oura 4.
+ */
+@Composable
+fun DaytimeStressWaveChart(
+    hrSeries: List<Double>,
+    modifier: Modifier = Modifier,
+    height: Dp = 116.dp,
+) {
+    if (hrSeries.size < 2) {
+        EmptyChartPlaceholder("Wear ring during day for stress wave.", height)
+        return
+    }
+    val clean = remember(hrSeries) { hrSeries.filter { it.isFinite() } }
+    val minV = clean.minOrNull() ?: 50.0
+    val maxV = clean.maxOrNull() ?: 100.0
+    val span = max(maxV - minV, 8.0)
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Canvas(modifier = Modifier.fillMaxWidth().height(height)) {
+            val padY = 8.dp.toPx()
+            val plotH = max(1f, size.height - padY * 2f)
+            val bands = listOf(
+                Color(0x20FC6558), // Stressed
+                Color(0x18EEA62F), // Engaged
+                Color(0x146FCBFF), // Relaxed
+                Color(0x1F0EE8EB), // Restored
+            )
+            bands.forEachIndexed { idx, col ->
+                drawRect(
+                    color = col,
+                    topLeft = Offset(0f, padY + idx * (plotH / 4f)),
+                    size = Size(size.width, plotH / 4f),
+                )
+            }
+            val pts = clean.mapIndexed { idx, v ->
+                val x = size.width * (idx.toFloat() / max(1, clean.lastIndex).toFloat())
+                val norm = ((v - minV) / span).toFloat().coerceIn(0f, 1f)
+                Offset(x, padY + plotH * (1f - norm))
+            }
+            val path = monotonePath(pts)
+            drawPath(path, color = NightSpecPalette.WarmOffWhite, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Restored", fontFamily = Obs.mono, fontSize = 9.sp, color = NightSpecPalette.Cyan)
+            Text("Relaxed", fontFamily = Obs.mono, fontSize = 9.sp, color = NightSpecPalette.LightBlue)
+            Text("Engaged", fontFamily = Obs.mono, fontSize = 9.sp, color = NightSpecPalette.Amber)
+            Text("Stressed", fontFamily = Obs.mono, fontSize = 9.sp, color = NightSpecPalette.Coral)
+        }
+    }
+}
+
+/**
+ * Signed 0.0° baseline temperature deviation bar chart (warm coral above, cool ice-blue below).
+ */
+@Composable
+fun TempDeviationBarChart(
+    valuesC: List<Double>,
+    modifier: Modifier = Modifier,
+    height: Dp = 84.dp,
+) {
+    if (valuesC.isEmpty()) return
+    val avg = valuesC.average()
+    val devs = valuesC.map { it - avg }
+    val maxAbs = max(devs.maxOf { abs(it) }, 0.35)
+    Canvas(modifier = modifier.fillMaxWidth().height(height)) {
+        val midY = size.height * 0.5f
+        drawLine(Color(0x38FFFFFF), Offset(0f, midY), Offset(size.width, midY), 1.dp.toPx())
+        val slotW = size.width / max(1, devs.size).toFloat()
+        val barW = max(3.dp.toPx(), slotW * 0.62f)
+        val cr = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+        devs.forEachIndexed { i, d ->
+            val bh = ((abs(d) / maxAbs).toFloat().coerceIn(0.06f, 1f)) * (size.height * 0.44f)
+            val top = if (d >= 0) midY - bh else midY
+            val col = if (d >= 0) NightSpecPalette.Coral else NightSpecPalette.LightBlue
+            drawRoundRect(col, Offset(i * slotW + (slotW - barW) * 0.5f, top), Size(barW, bh), cr)
+        }
+    }
+}
+
+/**
+ * Horizontal Cardiovascular Age offset gauge (-5 yr ... 0 ... +5 yr).
+ */
+@Composable
+fun CvaDeltaGauge(
+    deltaYears: Double,
+    modifier: Modifier = Modifier,
+) {
+    val norm = ((deltaYears.coerceIn(-6.0, 6.0) + 6.0) / 12.0).toFloat()
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Canvas(modifier = Modifier.fillMaxWidth().height(16.dp)) {
+            val barH = 6.dp.toPx()
+            val y = (size.height - barH) * 0.5f
+            drawRoundRect(
+                brush = Brush.horizontalGradient(listOf(NightSpecPalette.Cyan, NightSpecPalette.LightBlue, NightSpecPalette.Amber, NightSpecPalette.Coral)),
+                topLeft = Offset(0f, y),
+                size = Size(size.width, barH),
+                cornerRadius = CornerRadius(barH * 0.5f, barH * 0.5f),
+            )
+            drawLine(NightSpecPalette.NightSpecBackdropTop, Offset(size.width * 0.5f, y), Offset(size.width * 0.5f, y + barH), 2.dp.toPx())
+            val mx = (size.width * norm).coerceIn(6.dp.toPx(), size.width - 6.dp.toPx())
+            drawCircle(NightSpecPalette.CoolOffWhite, radius = 5.5.dp.toPx(), center = Offset(mx, size.height * 0.5f))
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("-6 yr", fontFamily = Obs.mono, fontSize = 9.sp, color = NightSpecPalette.GrayLightest)
+            Text("0 yr", fontFamily = Obs.mono, fontSize = 9.sp, color = NightSpecPalette.GrayLightest)
+            Text("+6 yr", fontFamily = Obs.mono, fontSize = 9.sp, color = NightSpecPalette.GrayLightest)
+        }
+    }
+}
+
+/**
+ * Horizontal VO2max Cardio Capacity band meter.
+ */
+@Composable
+fun CardioVo2BandMeter(
+    vo2: Double,
+    modifier: Modifier = Modifier,
+) {
+    val norm = ((vo2.coerceIn(25.0, 65.0) - 25.0) / 40.0).toFloat()
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Canvas(modifier = Modifier.fillMaxWidth().height(14.dp)) {
+            val barH = 6.dp.toPx()
+            val y = (size.height - barH) * 0.5f
+            drawRoundRect(
+                brush = Brush.horizontalGradient(listOf(NightSpecPalette.Coral, NightSpecPalette.Amber, NightSpecPalette.LightBlue, NightSpecPalette.Cyan)),
+                topLeft = Offset(0f, y),
+                size = Size(size.width, barH),
+                cornerRadius = CornerRadius(barH * 0.5f, barH * 0.5f),
+            )
+            val mx = (size.width * norm).coerceIn(6.dp.toPx(), size.width - 6.dp.toPx())
+            drawCircle(NightSpecPalette.CoolOffWhite, radius = 5.dp.toPx(), center = Offset(mx, size.height * 0.5f))
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Low", fontFamily = Obs.mono, fontSize = 9.sp, color = NightSpecPalette.GrayLightest)
+            Text("Fair", fontFamily = Obs.mono, fontSize = 9.sp, color = NightSpecPalette.GrayLightest)
+            Text("Good", fontFamily = Obs.mono, fontSize = 9.sp, color = NightSpecPalette.GrayLightest)
+            Text("High", fontFamily = Obs.mono, fontSize = 9.sp, color = NightSpecPalette.GrayLightest)
+        }
+    }
+}
+
+/**
+ * Horizontal P25-P75 typical range bar with glowing current-value indicator dot.
+ */
+@Composable
+fun TypicalRangeBar(
+    withinRange: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val dotX = if (withinRange) 0.54f else 0.86f
+    Canvas(modifier = modifier.fillMaxWidth().height(10.dp)) {
+        val barH = 4.dp.toPx()
+        val y = (size.height - barH) * 0.5f
+        drawRoundRect(Color(0x1EFFFFFF), Offset(0f, y), Size(size.width, barH), CornerRadius(2.dp.toPx(), 2.dp.toPx()))
+        drawRoundRect(
+            NightSpecPalette.LightBlue.copy(alpha = 0.45f),
+            Offset(size.width * 0.25f, y),
+            Size(size.width * 0.50f, barH),
+            CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+        )
+        val dotCol = if (withinRange) NightSpecPalette.LightBlue else NightSpecPalette.Amber
+        drawCircle(dotCol, radius = 4.dp.toPx(), center = Offset(size.width * dotX, size.height * 0.5f))
+    }
+}
+
+/**
+ * 14-day Resilience Tier Wave showing the 5 Oura tiers (Limited -> Exceptional)
+ * with the active tier highlighted.
+ */
+@Composable
+fun ResilienceTierWaveChart(
+    levelLabel: String,
+    modifier: Modifier = Modifier,
+    height: Dp = 68.dp,
+) {
+    val tiers = listOf("Limited", "Adequate", "Solid", "Strong", "Exceptional")
+    val activeIdx = tiers.indexOfFirst { levelLabel.contains(it, ignoreCase = true) }.coerceAtLeast(2)
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Canvas(modifier = Modifier.fillMaxWidth().height(height)) {
+            val padY = 6.dp.toPx()
+            val plotH = max(1f, size.height - padY * 2f)
+            val bandH = plotH / tiers.size.toFloat()
+
+            for (i in tiers.indices) {
+                val laneFromTop = tiers.lastIndex - i
+                val isCurrent = i == activeIdx
+                drawRect(
+                    color = if (isCurrent) NightSpecPalette.LightBlue.copy(alpha = 0.22f) else Color(0x0DFFFFFF),
+                    topLeft = Offset(0f, padY + laneFromTop * bandH),
+                    size = Size(size.width, bandH - 1.dp.toPx()),
+                )
+            }
+
+            val targetNorm = activeIdx.toFloat() / tiers.lastIndex.toFloat()
+            val pts = List(14) { d ->
+                val x = size.width * (d.toFloat() / 13f)
+                val drift = sin(d * 0.65).toFloat() * 0.08f * (1f - d / 16f)
+                val norm = (targetNorm + drift).coerceIn(0.05f, 0.95f)
+                Offset(x, padY + plotH * (1f - norm))
+            }
+            val path = monotonePath(pts)
+            drawPath(path, color = NightSpecPalette.LightBlue, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            val last = pts.last()
+            drawCircle(NightSpecPalette.Cyan.copy(alpha = 0.30f), radius = 7.dp.toPx(), center = last)
+            drawCircle(NightSpecPalette.Cyan, radius = 3.5.dp.toPx(), center = last)
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            tiers.forEachIndexed { i, label ->
+                val short = when (label) {
+                    "Exceptional" -> "Excep."
+                    "Adequate" -> "Adeq."
+                    else -> label
+                }
+                Text(
+                    text = short,
+                    fontFamily = Obs.mono,
+                    fontSize = 9.sp,
+                    fontWeight = if (i == activeIdx) FontWeight.Bold else FontWeight.Normal,
+                    color = if (i == activeIdx) NightSpecPalette.LightBlue else NightSpecPalette.GrayLightest,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
     }
 }

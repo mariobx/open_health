@@ -198,14 +198,27 @@ fn classify_genome(name: &str) -> (&'static str, bool) {
 // Keyed by genome name + the selected score keys; token folds in the mtimes of
 // the genome, the catalog, and every selected PGS file so any edit rebuilds.
 
+const MAX_DNA_CACHE_ENTRIES: usize = 4;
+
 struct Cached {
     token: Vec<Option<SystemTime>>,
+    last_used: u64,
     value: Arc<Value>,
 }
 
-fn cache() -> &'static Mutex<HashMap<String, Cached>> {
-    static C: OnceLock<Mutex<HashMap<String, Cached>>> = OnceLock::new();
-    C.get_or_init(|| Mutex::new(HashMap::new()))
+struct DnaCacheState {
+    clock: u64,
+    map: HashMap<String, Cached>,
+}
+
+fn cache() -> &'static Mutex<DnaCacheState> {
+    static C: OnceLock<Mutex<DnaCacheState>> = OnceLock::new();
+    C.get_or_init(|| {
+        Mutex::new(DnaCacheState {
+            clock: 0,
+            map: HashMap::new(),
+        })
+    })
 }
 
 /// `GET /api/dna/report?file=NAME&scores=builtin:x,pgs:y.txt.gz`
@@ -227,19 +240,32 @@ pub fn report(file: &str, scores_param: &str) -> Value {
 
     let cat_path = catalog_path(&dir);
 
-    // cache key + token
+    // cache key + token (validate every pgs: filename BEFORE touching filesystem mtime!)
     let mut keys_sorted = selected.clone();
     keys_sorted.sort();
     let cache_key = format!("{name}|{}", keys_sorted.join(","));
     let mut token = vec![mtime(&vcf), mtime(&cat_path)];
     for k in &keys_sorted {
         if let Some(fname) = k.strip_prefix("pgs:") {
-            token.push(mtime(&scores_dir(&dir).join(fname)));
+            let Some(safe) = safe_name(fname, &[".txt", ".txt.gz"]) else {
+                return json!({ "error": format!("invalid PGS filename: {fname}") });
+            };
+            token.push(mtime(&scores_dir(&dir).join(safe)));
         }
     }
-    if let Some(c) = cache().lock().unwrap().get(&cache_key) {
-        if c.token == token {
-            return (*c.value).clone();
+    if let Ok(mut guard) = cache().lock() {
+        let hit = guard
+            .map
+            .get(&cache_key)
+            .filter(|c| c.token == token)
+            .map(|c| c.value.clone());
+        if let Some(val) = hit {
+            guard.clock += 1;
+            let now_tick = guard.clock;
+            if let Some(entry) = guard.map.get_mut(&cache_key) {
+                entry.last_used = now_tick;
+            }
+            return (*val).clone();
         }
     }
 
@@ -248,13 +274,28 @@ pub fn report(file: &str, scores_param: &str) -> Value {
         Err(e) => return json!({ "error": e.to_string() }),
     };
     let arc = Arc::new(value);
-    cache().lock().unwrap().insert(
-        cache_key,
-        Cached {
-            token,
-            value: arc.clone(),
-        },
-    );
+    if let Ok(mut guard) = cache().lock() {
+        guard.clock += 1;
+        let now_tick = guard.clock;
+        if guard.map.len() >= MAX_DNA_CACHE_ENTRIES && !guard.map.contains_key(&cache_key) {
+            if let Some(oldest_key) = guard
+                .map
+                .iter()
+                .min_by_key(|(_, v)| v.last_used)
+                .map(|(k, _)| k.clone())
+            {
+                guard.map.remove(&oldest_key);
+            }
+        }
+        guard.map.insert(
+            cache_key,
+            Cached {
+                token,
+                last_used: now_tick,
+                value: arc.clone(),
+            },
+        );
+    }
     (*arc).clone()
 }
 

@@ -12,9 +12,14 @@ import kotlinx.serialization.json.longOrNull
 import md.thomas.openoura.data.Summary
 import md.thomas.openoura.data.SummaryJson
 import md.thomas.openoura.store.DB
+import uniffi.oura_core.biometricsCatalogJson
+import uniffi.oura_core.biometricsRangeJson
+import uniffi.oura_core.exportEventsDeltaJson
 import uniffi.oura_core.hourlyHrJson
+import uniffi.oura_core.hourlyHrJsonTz
+import uniffi.oura_core.mergeEventsDeltaJson
 import uniffi.oura_core.quickSummaryJson
-import uniffi.oura_core.summaryJson
+import uniffi.oura_core.summaryJsonTz
 import java.time.LocalDate
 import java.util.TimeZone
 import kotlin.math.roundToLong
@@ -42,7 +47,7 @@ object Core {
     fun base(context: Context): Summary {
         val path = DB.readPath(context) // synced DB if present, else the seed
         val json = try {
-            summaryJson(path, tzOffsetHours())
+            summaryJsonTz(path, tzIana())
         } catch (e: Throwable) {
             return Summary(error = "core call failed: ${e.message ?: e.toString()}")
         }
@@ -56,12 +61,60 @@ object Core {
         """{"error":"${e.message ?: e.toString()}"}"""
     }
 
-    /** Hourly heart-rate candles + newest quality-gated reading (`{hours, latest}`). */
-    fun hourlyHr(context: Context, days: UInt = 14u): String = try {
-        hourlyHrJson(DB.readPath(context), tzOffsetHours(), days)
+    /** DST-aware heart-rate bins (`minutes` must divide 60; `days == 0u` = all history). */
+    fun hourlyHr(context: Context, days: UInt = 14u, minutes: UInt = 60u): String = try {
+        hourlyHrJsonTz(DB.readPath(context), tzIana(), minutes, days)
     } catch (_: Throwable) {
-        """{"bins":[]}"""
+        try {
+            hourlyHrJson(DB.readPath(context), tzOffsetHours(), days)
+        } catch (_: Throwable) {
+            """{"bins":[]}"""
+        }
     }
+
+    /** Multi-resolution lossless biometric series query over `[startUnix, endUnix]`. */
+    fun biometricsRange(
+        context: Context,
+        startUnix: Long = 0L,
+        endUnix: Long = 0L,
+        metricsCsv: String,
+        resolution: String = "auto",
+        maxPoints: UInt = 1200u,
+    ): String = try {
+        biometricsRangeJson(
+            DB.readPath(context),
+            tzIana(),
+            startUnix,
+            endUnix,
+            metricsCsv,
+            resolution,
+            maxPoints,
+        )
+    } catch (e: Throwable) {
+        """{"error":"${e.message?.replace("\"", "\\\"") ?: e.javaClass.simpleName}"}"""
+    }
+
+    /** Catalog of raw event counts, native cadences, and earliest/latest timestamps. */
+    fun biometricsCatalog(context: Context): String = try {
+        biometricsCatalogJson(DB.readPath(context), tzIana())
+    } catch (e: Throwable) {
+        """{"error":"${e.message?.replace("\"", "\\\"") ?: e.javaClass.simpleName}"}"""
+    }
+
+    /** Export an incremental delta batch of raw events after `(afterCapturedUnix, afterId)`. */
+    fun exportEventsDelta(
+        dbPath: String,
+        afterCapturedUnix: Long,
+        afterId: Long,
+        limit: UInt = 1500u,
+    ): String = exportEventsDeltaJson(dbPath, afterCapturedUnix, afterId, limit)
+
+    /** Merge an incremental delta batch into `dbPath` with `INSERT OR IGNORE`. */
+    fun mergeEventsDelta(dbPath: String, payloadJson: String): String =
+        mergeEventsDeltaJson(dbPath, payloadJson)
+
+    /** Device IANA time-zone identifier (e.g. `America/New_York`) for per-timestamp DST offsets. */
+    fun tzIana(): String = TimeZone.getDefault().id?.takeIf { it.isNotBlank() } ?: "UTC"
 
     /** Pure parser extracting live telemetry counters from `quickSummaryJson` and `hourlyHrJson`. */
     fun parseLivePulse(quickJson: String?, hourlyHrJson: String?): LivePulse =

@@ -468,14 +468,15 @@ class DnaRepositoryTest {
     }
 
     @Test
-    fun `isValidPgsId and normalizePgsId strictly enforce PGS plus 6 digits`() {
+    fun `isValidPgsId and normalizePgsId strictly enforce PGS plus 6 to 9 digits`() {
         assertTrue(isValidPgsId("PGS000018"))
         assertTrue(isValidPgsId("PGS000001"))
         assertTrue(isValidPgsId("  PGS999999  "))
+        assertTrue(isValidPgsId("PGS0000189"))
 
         assertFalse(isValidPgsId("../bad"))
         assertFalse(isValidPgsId("PGS12"))
-        assertFalse(isValidPgsId("PGS0000189"))
+        assertFalse(isValidPgsId("PGS0000189012"))
         assertFalse(isValidPgsId("PGS00001A"))
         assertFalse(isValidPgsId("pgs000018"))
         assertFalse(isValidPgsId(""))

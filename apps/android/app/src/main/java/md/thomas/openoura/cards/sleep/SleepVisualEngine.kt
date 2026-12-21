@@ -597,7 +597,7 @@ fun computeOvernightRestlessness(summary: Summary): OvernightRestlessnessResult 
     }
 
     val (latestDate, latestNight) = qualifying.last()
-    val rawMotion = latestNight.series!!.motion.filter { it.isFinite() && it in 0.0..3600.0 }
+    val rawMotion = latestNight.series?.motion.orEmpty().filter { it.isFinite() && it in 0.0..3600.0 }
     val n = rawMotion.size
 
     val startHour = parseClockHour(latestNight.start) ?: 23.0

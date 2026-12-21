@@ -43,6 +43,65 @@
       <p id="digest" class="digest skeleton skeleton-text">&nbsp;</p>
     </section>
 
+    <section class="panel bio-explorer" id="bio-explorer" aria-labelledby="bio-title">
+      <div class="panel-head bio-head">
+        <h2 id="bio-title"><span class="ic" style="--i:url(/icons/heartbeat.svg)"></span>Deep Biometrics Explorer</h2>
+        <div class="bio-ranges" id="bio-ranges" role="group" aria-label="Time range">
+          <button type="button" data-range="24h">24H</button>
+          <button type="button" data-range="7d">7D</button>
+          <button type="button" data-range="30d" class="active">30D</button>
+          <button type="button" data-range="90d">90D</button>
+          <button type="button" data-range="1y">1Y</button>
+          <button type="button" data-range="all">ALL</button>
+        </div>
+      </div>
+      <div class="bio-controls">
+        <div class="bio-field">
+          <label for="bio-metric">Stream</label>
+          <select id="bio-metric">
+            <option value="hr">Heart Rate (bpm)</option>
+            <option value="hrv">HRV RMSSD (ms)</option>
+            <option value="ibi">Beat-to-Beat IBI (ms)</option>
+            <option value="temp">Skin Temperature (°C)</option>
+            <option value="spo2">SpO2 Est. (%)</option>
+            <option value="motion">Motion 30s (s)</option>
+            <option value="met">Activity MET (1m)</option>
+            <option value="stages">Sleep Stages (30s)</option>
+            <option value="ehr">Workout EHR (1s)</option>
+            <option value="battery">Ring Battery (%)</option>
+          </select>
+        </div>
+        <div class="bio-field">
+          <label for="bio-res">Resolution</label>
+          <select id="bio-res">
+            <option value="auto" selected>Auto</option>
+            <option value="raw">Raw (native)</option>
+            <option value="1m">1 min</option>
+            <option value="5m">5 min</option>
+            <option value="15m">15 min</option>
+            <option value="1h">1 hour</option>
+            <option value="1d">1 day</option>
+          </select>
+        </div>
+        <div class="bio-field">
+          <label for="bio-from">From</label>
+          <input id="bio-from" type="date" />
+        </div>
+        <div class="bio-field">
+          <label for="bio-to">To</label>
+          <input id="bio-to" type="date" />
+        </div>
+        <button type="button" id="bio-reset" class="btn-text" hidden>Reset zoom</button>
+      </div>
+      <div class="bio-stats" id="bio-stats"></div>
+      <div class="bio-canvas-wrap" id="bio-canvas-wrap">
+        <canvas id="bio-canvas" width="1120" height="280"></canvas>
+        <div id="bio-brush" class="bio-brush" hidden></div>
+        <div id="bio-tip" class="bio-tip" hidden></div>
+      </div>
+      <p class="bio-note" id="bio-note">Drag across the chart to zoom straight into finer native samples. Hover to inspect exact timestamps, min/IQR/max spread, and sample counts.</p>
+    </section>
+
     <main class="dashboard-grid">
       <div class="dashboard-main">
         <section class="panel" id="day-panel">

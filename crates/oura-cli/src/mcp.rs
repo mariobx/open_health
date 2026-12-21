@@ -29,9 +29,11 @@ use tokio::net::{TcpListener, TcpStream};
 
 use oura_dna::{Catalog, ScoreSpec, VcfSource};
 use oura_summary::{
-    bedtime_overrides_path, build_summary_read_only, feature_modes_path, hourly_hr, profile_path,
-    stage_nights_from_signals, ModelInputs, ModelOutputs, ModelRunner,
+    bedtime_overrides_path, biometrics, build_summary_read_only_with_tz, feature_modes_path,
+    hourly_hr, profile_path, stage_nights_from_signals, ModelInputs, ModelOutputs, ModelRunner,
+    TimeZoneSpec,
 };
+use subtle::ConstantTimeEq;
 
 use crate::dashboard::{
     extract_papers_from_index, paper_entry_filename, resolve_papers_dir_override,
@@ -48,12 +50,13 @@ const HTTP_READ_TIMEOUT: Duration = Duration::from_secs(30);
 #[derive(Clone, Debug)]
 pub struct McpConfig {
     pub db: PathBuf,
-    pub tz_offset: f64,
+    pub tz: TimeZoneSpec,
     pub widgets_catalog: PathBuf,
     pub papers_dir: PathBuf,
     pub dna_files_dir: Option<PathBuf>,
     pub dna_catalog_path: Option<PathBuf>,
     pub bearer_token: Option<String>,
+    pub insecure_no_auth: bool,
 }
 
 impl McpConfig {
@@ -64,6 +67,19 @@ impl McpConfig {
         papers_dir: Option<PathBuf>,
         dna_files: Option<PathBuf>,
         dna_catalog: Option<PathBuf>,
+    ) -> Self {
+        let tz = TimeZoneSpec::from_offset_hours(tz_offset).unwrap_or_else(|_| TimeZoneSpec::utc());
+        Self::resolve_with_tz(db, tz, widgets_catalog, papers_dir, dna_files, dna_catalog, false)
+    }
+
+    pub fn resolve_with_tz(
+        db: PathBuf,
+        tz: TimeZoneSpec,
+        widgets_catalog: Option<PathBuf>,
+        papers_dir: Option<PathBuf>,
+        dna_files: Option<PathBuf>,
+        dna_catalog: Option<PathBuf>,
+        insecure_no_auth: bool,
     ) -> Self {
         let resolved_widgets = resolve_widgets_catalog_path(widgets_catalog.as_deref());
         let resolved_papers = resolve_papers_dir_override(papers_dir.as_deref());
@@ -76,12 +92,13 @@ impl McpConfig {
             .map(|s| s.trim().to_string());
         Self {
             db,
-            tz_offset,
+            tz,
             widgets_catalog: resolved_widgets,
             papers_dir: resolved_papers,
             dna_files_dir: resolved_dna_dir,
             dna_catalog_path: resolved_dna_cat,
             bearer_token,
+            insecure_no_auth,
         }
     }
 }
@@ -233,19 +250,47 @@ struct CachedDna {
     report_json: Arc<Value>,
 }
 
-/// Shared, thread-safe read-only state for the MCP server.
+const MAX_PAPER_TEXT_CACHE_ENTRIES: usize = 8;
+const MAX_PAPER_TEXT_CACHE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_PAPER_PDF_BYTES_MCP: u64 = 32 * 1024 * 1024;
+const MAX_JSONRPC_BATCH: usize = 16;
+
+struct CachedPaperText {
+    pdf_mtime: Option<SystemTime>,
+    last_used: u64,
+    extractor: &'static str,
+    text: String,
+}
+
+struct PaperTextCache {
+    tick: u64,
+    total_bytes: usize,
+    entries: HashMap<String, CachedPaperText>,
+}
+
+/// Shared, thread-safe read-only state for the MCP server (zero disk writes).
 pub struct McpServer {
     cfg: McpConfig,
+    summary_build_lock: Mutex<()>,
+    dna_build_lock: Mutex<()>,
     summary_cache: Mutex<Option<CachedSummary>>,
     dna_cache: Mutex<Option<CachedDna>>,
+    paper_text_cache: Mutex<PaperTextCache>,
 }
 
 impl McpServer {
     pub fn new(cfg: McpConfig) -> Self {
         Self {
             cfg,
+            summary_build_lock: Mutex::new(()),
+            dna_build_lock: Mutex::new(()),
             summary_cache: Mutex::new(None),
             dna_cache: Mutex::new(None),
+            paper_text_cache: Mutex::new(PaperTextCache {
+                tick: 0,
+                total_bytes: 0,
+                entries: HashMap::new(),
+            }),
         }
     }
 
@@ -267,29 +312,47 @@ impl McpServer {
                 self.cfg.db.display()
             ));
         }
-        // Explicitly verify read-only open before summary computation.
-        let _ro_check =
+        // Explicitly verify read-only open with defensive pragmas before computation.
+        let ro_check =
             rusqlite::Connection::open_with_flags(&self.cfg.db, OpenFlags::SQLITE_OPEN_READ_ONLY)
                 .with_context(|| format!("opening {} read-only", self.cfg.db.display()))?;
-        drop(_ro_check);
+        ro_check
+            .execute_batch("PRAGMA query_only = ON; PRAGMA trusted_schema = OFF;")
+            .context("setting read-only pragmas")?;
+        drop(ro_check);
 
         let token = self.summary_token();
-        if let Some(cached) = self.summary_cache.lock().unwrap().as_ref() {
-            if cached.token == token {
-                return Ok(cached.value.clone());
+        if let Ok(guard) = self.summary_cache.lock() {
+            if let Some(cached) = guard.as_ref() {
+                if cached.token == token {
+                    return Ok(cached.value.clone());
+                }
             }
         }
 
-        let built = Arc::new(build_summary_read_only(
+        // Single-flight lock avoids duplicate cold rebuilds under concurrent requests.
+        let _build_guard = self.summary_build_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let token = self.summary_token();
+        if let Ok(guard) = self.summary_cache.lock() {
+            if let Some(cached) = guard.as_ref() {
+                if cached.token == token {
+                    return Ok(cached.value.clone());
+                }
+            }
+        }
+
+        let built = Arc::new(build_summary_read_only_with_tz(
             &self.cfg.db,
-            self.cfg.tz_offset,
+            &self.cfg.tz,
             &ReadOnlySignalRunner,
         )?);
         if self.summary_token() == token {
-            *self.summary_cache.lock().unwrap() = Some(CachedSummary {
-                token,
-                value: built.clone(),
-            });
+            if let Ok(mut guard) = self.summary_cache.lock() {
+                *guard = Some(CachedSummary {
+                    token,
+                    value: built.clone(),
+                });
+            }
         }
         Ok(built)
     }
@@ -361,12 +424,26 @@ impl McpServer {
         let (catalog, cat_mtime) = self.load_dna_catalog()?;
         let vcf_mtime = mtime(&vcf_path);
 
-        if let Some(cached) = self.dna_cache.lock().unwrap().as_ref() {
-            if cached.vcf_path == vcf_path
-                && cached.vcf_mtime == vcf_mtime
-                && cached.cat_mtime == cat_mtime
-            {
-                return Ok((cached.report_json.clone(), vcf_path, catalog));
+        if let Ok(guard) = self.dna_cache.lock() {
+            if let Some(cached) = guard.as_ref() {
+                if cached.vcf_path == vcf_path
+                    && cached.vcf_mtime == vcf_mtime
+                    && cached.cat_mtime == cat_mtime
+                {
+                    return Ok((cached.report_json.clone(), vcf_path, catalog));
+                }
+            }
+        }
+
+        let _build_guard = self.dna_build_lock.lock().unwrap_or_else(|e| e.into_inner());
+        if let Ok(guard) = self.dna_cache.lock() {
+            if let Some(cached) = guard.as_ref() {
+                if cached.vcf_path == vcf_path
+                    && cached.vcf_mtime == vcf_mtime
+                    && cached.cat_mtime == cat_mtime
+                {
+                    return Ok((cached.report_json.clone(), vcf_path, catalog));
+                }
             }
         }
 
@@ -400,24 +477,23 @@ impl McpServer {
 
         let rep = oura_dna::build_report(&VcfSource::open(&vcf_path), &catalog, &specs)?;
         let val = Arc::new(serde_json::to_value(&rep)?);
-        *self.dna_cache.lock().unwrap() = Some(CachedDna {
-            vcf_path: vcf_path.clone(),
-            vcf_mtime,
-            cat_mtime,
-            report_json: val.clone(),
-        });
+        if let Ok(mut guard) = self.dna_cache.lock() {
+            *guard = Some(CachedDna {
+                vcf_path: vcf_path.clone(),
+                vcf_mtime,
+                cat_mtime,
+                report_json: val.clone(),
+            });
+        }
         Ok((val, vcf_path, catalog))
     }
 }
 
-/// Constant-time byte comparison for HTTP Bearer token verification.
+/// Constant-time SHA-256 digest comparison for HTTP Bearer token verification.
 pub fn constant_time_eq(expected: &[u8], provided: &[u8]) -> bool {
-    let mut diff = expected.len() ^ provided.len();
-    for (i, &eb) in expected.iter().enumerate() {
-        let pb = provided.get(i).copied().unwrap_or(0);
-        diff |= (eb ^ pb) as usize;
-    }
-    diff == 0
+    let eh = Sha256::digest(expected);
+    let ph = Sha256::digest(provided);
+    eh.as_slice().ct_eq(ph.as_slice()).into()
 }
 
 // ── JSON-RPC 2.0 + MCP Protocol Layer ─────────────────────────────────────────
@@ -655,7 +731,7 @@ pub fn tools_list_schema() -> Value {
             },
             {
                 "name": "read_paper_excerpt",
-                "description": "Extract clean readable text excerpts from a cached research PDF by citation key or filename (caching extracted .txt in text-cache/ for instant repeat queries), optionally starting at page_start and filtering paragraphs around query.",
+                "description": "Extract clean readable text excerpts from a cached research PDF by citation key or filename (cached in bounded in-memory LRU, zero disk writes), optionally starting at page_start and filtering paragraphs around query.",
                 "annotations": ro_annotations,
                 "inputSchema": {
                     "type": "object",
@@ -687,6 +763,37 @@ pub fn tools_list_schema() -> Value {
                 }
             },
             {
+                "name": "get_intraday_biometrics",
+                "description": "Query multi-resolution lossless biometric series straight from raw SQLite events for any date range or trailing window (hr, hrv, ibi, temp, spo2, motion, met, stages, ehr, cva_ppg, battery) at auto/raw/1m/5m/15m/1h/1d resolution with min/p25/median/p75/max spread.",
+                "annotations": ro_annotations,
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "start_date": { "type": "string", "description": "Optional local start date YYYY-MM-DD." },
+                        "end_date": { "type": "string", "description": "Optional local end date YYYY-MM-DD (inclusive)." },
+                        "start_unix": { "type": "integer", "description": "Optional UTC start unix seconds." },
+                        "end_unix": { "type": "integer", "description": "Optional UTC end unix seconds." },
+                        "metrics": {
+                            "type": "array",
+                            "items": { "type": "string" },
+                            "description": "Metrics to return: hr, hrv, ibi, temp, spo2, motion, met, stages, ehr, cva_ppg, battery."
+                        },
+                        "resolution": {
+                            "type": "string",
+                            "enum": ["auto", "raw", "1m", "5m", "15m", "1h", "1d"],
+                            "default": "auto"
+                        },
+                        "max_points": {
+                            "type": "integer",
+                            "default": 500,
+                            "minimum": 100,
+                            "maximum": 2000
+                        }
+                    },
+                    "additionalProperties": false
+                }
+            },
+            {
                 "name": "get_device_and_accuracy_status",
                 "description": "Return Oura ring serial, firmware, battery %, sync freshness, days of data, stream packet counts, clock diagnostics, and active calibration/accuracy warnings.",
                 "annotations": ro_annotations,
@@ -707,6 +814,13 @@ pub fn handle_jsonrpc_value(server: &McpServer, payload: &Value) -> Option<Value
     if let Some(batch) = payload.as_array() {
         if batch.is_empty() {
             return Some(rpc_err(Value::Null, -32600, "Invalid Request: empty batch"));
+        }
+        if batch.len() > MAX_JSONRPC_BATCH {
+            return Some(rpc_err(
+                Value::Null,
+                -32600,
+                format!("Invalid Request: batch size exceeds maximum of {MAX_JSONRPC_BATCH}"),
+            ));
         }
         let mut responses = Vec::new();
         for item in batch {
@@ -973,6 +1087,7 @@ fn dispatch_tool_call(server: &McpServer, name: &str, args: &Value) -> Result<Op
         "list_papers" => tool_list_papers(server, args)?,
         "read_paper_excerpt" => tool_read_paper_excerpt(server, args)?,
         "get_device_and_accuracy_status" => tool_get_device_and_accuracy_status(server)?,
+        "get_intraday_biometrics" => tool_get_intraday_biometrics(server, args)?,
         _ => return Ok(None),
     };
     Ok(Some(out))
@@ -1405,7 +1520,7 @@ fn extract_live_widget_biometrics(server: &McpServer, widget_id: &str, days: i64
         key,
         "live_hr" | "hourly_hr" | "hr_spread" | "hr_zones" | "hr_clock" | "hr_cosinor"
     ) {
-        if let Ok(h) = hourly_hr::hourly_hr(&server.cfg.db, server.cfg.tz_offset, days.max(1) as u32)
+        if let Ok(h) = hourly_hr::hourly_hr_with_tz(&server.cfg.db, &server.cfg.tz, days.max(1) as u32)
         {
             let hours = h["hours"].as_array().cloned().unwrap_or_default();
             let medians: Vec<f64> = hours
@@ -1549,7 +1664,10 @@ fn extract_live_widget_biometrics(server: &McpServer, widget_id: &str, days: i64
         let days_set: std::collections::BTreeSet<i64> = hist
             .iter()
             .filter_map(|pt| pt.get(0).and_then(Value::as_f64))
-            .map(|u| (u as i64).div_euclid(86_400))
+            .map(|u| {
+                let ui = u.round() as i64;
+                (ui + server.cfg.tz.offset_seconds_at(ui)).div_euclid(86_400)
+            })
             .collect();
         let mut out = stats_to_json(compute_stats(&pcts, 1), days_set.len());
         if out["latest"].is_null() {
@@ -1700,13 +1818,25 @@ fn strip_heavy_night_series(night: &Value, include_series: bool) -> Value {
 
 fn tool_get_sleep_nights(server: &McpServer, args: &Value) -> Result<Value> {
     let days = args.get("days").and_then(Value::as_i64).unwrap_or(30);
+    let start_date = args.get("start_date").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let end_date = args.get("end_date").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
     let include_series = args
         .get("include_series")
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let summary = server.summary()?;
     let all_nights = summary["nights"].as_array().cloned().unwrap_or_default();
-    let filtered = filter_nights_window(&all_nights, days);
+    let filtered = if start_date.is_some() || end_date.is_some() {
+        all_nights
+            .into_iter()
+            .filter(|n| {
+                let ymd = n["wake_ymd"].as_str().or_else(|| n["ymd"].as_str()).unwrap_or("");
+                start_date.map_or(true, |s| ymd >= s) && end_date.map_or(true, |e| ymd <= e)
+            })
+            .collect()
+    } else {
+        filter_nights_window(&all_nights, days)
+    };
     let primary = primary_nights_chronological(&filtered);
     let nights_out: Vec<Value> = filtered
         .iter()
@@ -1741,6 +1871,8 @@ fn tool_get_sleep_nights(server: &McpServer, args: &Value) -> Result<Value> {
 
 fn tool_get_activity_daily(server: &McpServer, args: &Value) -> Result<Value> {
     let days = args.get("days").and_then(Value::as_i64).unwrap_or(30);
+    let start_date = args.get("start_date").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let end_date = args.get("end_date").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
     let include_profile = args
         .get("include_profile")
         .and_then(Value::as_bool)
@@ -1749,7 +1881,19 @@ fn tool_get_activity_daily(server: &McpServer, args: &Value) -> Result<Value> {
     let empty_map = serde_json::Map::new();
     let act_map = summary["activity_daily"].as_object().unwrap_or(&empty_map);
     let prof_map = summary["activity_profile"].as_object().unwrap_or(&empty_map);
-    let rows = filter_activity_days(act_map, days);
+    let rows = if start_date.is_some() || end_date.is_some() {
+        let mut r: Vec<(String, Value)> = act_map
+            .iter()
+            .filter(|(k, _)| {
+                start_date.map_or(true, |s| k.as_str() >= s) && end_date.map_or(true, |e| k.as_str() <= e)
+            })
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        r.sort_by(|a, b| a.0.cmp(&b.0));
+        r
+    } else {
+        filter_activity_days(act_map, days)
+    };
 
     let mut kcal_vals = Vec::new();
     let mut total_packets: usize = 0;
@@ -1809,7 +1953,7 @@ fn tool_get_vitals_series(server: &McpServer, args: &Value) -> Result<Value> {
     let days = args.get("days").and_then(Value::as_i64).unwrap_or(30).max(1);
 
     if metric == "hourly_hr" {
-        let h = hourly_hr::hourly_hr(&server.cfg.db, server.cfg.tz_offset, days as u32)?;
+        let h = hourly_hr::hourly_hr_with_tz(&server.cfg.db, &server.cfg.tz, days as u32)?;
         let hours = h["hours"].as_array().cloned().unwrap_or_default();
         let medians: Vec<f64> = hours
             .iter()
@@ -1859,8 +2003,9 @@ fn tool_get_vitals_series(server: &McpServer, args: &Value) -> Result<Value> {
             ) {
                 if u >= cut {
                     vals.push(pct);
-                    day_set.insert((u as i64).div_euclid(86_400));
-                    series.push(json!({ "unix": u.round() as i64, "value": pct }));
+                    let ui = u.round() as i64;
+                    day_set.insert((ui + server.cfg.tz.offset_seconds_at(ui)).div_euclid(86_400));
+                    series.push(json!({ "unix": ui, "value": pct }));
                 }
             }
         }
@@ -2206,6 +2351,9 @@ fn build_widget_citation_reverse_map(widgets: &[Value]) -> HashMap<String, Vec<S
 
 fn tool_list_papers(server: &McpServer, args: &Value) -> Result<Value> {
     let (papers, index_available) = server.load_papers_index();
+    if !index_available {
+        return Ok(tool_err("papers index.json is missing or unreadable (fail-closed)"));
+    }
     let (widgets, _) = server.load_widgets_catalog();
     let widget_map = build_widget_citation_reverse_map(&widgets);
 
@@ -2372,7 +2520,58 @@ fn extract_pdf_text_pure_rust_fallback(pdf_bytes: &[u8]) -> Option<String> {
     }
 }
 
+fn tool_get_intraday_biometrics(server: &McpServer, args: &Value) -> Result<Value> {
+    let start_unix = args
+        .get("start_unix")
+        .and_then(Value::as_i64)
+        .or_else(|| {
+            args.get("start_date")
+                .and_then(Value::as_str)
+                .and_then(|d| server.cfg.tz.local_date_start_unix(d))
+        });
+    let end_unix = args
+        .get("end_unix")
+        .and_then(Value::as_i64)
+        .or_else(|| {
+            args.get("end_date")
+                .and_then(Value::as_str)
+                .and_then(|d| server.cfg.tz.local_date_start_unix(d).map(|s| s + 86_399))
+        });
+    let metrics: Vec<String> = match args.get("metrics") {
+        Some(Value::Array(arr)) => arr
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect(),
+        Some(Value::String(s)) => s.split(',').map(|x| x.trim().to_string()).collect(),
+        _ => vec!["hr".into(), "hrv".into(), "temp".into(), "spo2".into(), "motion".into()],
+    };
+    let resolution = args
+        .get("resolution")
+        .and_then(Value::as_str)
+        .map(biometrics::Resolution::parse)
+        .unwrap_or(biometrics::Resolution::Auto);
+    let max_points = args
+        .get("max_points")
+        .and_then(Value::as_u64)
+        .unwrap_or(500)
+        .clamp(100, 2000) as usize;
+    let out = biometrics::query_range(
+        &server.cfg.db,
+        &biometrics::BiometricsRequest {
+            start_unix,
+            end_unix,
+            tz: server.cfg.tz.clone(),
+            metrics,
+            resolution,
+            max_points,
+        },
+    )?;
+    Ok(tool_ok(out))
+}
+
 fn extract_or_read_cached_paper_text(
+    server: &McpServer,
     papers_dir: &Path,
     filename: &str,
 ) -> Result<(String, bool, &'static str)> {
@@ -2382,29 +2581,80 @@ fn extract_or_read_cached_paper_text(
     if meta.file_type().is_symlink() || !meta.is_file() {
         return Err(anyhow!("refusing non-regular file {}", pdf_path.display()));
     }
-    let cache_dir = papers_dir.join("text-cache");
-    let cache_path = cache_dir.join(format!("{filename}.txt"));
-    if let (Ok(pdf_mt), Ok(txt_mt)) = (meta.modified(), mtime(&cache_path).ok_or(())) {
-        if txt_mt >= pdf_mt {
-            if let Ok(cached) = std::fs::read_to_string(&cache_path) {
-                if !cached.trim().is_empty() {
-                    return Ok((cached, true, "text-cache"));
-                }
+    if meta.len() > MAX_PAPER_PDF_BYTES_MCP {
+        return Err(anyhow!("PDF exceeds maximum allowed size of 32 MiB"));
+    }
+    let pdf_mt = meta.modified().ok();
+
+    // Strictly in-memory LRU cache (zero disk writes under ProtectSystem=strict).
+    if let Ok(mut cache) = server.paper_text_cache.lock() {
+        if let Some(hit) = cache.entries.get(filename).filter(|e| e.pdf_mtime == pdf_mt) {
+            let text = hit.text.clone();
+            let extractor = hit.extractor;
+            cache.tick += 1;
+            let t = cache.tick;
+            if let Some(m) = cache.entries.get_mut(filename) {
+                m.last_used = t;
             }
+            return Ok((text, true, extractor));
         }
     }
 
-    // Primary extractor: `pdftotext <pdf> -` (preserves `\x0c` form-feed page breaks).
-    let extracted = match Command::new("pdftotext").arg(&pdf_path).arg("-").output() {
-        Ok(out) if out.status.success() => {
-            let txt = String::from_utf8_lossy(&out.stdout).into_owned();
-            if !txt.trim().is_empty() {
-                Some((txt, "pdftotext"))
+    // Primary extractor: bounded `pdftotext -- <pdf> -` (15s timeout, 4 MiB stdout cap).
+    let extracted = {
+        const MAX_OUT: usize = 4 * 1024 * 1024;
+        let spawned = Command::new("pdftotext")
+            .arg("--")
+            .arg(&pdf_path)
+            .arg("-")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        if let Ok(mut child) = spawned {
+            if let Some(mut stdout) = child.stdout.take() {
+                let reader = std::thread::spawn(move || {
+                    use std::io::Read;
+                    let mut buf = Vec::new();
+                    let _ = stdout.by_ref().take((MAX_OUT + 1) as u64).read_to_end(&mut buf);
+                    buf
+                });
+                let deadline = std::time::Instant::now() + Duration::from_secs(15);
+                let ok_exit = loop {
+                    match child.try_wait() {
+                        Ok(Some(st)) => break st.success(),
+                        Ok(None) => {
+                            if std::time::Instant::now() >= deadline {
+                                let _ = child.kill();
+                                let _ = child.wait();
+                                break false;
+                            }
+                            std::thread::sleep(Duration::from_millis(25));
+                        }
+                        Err(_) => break false,
+                    }
+                };
+                if let Ok(buf) = reader.join() {
+                    if ok_exit && buf.len() <= MAX_OUT {
+                        let txt = String::from_utf8_lossy(&buf).into_owned();
+                        if !txt.trim().is_empty() {
+                            Some((txt, "pdftotext"))
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
             } else {
+                let _ = child.kill();
+                let _ = child.wait();
                 None
             }
+        } else {
+            None
         }
-        _ => None,
     };
 
     let (text, extractor) = match extracted {
@@ -2422,17 +2672,39 @@ fn extract_or_read_cached_paper_text(
         }
     };
 
-    // Best-effort atomic write to `<papers_dir>/text-cache/<filename>.txt`.
-    if std::fs::create_dir_all(&cache_dir).is_ok() {
-        let nanos = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let tmp = cache_dir.join(format!(".tmp-{}-{nanos}.txt", std::process::id()));
-        if std::fs::write(&tmp, text.as_bytes()).is_ok()
-            && std::fs::rename(&tmp, &cache_path).is_err()
-        {
-            let _ = std::fs::remove_file(&tmp);
+    // Store in bounded in-memory LRU cache only (never write to disk).
+    if text.len() <= MAX_PAPER_TEXT_CACHE_BYTES {
+        if let Ok(mut cache) = server.paper_text_cache.lock() {
+            if let Some(old) = cache.entries.remove(filename) {
+                cache.total_bytes = cache.total_bytes.saturating_sub(old.text.len());
+            }
+            while cache.entries.len() >= MAX_PAPER_TEXT_CACHE_ENTRIES
+                || cache.total_bytes + text.len() > MAX_PAPER_TEXT_CACHE_BYTES
+            {
+                let Some(evict_k) = cache
+                    .entries
+                    .iter()
+                    .min_by_key(|(_, v)| v.last_used)
+                    .map(|(k, _)| k.clone())
+                else {
+                    break;
+                };
+                if let Some(ev) = cache.entries.remove(&evict_k) {
+                    cache.total_bytes = cache.total_bytes.saturating_sub(ev.text.len());
+                }
+            }
+            cache.tick += 1;
+            let t = cache.tick;
+            cache.total_bytes += text.len();
+            cache.entries.insert(
+                filename.to_string(),
+                CachedPaperText {
+                    pdf_mtime: pdf_mt,
+                    last_used: t,
+                    extractor,
+                    text: text.clone(),
+                },
+            );
         }
     }
 
@@ -2468,6 +2740,9 @@ fn tool_read_paper_excerpt(server: &McpServer, args: &Value) -> Result<Value> {
         .collect();
 
     let (papers, index_available) = server.load_papers_index();
+    if !index_available {
+        return Ok(tool_err("papers index.json is missing or unreadable (fail-closed)"));
+    }
     let matched_entry = papers.iter().find(|p| {
         str_field(p, &["citation_key", "key"]).is_some_and(|k| k.eq_ignore_ascii_case(target))
             || paper_entry_filename(p).is_some_and(|f| {
@@ -2509,7 +2784,7 @@ fn tool_read_paper_excerpt(server: &McpServer, args: &Value) -> Result<Value> {
     };
 
     let (full_text, from_cache, extractor) =
-        match extract_or_read_cached_paper_text(&server.cfg.papers_dir, &resolved_filename) {
+        match extract_or_read_cached_paper_text(server, &server.cfg.papers_dir, &resolved_filename) {
             Ok(t) => t,
             Err(e) => return Ok(tool_err(e.to_string())),
         };
@@ -2704,10 +2979,43 @@ pub fn run_stdio(cfg: McpConfig) -> Result<()> {
 // ── Streamable HTTP Transport (`--http <host:port>`) ──────────────────────────
 
 fn http_header<'a>(req: &'a str, name: &str) -> Option<&'a str> {
-    req.lines().find_map(|l| {
+    req.lines().skip(1).find_map(|l| {
         let (k, v) = l.split_once(':')?;
         k.trim().eq_ignore_ascii_case(name).then(|| v.trim())
     })
+}
+
+fn validate_mcp_host_origin(head: &str, bound_addr: std::net::SocketAddr) -> bool {
+    let Some(host_raw) = http_header(head, "host") else {
+        return false;
+    };
+    let host = host_raw.to_ascii_lowercase();
+    let port = bound_addr.port();
+    let host_ok = host == format!("127.0.0.1:{port}")
+        || host == format!("localhost:{port}")
+        || host == bound_addr.to_string().to_ascii_lowercase()
+        || host == "oura.pakbania.nyc"
+        || host == "oura.pakbania.nyc:443"
+        || std::env::var("OPENHEALTH_MCP_ALLOWED_HOSTS")
+            .ok()
+            .is_some_and(|env| {
+                env.split(',')
+                    .any(|h| !h.trim().is_empty() && h.trim().eq_ignore_ascii_case(&host))
+            });
+    if !host_ok {
+        return false;
+    }
+    if let Some(origin) = http_header(head, "origin") {
+        let o = origin.trim().to_ascii_lowercase();
+        if !o.is_empty()
+            && !o.starts_with("https://oura.pakbania.nyc")
+            && !o.starts_with("http://127.0.0.1")
+            && !o.starts_with("http://localhost")
+        {
+            return false;
+        }
+    }
+    true
 }
 
 async fn read_http_request(sock: &mut TcpStream) -> Result<Vec<u8>> {
@@ -2738,9 +3046,24 @@ async fn read_http_request(sock: &mut TcpStream) -> Result<Vec<u8>> {
             if let Some(rel) = buf[scan_from..].windows(4).position(|w| w == b"\r\n\r\n") {
                 let pos = scan_from + rel;
                 let head = String::from_utf8_lossy(&buf[..pos]);
-                let len = http_header(&head, "content-length")
-                    .and_then(|v| v.parse::<usize>().ok())
-                    .unwrap_or(0);
+                if http_header(&head, "transfer-encoding").is_some() {
+                    return Err(anyhow!("chunked transfer-encoding not supported"));
+                }
+                let cl_values: Vec<&str> = head
+                    .lines()
+                    .skip(1)
+                    .filter_map(|l| {
+                        let (k, v) = l.split_once(':')?;
+                        k.trim().eq_ignore_ascii_case("content-length").then(|| v.trim())
+                    })
+                    .collect();
+                if cl_values.len() > 1 {
+                    return Err(anyhow!("duplicate Content-Length headers rejected"));
+                }
+                let len = match cl_values.first() {
+                    Some(v) => v.parse::<usize>().map_err(|_| anyhow!("invalid Content-Length"))?,
+                    None => 0,
+                };
                 let total = pos
                     .checked_add(4)
                     .and_then(|h| h.checked_add(len))
@@ -2780,7 +3103,7 @@ async fn write_http_response(
 
 fn verify_bearer_header(expected_token: Option<&str>, auth_header: Option<&str>) -> bool {
     let Some(expected) = expected_token.filter(|s| !s.is_empty()) else {
-        return true;
+        return false;
     };
     let Some(raw) = auth_header else {
         return false;
@@ -2794,7 +3117,11 @@ fn verify_bearer_header(expected_token: Option<&str>, auth_header: Option<&str>)
     constant_time_eq(expected.as_bytes(), rest.trim().as_bytes())
 }
 
-async fn handle_http_connection(mut sock: TcpStream, server: Arc<McpServer>) -> Result<()> {
+async fn handle_http_connection(
+    mut sock: TcpStream,
+    server: Arc<McpServer>,
+    bound_addr: std::net::SocketAddr,
+) -> Result<()> {
     let raw = read_http_request(&mut sock).await?;
     if raw.is_empty() {
         return Ok(());
@@ -2844,10 +3171,23 @@ async fn handle_http_connection(mut sock: TcpStream, server: Arc<McpServer>) -> 
         .await;
     }
 
-    if !verify_bearer_header(
-        server.cfg.bearer_token.as_deref(),
-        http_header(&head, "authorization"),
-    ) {
+    if !validate_mcp_host_origin(&head, bound_addr) {
+        return write_http_response(
+            &mut sock,
+            "403 Forbidden",
+            Some("application/json"),
+            &[],
+            b"{\"error\":\"forbidden host or origin\"}",
+        )
+        .await;
+    }
+
+    if !server.cfg.insecure_no_auth
+        && !verify_bearer_header(
+            server.cfg.bearer_token.as_deref(),
+            http_header(&head, "authorization"),
+        )
+    {
         return write_http_response(
             &mut sock,
             "401 Unauthorized",
@@ -2941,16 +3281,27 @@ pub async fn serve_http(addr: &str, cfg: McpConfig) -> Result<()> {
 
 pub async fn serve_http_on_listener(listener: TcpListener, cfg: McpConfig) -> Result<()> {
     let bound = listener.local_addr()?;
+    if !bound.ip().is_loopback() && cfg.bearer_token.is_none() && !cfg.insecure_no_auth {
+        return Err(anyhow!(
+            "refusing to bind non-loopback HTTP MCP ({bound}) without OPENHEALTH_MCP_TOKEN (pass --insecure-no-auth to override)"
+        ));
+    }
     eprintln!(
-        "openhealth-mcp listening on http://{bound}/mcp (health: http://{bound}/healthz, auth_required={})",
+        "openhealth-mcp listening on http://{bound}/mcp (health: http://{bound}/healthz, auth_required={}, disk_read_only=true)",
         cfg.bearer_token.is_some()
     );
     let server = Arc::new(McpServer::new(cfg));
+    let conn_limit = Arc::new(tokio::sync::Semaphore::new(16));
     loop {
         let (sock, _) = listener.accept().await?;
+        let Ok(permit) = conn_limit.clone().try_acquire_owned() else {
+            drop(sock);
+            continue;
+        };
         let srv = server.clone();
         tokio::spawn(async move {
-            let _ = handle_http_connection(sock, srv).await;
+            let _permit = permit;
+            let _ = handle_http_connection(sock, srv, bound).await;
         });
     }
 }
@@ -3182,12 +3533,13 @@ mod tests {
 
         let cfg = McpConfig {
             db,
-            tz_offset: 0.0,
+            tz: TimeZoneSpec::utc(),
             widgets_catalog: widgets_path,
             papers_dir,
             dna_files_dir: Some(dna_dir),
             dna_catalog_path: None,
             bearer_token: Some("unit-test-token-placeholder".to_string()),
+            insecure_no_auth: false,
         };
         (dir, cfg)
     }
@@ -3225,7 +3577,7 @@ mod tests {
         )
         .unwrap();
         let tools = list["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 9);
+        assert_eq!(tools.len(), 10);
 
         let call = |name: &str, arguments: Value| -> Value {
             let resp = handle_jsonrpc_value(
@@ -3313,7 +3665,12 @@ mod tests {
             "read_paper_excerpt",
             json!({ "filename_or_key": "Ohayon_2017.pdf", "query": "efficiency" }),
         );
-        assert_eq!(ex2["cached"], true, "repeat query must hit text-cache/");
+        assert_eq!(ex2["cached"], true, "repeat query must hit in-memory LRU cache");
+        assert!(!server.cfg.papers_dir.join("text-cache").exists(), "MCP must not write text-cache/ to disk");
+        assert!(!verify_bearer_header(None, None), "missing token must fail closed");
+        assert!(!verify_bearer_header(Some(""), Some("Bearer ")), "blank token must fail closed");
+        let bio = call("get_intraday_biometrics", json!({ "metrics": ["hr", "met"], "resolution": "auto" }));
+        assert!(bio.get("series").is_some(), "get_intraday_biometrics must return series: {bio}");
 
         // Tool 9: get_device_and_accuracy_status
         let dev = call("get_device_and_accuracy_status", json!({}));
@@ -3372,7 +3729,7 @@ mod tests {
             assert_eq!(ok.status(), 200);
             let body: Value = serde_json::from_reader(ok.into_reader()).unwrap();
             assert_eq!(body["id"], 7);
-            assert_eq!(body["result"]["tools"].as_array().unwrap().len(), 9);
+            assert_eq!(body["result"]["tools"].as_array().unwrap().len(), 10);
         })
         .await;
 

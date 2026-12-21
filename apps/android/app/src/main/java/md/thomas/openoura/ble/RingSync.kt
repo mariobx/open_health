@@ -78,11 +78,13 @@ class RingSync(app: android.app.Application) : AndroidViewModel(app) {
     fun sync() = SyncScheduler.syncNow(context, RingSyncWorker.SOURCE_MANUAL)
 
     fun resetLocalDatabase() {
-        if (SyncEngine.isRunning()) {
+        val resetOk = SyncEngine.withExclusiveDbAccess {
+            DB.resetWritableStore(context)
+        }
+        if (resetOk == null) {
             status = "can't reset while a sync is running; wait for it to finish"
             return
         }
-        DB.resetWritableStore(context)
         lastSummary = null
         lastSuccessfulSyncAtMs = null
         Prefs.of(context).edit()

@@ -271,7 +271,7 @@ object DnaRepository {
     private const val MAX_SMALL_JSON_BYTES = 512 * 1024
     private const val MAX_REPORT_JSON_BYTES = 4 * 1024 * 1024
 
-    private val PGS_ID_REGEX = Regex("^PGS\\d{6}$")
+    private val PGS_ID_REGEX = Regex("^PGS\\d{6,9}$")
 
     /** Inherits [SummaryJson] settings and coerces explicit JSON nulls to Kotlin defaults. */
     internal val DnaJson = Json(SummaryJson) {

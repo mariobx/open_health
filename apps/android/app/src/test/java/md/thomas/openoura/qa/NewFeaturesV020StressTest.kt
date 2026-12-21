@@ -81,7 +81,7 @@ import kotlin.math.sin
 /**
  * Round 2 hardcore adversarial, fuzzing, hygiene, citation, and 5Y/10Y scale stress test suite
  * hammering EVERY new `0.2.0-lite` feature:
- * - Ring Dark OLED mode (`RingDarkMetricsEngine`, `UiModeStore`)
+ * - Night Spec mode (`NightSpecMetricsEngine`, `UiModeStore`)
  * - All-Time Graph Explorer (`AllTimeGraphEngine`, `SummaryAllTimeSeries`)
  * - All 14 brand-new graph engines across Recovery, Rhythm, Sleep, Heart, Activity, Links, and DNA
  * - 142-widget Dashboard catalog, 12 built-in presets, 138+ verified citations, and copy hygiene gate.

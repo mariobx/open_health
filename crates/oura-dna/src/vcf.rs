@@ -7,7 +7,7 @@
 //! handles both plain gzip and the multi-member *bgzip* WGS files use.
 
 use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::io::BufReader;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
@@ -264,9 +264,7 @@ impl VcfSource {
         let mut reader = BufReader::with_capacity(1 << 20, gz);
         let mut line = String::new();
         loop {
-            line.clear();
-            let n = reader
-                .read_line(&mut line)
+            let n = crate::pgs::read_line_bounded(&mut reader, &mut line, 2 * 1024 * 1024)
                 .with_context(|| format!("reading {}", self.path.display()))?;
             if n == 0 {
                 break; // EOF

@@ -173,8 +173,8 @@ fun NightSpecExploreScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(NightSpecPalette.CanvasBlack),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 32.dp),
+            .background(NightSpecPalette.backdropBrush()),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item(key = "explore_top_bar") {
@@ -266,22 +266,26 @@ fun NightSpecExploreScreen(
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Dashboard & Presets Studio",
-                                    fontFamily = Obs.prose,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = Obs.serif,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Medium,
                                     color = NightSpecPalette.CoolOffWhite,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = "142 widgets across all 8 domains, Trends, and DNA Lab",
+                                    text = "142 widgets across all 8 domains",
                                     fontFamily = Obs.mono,
                                     fontSize = 11.sp,
                                     color = NightSpecPalette.GrayLightest,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             Text(
@@ -295,6 +299,8 @@ fun NightSpecExploreScreen(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = NightSpecPalette.CoolOffWhite,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
 
@@ -521,15 +527,18 @@ private fun NightSpecTrendsExplorerCard(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = "Trends Explorer",
-                fontFamily = Obs.prose,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
+                fontFamily = Obs.serif,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Medium,
                 color = NightSpecPalette.CoolOffWhite,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
             Text(
                 text = "Layered Trends ›",
@@ -537,6 +546,8 @@ private fun NightSpecTrendsExplorerCard(
                 fontFamily = Obs.mono,
                 fontSize = 11.sp,
                 color = NightSpecPalette.LightBlue,
+                maxLines = 1,
+                softWrap = false,
             )
         }
 
@@ -558,7 +569,9 @@ private fun NightSpecTrendsExplorerCard(
 
         // Time range chips: 7D | 30D | 90D | 1Y | ALL
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             for (r in AllTimeRange.entries) {
@@ -573,44 +586,48 @@ private fun NightSpecTrendsExplorerCard(
         if (stats == null || renderPts.isEmpty() || series == null) {
             EmptyChartPlaceholder("No recorded history for ${selectedMetric.title} yet.", 190.dp)
         } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "AVERAGE (${selectedRange.label})",
-                        fontFamily = Obs.mono,
-                        fontSize = 9.sp,
-                        color = NightSpecPalette.GrayLightest,
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "AVERAGE (${selectedRange.label})",
+                    fontFamily = Obs.mono,
+                    fontSize = 9.sp,
+                    color = NightSpecPalette.GrayLightest,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
                     Text(
                         text = selectedMetric.formatValue(stats.mean),
-                        fontFamily = Obs.mono,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = NightSpecPalette.WarmOffWhite,
+                        fontFamily = Obs.serif,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = NightSpecPalette.CoolOffWhite,
                         style = TABULAR,
+                        maxLines = 1,
                     )
-                }
-                Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = "Typical range ${selectedMetric.formatValue(stats.p25)} to ${selectedMetric.formatValue(stats.p75)}",
+                        text = "Typical ${selectedMetric.formatValue(stats.p25)} to ${selectedMetric.formatValue(stats.p75)}",
                         fontFamily = Obs.mono,
                         fontSize = 10.sp,
                         color = NightSpecPalette.GrayLightest,
                         style = TABULAR,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
-                    discoveryLabel?.let { tag ->
-                        Text(
-                            text = tag,
-                            fontFamily = Obs.mono,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = NightSpecPalette.LightBlue,
-                        )
-                    }
+                }
+                discoveryLabel?.let { tag ->
+                    Text(
+                        text = tag,
+                        fontFamily = Obs.mono,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = NightSpecPalette.LightBlue,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
 
@@ -683,7 +700,7 @@ private fun NightSpecTrendsExplorerCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -692,9 +709,12 @@ private fun NightSpecTrendsExplorerCard(
                     fontSize = 10.sp,
                     color = NightSpecPalette.GrayLightest,
                     style = TABULAR,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = "Scrub & Full History Table ↗",
+                    text = "Scrub & History ↗",
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(NightSpecPalette.BlueDarkDelta)
@@ -704,6 +724,8 @@ private fun NightSpecTrendsExplorerCard(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = NightSpecPalette.CoolOffWhite,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -769,7 +791,7 @@ private fun PaperLibraryRow(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -778,8 +800,10 @@ private fun PaperLibraryRow(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 color = NightSpecPalette.WarmOffWhite,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(8.dp))
             NightSpecProvenancePill(
                 label = badgeText,
                 accent = badgeAccent,

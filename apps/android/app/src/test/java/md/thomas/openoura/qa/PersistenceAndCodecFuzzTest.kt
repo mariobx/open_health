@@ -322,6 +322,9 @@ class PersistenceAndCodecFuzzTest {
             "http://0100.64.0.1",                // octal-style leading zero forbidden
             "http://192.168.1.999",              // octet > 255
             "http://10.0.0.1",                   // not in cleartext allowlist
+            "http://100.64.0.1:8080/",           // non-loopback cleartext forbidden
+            "http://100.127.255.254",            // non-loopback cleartext forbidden
+            "http://192.168.1.50/",              // non-loopback cleartext forbidden
             "https://user:pass@oura.pakbania.nyc",
             "https://oura.pakbania.nyc?token=1",
             "https://oura.pakbania.nyc#frag",
@@ -335,10 +338,7 @@ class PersistenceAndCodecFuzzTest {
         }
 
         assertEquals("https://oura.pakbania.nyc", ManziSync.normalizeAndValidateHubUrl("  HTTPS://OURA.PAKBANIA.NYC///  "))
-        assertEquals("http://100.64.0.1:8080", ManziSync.normalizeAndValidateHubUrl("http://100.64.0.1:8080/"))
-        assertEquals("http://100.127.255.254", ManziSync.normalizeAndValidateHubUrl("http://100.127.255.254"))
         assertEquals("http://127.0.0.1:8420", ManziSync.normalizeAndValidateHubUrl("http://127.0.0.1:8420/"))
-        assertEquals("http://192.168.1.50", ManziSync.normalizeAndValidateHubUrl("http://192.168.1.50/"))
         assertEquals("http://localhost:8000", ManziSync.normalizeAndValidateHubUrl("http://localhost:8000"))
 
         // Basic auth header

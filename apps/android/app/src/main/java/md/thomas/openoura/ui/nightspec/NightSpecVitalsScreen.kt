@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,8 +30,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -74,10 +79,17 @@ fun NightSpecVitalsScreen(
     onOpenSettings: () -> Unit,
     onOpenPillar: (NightSpecPillar, String?) -> Unit,
     modifier: Modifier = Modifier,
+    selectedDayOverride: String? = null,
+    onSelectedDayChange: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val summary = vm.summary
-    var selectedDayOverride by remember { mutableStateOf<String?>(null) }
+    var localSelectedDay by remember { mutableStateOf<String?>(null) }
+    val effectiveSelectedDay = selectedDayOverride ?: localSelectedDay
+    val updateSelectedDay: (String) -> Unit = { day ->
+        localSelectedDay = day
+        onSelectedDayChange?.invoke(day)
+    }
 
     var savedOrder by remember { mutableStateOf(NightSpecVitalsOrderStore.load(context)) }
     var customizing by remember { mutableStateOf(false) }
@@ -108,15 +120,15 @@ fun NightSpecVitalsScreen(
         )
     }
     val nowHour = remember { LocalTime.now().hour }
-    val snap = remember(cardCtx, selectedDayOverride, nowHour) {
-        buildNightSpecSnapshot(cardCtx, selectedDay = selectedDayOverride, nowHour = nowHour)
+    val snap = remember(cardCtx, effectiveSelectedDay, nowHour) {
+        buildNightSpecSnapshot(cardCtx, selectedDay = effectiveSelectedDay, nowHour = nowHour)
     }
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(NightSpecPalette.CanvasBlack),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 32.dp),
+            .background(NightSpecPalette.backdropBrush()),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item(key = "vitals_top_bar") {
@@ -130,7 +142,7 @@ fun NightSpecVitalsScreen(
                 onOpenSettings = onOpenSettings,
                 selectedDay = if (customizing) null else snap.selectedDay,
                 availableDays = snap.availableDays,
-                onSelectDay = if (customizing) null else { d -> selectedDayOverride = d },
+                onSelectDay = if (customizing) null else updateSelectedDay,
             )
         }
 
@@ -139,21 +151,24 @@ fun NightSpecVitalsScreen(
             if (!customizing) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "${savedOrder.size} sections · Tap Customize Vitals to reorder",
+                        text = "${savedOrder.size} sections · Reorder",
                         fontFamily = Obs.mono,
                         fontSize = 11.sp,
                         color = NightSpecPalette.GrayLightest,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
                     Text(
                         text = "Customize Vitals",
                         modifier = Modifier
                             .clip(btnShape)
-                            .background(NightSpecPalette.GrayDark)
-                            .border(BorderStroke(1.dp, NightSpecPalette.GrayMedium), btnShape)
+                            .background(NightSpecPalette.NightSpecSurfaceSlate)
+                            .border(BorderStroke(0.5.dp, NightSpecPalette.NightSpecHairline), btnShape)
                             .clickable(role = Role.Button) {
                                 draftOrder = savedOrder
                                 customizing = true
@@ -163,6 +178,8 @@ fun NightSpecVitalsScreen(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = NightSpecPalette.LightBlue,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             } else {
@@ -268,38 +285,48 @@ fun NightSpecVitalsScreen(
                     Spacer(Modifier.width(10.dp))
 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Move up",
+                        Box(
                             modifier = Modifier
+                                .size(36.dp)
                                 .clip(btnShape)
-                                .background(NightSpecPalette.GrayDark)
-                                .border(BorderStroke(1.dp, NightSpecPalette.GrayMedium), btnShape)
+                                .background(NightSpecPalette.NightSpecSurfaceElevated)
+                                .border(BorderStroke(0.5.dp, NightSpecPalette.NightSpecHairline), btnShape)
+                                .semantics { contentDescription = "Move up" }
                                 .then(
-                                    if (canUp) Modifier.clickable {
+                                    if (canUp) Modifier.clickable(role = Role.Button) {
                                         draftOrder = NightSpecVitalsOrderStore.moveUp(draftOrder, idx)
                                     } else Modifier
-                                )
-                                .padding(horizontal = 8.dp, vertical = 5.dp),
-                            fontFamily = Obs.mono,
-                            fontSize = 10.sp,
-                            color = if (canUp) NightSpecPalette.WarmOffWhite else NightSpecPalette.GrayLight.copy(alpha = 0.45f),
-                        )
-                        Text(
-                            text = "Move down",
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "▲",
+                                fontFamily = Obs.mono,
+                                fontSize = 12.sp,
+                                color = if (canUp) NightSpecPalette.CoolOffWhite else NightSpecPalette.GrayLight.copy(alpha = 0.35f),
+                            )
+                        }
+                        Box(
                             modifier = Modifier
+                                .size(36.dp)
                                 .clip(btnShape)
-                                .background(NightSpecPalette.GrayDark)
-                                .border(BorderStroke(1.dp, NightSpecPalette.GrayMedium), btnShape)
+                                .background(NightSpecPalette.NightSpecSurfaceElevated)
+                                .border(BorderStroke(0.5.dp, NightSpecPalette.NightSpecHairline), btnShape)
+                                .semantics { contentDescription = "Move down" }
                                 .then(
-                                    if (canDown) Modifier.clickable {
+                                    if (canDown) Modifier.clickable(role = Role.Button) {
                                         draftOrder = NightSpecVitalsOrderStore.moveDown(draftOrder, idx)
                                     } else Modifier
-                                )
-                                .padding(horizontal = 8.dp, vertical = 5.dp),
-                            fontFamily = Obs.mono,
-                            fontSize = 10.sp,
-                            color = if (canDown) NightSpecPalette.WarmOffWhite else NightSpecPalette.GrayLight.copy(alpha = 0.45f),
-                        )
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "▼",
+                                fontFamily = Obs.mono,
+                                fontSize = 12.sp,
+                                color = if (canDown) NightSpecPalette.CoolOffWhite else NightSpecPalette.GrayLight.copy(alpha = 0.35f),
+                            )
+                        }
                     }
                 }
             }
@@ -565,11 +592,7 @@ private fun VitalsActivitySection(
             onDetail = onOpenDetail,
         )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             NightSpecProvenancePill(
                 label = act.stepsHonestyBadge,
                 accent = NightSpecPalette.Amber,
@@ -581,6 +604,8 @@ private fun VitalsActivitySection(
                     fontSize = 11.sp,
                     color = NightSpecPalette.GrayLightest,
                     style = TABULAR,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -598,14 +623,37 @@ private fun VitalsActivitySection(
             height = 170.dp,
         )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            MetricReadoutMini("Active burn", act.activeKcal?.let { "${it.roundToInt()} kcal" } ?: "n/a")
-            MetricReadoutMini("Total burn", act.totalKcal?.let { "${it.roundToInt()} kcal" } ?: "n/a")
-            MetricReadoutMini("High / Med", "${act.highMin}m / ${act.mediumMin}m")
-            MetricReadoutMini("Distance", Units.fmtMiles(act.distanceM))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                MetricReadoutMini(
+                    label = "Active burn",
+                    value = act.activeKcal?.let { "${it.roundToInt()} kcal" } ?: "n/a",
+                    modifier = Modifier.weight(1f),
+                )
+                MetricReadoutMini(
+                    label = "Total burn",
+                    value = act.totalKcal?.let { "${it.roundToInt()} kcal" } ?: "n/a",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                MetricReadoutMini(
+                    label = "High / Med",
+                    value = "${act.highMin}m / ${act.mediumMin}m",
+                    modifier = Modifier.weight(1f),
+                )
+                MetricReadoutMini(
+                    label = "Distance",
+                    value = Units.fmtMiles(act.distanceM),
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }
@@ -634,23 +682,26 @@ private fun VitalsDaytimeHrSection(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             MetricReadoutMini(
-                label = "Daytime lowest avg",
+                label = "Lowest avg",
                 value = dhr.daytimeLowestAvgBpm?.let { "${it.roundToInt()} bpm" } ?: "n/a",
+                modifier = Modifier.weight(1f),
             )
             MetricReadoutMini(
-                label = "Restorative Time",
+                label = "Restorative",
                 value = "${dhr.restorativeMin} min",
+                modifier = Modifier.weight(1f),
             )
             MetricReadoutMini(
-                label = "Sleeping Range",
+                label = "Sleep range",
                 value = if (dhr.sleepingMinBpm != null && dhr.sleepingMaxBpm != null) {
                     "${dhr.sleepingMinBpm.roundToInt()}-${dhr.sleepingMaxBpm.roundToInt()} bpm"
                 } else {
                     "n/a"
                 },
+                modifier = Modifier.weight(1f),
             )
         }
     }
@@ -669,24 +720,24 @@ private fun VitalsOxygenBreathingSection(
             .nightSpecCard(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = "Blood Oxygen & Breathing",
-                    fontFamily = Obs.prose,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontFamily = Obs.serif,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Medium,
                     color = NightSpecPalette.CoolOffWhite,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = ox.breathingBand,
                     fontFamily = Obs.mono,
                     fontSize = 12.sp,
                     color = NightSpecPalette.LightBlue,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             NightSpecProvenancePill(
@@ -784,11 +835,7 @@ private fun VitalsTemperatureSection(
         )
 
         if (temp.series14dF.size > 1) {
-            Sparkline(
-                series = temp.series14dF,
-                accent = NightSpecPalette.LightBlue,
-                trace = NightSpecPalette.GrayMedium,
-            )
+            TempDeviationBarChart(valuesC = temp.series14dF)
         }
     }
 }
@@ -839,10 +886,27 @@ private fun VitalsSymptomStressSection(
                 for ((name, status) in ss.biomarkerRows) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(name, fontFamily = Obs.prose, fontSize = 12.sp, color = NightSpecPalette.WarmOffWhite)
-                        Text(status, fontFamily = Obs.mono, fontSize = 11.sp, color = NightSpecPalette.GrayLightest, style = TABULAR)
+                        Text(
+                            text = name,
+                            fontFamily = Obs.prose,
+                            fontSize = 12.sp,
+                            color = NightSpecPalette.WarmOffWhite,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = status,
+                            fontFamily = Obs.mono,
+                            fontSize = 11.sp,
+                            color = NightSpecPalette.GrayLightest,
+                            style = TABULAR,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
             }
@@ -873,6 +937,9 @@ private fun VitalsSymptomStressSection(
                     fontSize = 12.sp,
                     color = NightSpecPalette.GrayLightest,
                 )
+                DaytimeStressWaveChart(
+                    hrSeries = snap.daytimeHr.sticks.map { it.medianBpm },
+                )
             }
         }
 
@@ -895,6 +962,7 @@ private fun VitalsSymptomStressSection(
                     fontWeight = FontWeight.SemiBold,
                     color = NightSpecPalette.WarmOffWhite,
                 )
+                ResilienceTierWaveChart(levelLabel = ss.resilienceLevelLabel)
                 Text(
                     text = "Balances 14-day daytime stress load against overnight HRV and sleep recovery.",
                     fontFamily = Obs.prose,
@@ -917,8 +985,8 @@ private fun SectionHeaderRow(
     val pillShape = RoundedCornerShape(8.dp)
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Top,
     ) {
         Column(
             modifier = Modifier
@@ -928,10 +996,12 @@ private fun SectionHeaderRow(
         ) {
             Text(
                 text = title,
-                fontFamily = Obs.prose,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
+                fontFamily = Obs.serif,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Medium,
                 color = NightSpecPalette.CoolOffWhite,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = headline,
@@ -940,6 +1010,8 @@ private fun SectionHeaderRow(
                 fontWeight = FontWeight.SemiBold,
                 color = NightSpecPalette.tierAccent(tier),
                 style = TABULAR,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
 
@@ -948,13 +1020,15 @@ private fun SectionHeaderRow(
                 text = "↗ All time",
                 modifier = Modifier
                     .clip(pillShape)
-                    .background(NightSpecPalette.GrayDark)
-                    .border(BorderStroke(1.dp, NightSpecPalette.GrayMedium), pillShape)
+                    .background(NightSpecPalette.NightSpecSurfaceElevated)
+                    .border(BorderStroke(0.5.dp, NightSpecPalette.NightSpecHairline), pillShape)
                     .clickable(onClick = onInspect)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = 9.dp, vertical = 5.dp),
                 fontFamily = Obs.mono,
                 fontSize = 10.sp,
                 color = NightSpecPalette.LightBlue,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }

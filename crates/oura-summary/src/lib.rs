@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 //! The dashboard **summary computation** — the single source of truth both clients
 //! render. Moved verbatim out of `oura-cli/src/dashboard.rs` so the native (iOS)
 //! client computes the *same* JSON as the web client; the only thing the two share
@@ -12,11 +13,15 @@
 //! *render* it: web `dashboard/web/app.js`, iOS `apps/ios/OuraApp/OuraApp.swift`. See
 //! `docs/clients.md`.
 
+pub mod biometrics;
 pub mod hourly_hr;
 pub mod research_export;
 pub mod ring_time;
 pub mod sleep_score;
 pub mod symptoms;
+pub mod tz;
+
+pub use tz::TimeZoneSpec;
 
 /// Minimum MET level required before a minute counts toward `active_kcal` above rest.
 /// Quiet sitting, standing, and bed fidgeting emit 1.0..=1.2 MET already covered by BMR.
@@ -293,7 +298,8 @@ impl From<f64> for OffsetHours {
         Self(v)
     }
 }
-fn offset_seconds(tz: f64) -> i64 {
+#[cfg(test)]
+fn _offset_seconds(tz: f64) -> i64 {
     (tz * 3600.0).round() as i64
 }
 
@@ -355,20 +361,25 @@ fn prefer_battery_reading(new_unix: Option<f64>, best_dated_unix: Option<f64>) -
 }
 
 
-fn date_label(unix_s: f64, tz: impl Into<OffsetHours>) -> String {
-    let tz = tz.into().0;
-    let days = (unix_s as i64 + offset_seconds(tz)).div_euclid(86400);
+fn date_label_tz(unix_s: f64, tz: &TimeZoneSpec) -> String {
+    let u = unix_s.round() as i64;
+    let days = (u + tz.offset_seconds_at(u)).div_euclid(86400);
     let (_, m, d) = civil(days);
     let wd = WD[(days + 3).rem_euclid(7) as usize];
     format!("{wd} {m:02}-{d:02}")
 }
 /// Full calendar date (`YYYY-MM-DD`) — an unambiguous key for matching a night to a
 /// day's activity (the weekday `date_label` collides across years).
-fn ymd_label(unix_s: f64, tz: impl Into<OffsetHours>) -> String {
-    let tz = tz.into().0;
-    let days = (unix_s as i64 + offset_seconds(tz)).div_euclid(86400);
+fn ymd_label_tz(unix_s: f64, tz: &TimeZoneSpec) -> String {
+    let u = unix_s.round() as i64;
+    let days = (u + tz.offset_seconds_at(u)).div_euclid(86400);
     let (y, m, d) = civil(days);
     format!("{y:04}-{m:02}-{d:02}")
+}
+#[cfg(test)]
+fn ymd_label(unix_s: f64, tz: impl Into<OffsetHours>) -> String {
+    let spec = TimeZoneSpec::from(tz.into());
+    ymd_label_tz(unix_s, &spec)
 }
 
 const SLEEP_DEBT_DAYS: i64 = 14;
@@ -491,10 +502,15 @@ fn sleep_debt_summary(asleep_by_day: &std::collections::BTreeMap<i64, i32>) -> V
         "days": days,
     })
 }
-fn hm(unix_s: f64, tz: impl Into<OffsetHours>) -> String {
-    let tz = tz.into().0;
-    let sod = (unix_s as i64 + offset_seconds(tz)).rem_euclid(86400);
+fn hm_tz(unix_s: f64, tz: &TimeZoneSpec) -> String {
+    let u = unix_s.round() as i64;
+    let sod = (u + tz.offset_seconds_at(u)).rem_euclid(86400);
     format!("{:02}:{:02}", sod / 3600, (sod % 3600) / 60)
+}
+#[cfg(test)]
+fn hm(unix_s: f64, tz: impl Into<OffsetHours>) -> String {
+    let spec = TimeZoneSpec::from(tz.into());
+    hm_tz(unix_s, &spec)
 }
 /// Oura "SpO2 Simple" calibration → percent, clamped to the 85–100 display range.
 /// The quadratic itself is ecore's `spo2_simple_calculate` (see `oura_analysis`);
@@ -2130,14 +2146,23 @@ pub fn build_summary(
     tz: impl Into<OffsetHours>,
     runner: &dyn ModelRunner,
 ) -> Result<Value> {
-    let tz = tz.into().0;
+    let spec = TimeZoneSpec::from(tz.into());
+    build_summary_with_tz(db, &spec, runner)
+}
+
+/// DST-aware [`build_summary`] taking an explicit [`TimeZoneSpec`].
+pub fn build_summary_with_tz(
+    db: &Path,
+    tz_spec: &TimeZoneSpec,
+    runner: &dyn ModelRunner,
+) -> Result<Value> {
     let db_abs = std::fs::canonicalize(db).unwrap_or_else(|_| {
         std::env::current_dir()
             .map(|d| d.join(db))
             .unwrap_or_else(|_| db.to_path_buf())
     });
     let _ = Store::migrate_if_writable(&db_abs);
-    build_summary_read_only(&db_abs, tz, runner)
+    build_summary_read_only_with_tz(&db_abs, tz_spec, runner)
 }
 
 /// Strictly read-only summary computation (`SQLITE_OPEN_READ_ONLY` only; never
@@ -2152,6 +2177,18 @@ pub fn build_summary_read_only(
         tz.is_finite() && (-24.0..=24.0).contains(&tz),
         "invalid UTC offset"
     );
+    let spec = TimeZoneSpec::from_offset_hours(tz)?;
+    build_summary_read_only_with_tz(db, &spec, runner)
+}
+
+/// DST-aware strictly read-only summary computation (`SQLITE_OPEN_READ_ONLY` +
+/// `PRAGMA query_only = ON` + `PRAGMA trusted_schema = OFF`).
+pub fn build_summary_read_only_with_tz(
+    db: &Path,
+    tz_spec: &TimeZoneSpec,
+    runner: &dyn ModelRunner,
+) -> Result<Value> {
+    let tz = tz_spec.current_offset_hours();
     let db_abs = std::fs::canonicalize(db).unwrap_or_else(|_| {
         std::env::current_dir()
             .map(|d| d.join(db))
@@ -2170,7 +2207,7 @@ pub fn build_summary_read_only(
     let (raw_events_total, decoded_events_total) =
         store.event_totals().unwrap_or((events.len(), events.len()));
     let clock = RingClock::from_events(&events);
-    let history_stats = clock.trusted_history_stats(&events, tz);
+    let history_stats = clock.trusted_history_stats_tz(&events, tz_spec);
     let unix_s_at = |ds: i64, captured_unix: i64| clock.unix_s(ds, captured_unix);
     // An event whose boot clock cannot be trusted has no calendar day; feeding it to
     // the aggregations would scatter it over fabricated dates (a fresh ring's first
@@ -2725,10 +2762,12 @@ pub fn build_summary_read_only(
             _ => None,
         };
         if !complete_staging {
-            incomplete_sleep_days.insert((end_unix as i64 + offset_seconds(tz)).div_euclid(86_400));
+            let wake_off = tz_spec.offset_seconds_at(end_unix.round() as i64);
+            incomplete_sleep_days.insert((end_unix.round() as i64 + wake_off).div_euclid(86_400));
         }
         if asleep_s > 0 {
-            let wake_day = (end_unix as i64 + offset_seconds(tz)).div_euclid(86_400);
+            let wake_off = tz_spec.offset_seconds_at(end_unix.round() as i64);
+            let wake_day = (end_unix.round() as i64 + wake_off).div_euclid(86_400);
             asleep_intervals_by_day.entry(wake_day).or_default().push((
                 start_unix.round() as i64,
                 end_unix.round() as i64,
@@ -2764,7 +2803,7 @@ pub fn build_summary_read_only(
         } else {
             None
         };
-        let wake_ymd = Some(ymd_label(end_unix, tz));
+        let wake_ymd = Some(ymd_label_tz(end_unix, tz_spec));
         // The official app's main hypnogram: the 30 s stages folded into 5-minute
         // blocks (Android `SleepPhaseConverter.aggregate30SecTo5Min`).
         let stages_5min = (oura_stages && !full_stages.is_empty())
@@ -2778,11 +2817,12 @@ pub fn build_summary_read_only(
             "uncalibrated_quadratic"
         };
         let mut night_json = json!({
-            "date": date_label(start_unix, tz),
-            "ymd": ymd_label(start_unix, tz),
+            "date": date_label_tz(start_unix, tz_spec),
+            "ymd": ymd_label_tz(start_unix, tz_spec),
             // The morning you woke up: what the apps group a night under. Computed
             // here so the clients never have to guess it from the clock strings.
-            "wake_ymd": ymd_label(end_unix, tz),
+            "wake_ymd": ymd_label_tz(end_unix, tz_spec),
+            "tz_offset_s": tz_spec.offset_seconds_at(start_unix.round() as i64),
             "start_unix": start_unix.round() as i64,
             "end_unix": end_unix.round() as i64,
             "clock_source": clock.resolve(nt.end_ds, nt.captured_unix).source.label(),
@@ -2794,10 +2834,10 @@ pub fn build_summary_read_only(
             "raw_end_ds": nt.raw_end_ds,
             "bedtime_adjusted": nt.start_ds != nt.raw_start_ds || nt.end_ds != nt.raw_end_ds,
             "bedtime_manual": nt.manual_bedtime,
-            "raw_start": hm(raw_start_unix, tz),
-            "raw_end": hm(raw_end_unix, tz),
-            "start": hm(start_unix, tz),
-            "end": hm(end_unix, tz),
+            "raw_start": hm_tz(raw_start_unix, tz_spec),
+            "raw_end": hm_tz(raw_end_unix, tz_spec),
+            "start": hm_tz(start_unix, tz_spec),
+            "end": hm_tz(end_unix, tz_spec),
             "in_bed_h": ((nt.end_ds - nt.start_ds) as f64 / 10.0 / 3600.0 * 10.0).round() / 10.0,
             "hrv_ms": night_hrv,
             "rhr": night_rhr,
@@ -2963,9 +3003,8 @@ pub fn build_summary_read_only(
             }
         }
     }
-    let tz_s = offset_seconds(tz);
     for (utc_min, mv) in &met_by_utc_min {
-        let local_s = utc_min * 60 + tz_s;
+        let local_s = utc_min * 60 + tz_spec.offset_seconds_at(utc_min * 60);
         let day_idx = local_s.div_euclid(86_400);
         let (y, mo, dd) = civil(day_idx);
         let key = format!("{y:04}-{mo:02}-{dd:02}");
@@ -2994,6 +3033,7 @@ pub fn build_summary_read_only(
     if let Ok(ro_conn) =
         rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
     {
+        let _ = ro_conn.execute_batch("PRAGMA query_only = ON; PRAGMA trusted_schema = OFF;");
         if let Ok(mut stmt) = ro_conn.prepare(
             "SELECT ring_timestamp, tag, captured_unix FROM events \
              WHERE tag IN (126, 127) AND LENGTH(body) = 14 ORDER BY captured_unix, id",
@@ -3018,7 +3058,7 @@ pub fn build_summary_read_only(
                                 || part2_wall_ds.contains(&(wds + 2)))
                         {
                             *real_step_packets_by_day
-                                .entry(ymd_label(u, tz))
+                                .entry(ymd_label_tz(u, tz_spec))
                                 .or_insert(0) += 1;
                             total_paired_step_packets += 1;
                         }
@@ -3337,8 +3377,8 @@ pub fn build_summary_read_only(
         "firmware": dev.as_ref().map(|d| d.2.clone()).filter(|s| !s.is_empty()),
         "api_version": dev.as_ref().map(|d| d.3.clone()).filter(|s| !s.is_empty()),
         "mac": dev.as_ref().map(|d| d.4.clone()).filter(|s| !s.is_empty()),
-        "synced": synced_unix.map(|s| date_label(s, tz)),
-        "synced_hm": synced_unix.map(|s| hm(s, tz)),
+        "synced": synced_unix.map(|s| date_label_tz(s, tz_spec)),
+        "synced_hm": synced_unix.map(|s| hm_tz(s, tz_spec)),
         "fresh_hours": synced_unix.map(|s| ((now - s) / 3600.0 * 10.0).round() / 10.0),
         "days_of_data": history_stats.elapsed_days,
         "elapsed_days": history_stats.elapsed_days,
@@ -3350,8 +3390,8 @@ pub fn build_summary_read_only(
         "nights": nights.len(),
         "battery_pct": battery.map(|b| b.0),
         "battery_v": battery.map(|b| (b.1 as f64 / 1000.0 * 100.0).round() / 100.0),
-        "battery_recorded": battery.and_then(|b| b.2).map(|u| date_label(u, tz)),
-        "battery_recorded_hm": battery.and_then(|b| b.2).map(|u| hm(u, tz)),
+        "battery_recorded": battery.and_then(|b| b.2).map(|u| date_label_tz(u, tz_spec)),
+        "battery_recorded_hm": battery.and_then(|b| b.2).map(|u| hm_tz(u, tz_spec)),
         "battery_fresh_hours": battery.and_then(|b| b.2).map(|u| ((now - u) / 3600.0 * 10.0).round() / 10.0),
         // [unix_s, percent] readings for the battery chart; see `battery_history`
         "battery_history": battery_history(&battery_readings, BATTERY_HISTORY_DAYS),
@@ -3468,6 +3508,7 @@ pub fn build_summary_read_only(
     Ok(json!({
         "generated_at": now,
         "tz": tz,
+        "tz_name": tz_spec.name(),
         "digest": digest,
         "accuracy_notes": accuracy_notes,
         "clock": clock_diag,
@@ -3494,8 +3535,8 @@ pub fn build_summary_read_only(
             "rhr": trend(&rhr_stat),
             "hr": latest_hr.map(|(at, bpm)| json!({
                 "latest": bpm.round(),
-                "date": date_label(at, tz),
-                "hm": hm(at, tz),
+                "date": date_label_tz(at, tz_spec),
+                "hm": hm_tz(at, tz_spec),
                 "at_unix": at.round() as i64,
             })),
         },

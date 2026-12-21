@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import md.thomas.openoura.ble.SyncEngine
+import md.thomas.openoura.core.Core
 import md.thomas.openoura.data.Profile
 import md.thomas.openoura.data.SummaryJson
 import md.thomas.openoura.diag.Diagnostics
@@ -116,6 +117,10 @@ object ManziSync {
     private const val PAPERS_INDEX_CACHE_FILE = "papers-index-cache.json"
     private const val IO_BUFFER_BYTES = 8 * 1024
     private const val MAX_JSON_RESPONSE_BYTES = 512 * 1024
+    private const val MAX_DELTA_RESPONSE_BYTES = 8 * 1024 * 1024
+    private const val MAX_FULL_DB_DOWNLOAD_BYTES = 128L * 1024L * 1024L
+    private const val DELTA_BATCH_LIMIT = 1000u
+    private const val MAX_DELTA_BATCHES = 500
 
     private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
     private val PDF_MAGIC = "%PDF-".toByteArray(Charsets.US_ASCII)
@@ -242,8 +247,8 @@ object ManziSync {
 
     /**
      * Trim whitespace and trailing `/`, requiring `https://` OR cleartext `http://` strictly
-     * to Tailscale CGNAT (`100.64.0.0/10`), `127.0.0.1`, `192.168.x.x`, or `localhost`.
-     * Rejects blank, malformed, userinfo/query/fragment URLs, and arbitrary internet `http://`.
+     * to loopback (`127.0.0.1` or `localhost`). Rejects blank, malformed, userinfo/query/fragment
+     * URLs, and all non-loopback `http://`.
      */
     fun normalizeAndValidateHubUrl(raw: String): String? {
         val trimmed = raw.trim()
@@ -319,12 +324,17 @@ object ManziSync {
 
     /** Sanitizes an arbitrary paper key or filename into a safe single-segment `.pdf` cache filename. */
     fun sanitizePaperFilename(raw: String): String? {
-        val base = File(raw.trim()).name
+        val cleaned = File(raw.trim()).name
             .replace(Regex("[^A-Za-z0-9._-]"), "_")
             .trim('_', '.')
-        if (base.isEmpty()) return null
-        val withExt = if (base.lowercase(Locale.US).endsWith(".pdf")) base else "$base.pdf"
-        return withExt.take(120)
+        if (cleaned.isEmpty()) return null
+        val stem = if (cleaned.lowercase(Locale.US).endsWith(".pdf")) {
+            cleaned.dropLast(4).trim('_', '.')
+        } else {
+            cleaned
+        }
+        if (stem.isEmpty()) return null
+        return "${stem.take(116)}.pdf"
     }
 
     /**
@@ -500,8 +510,11 @@ object ManziSync {
                     while (true) {
                         val n = input.read(buf)
                         if (n <= 0) break
-                        output.write(buf, 0, n)
                         totalBytes += n
+                        if (totalBytes > MAX_FULL_DB_DOWNLOAD_BYTES) {
+                            throw IllegalStateException("database exceeds 128 MB safety ceiling")
+                        }
+                        output.write(buf, 0, n)
                     }
                     output.flush()
                     runCatching { output.fd.sync() }
@@ -518,16 +531,16 @@ object ManziSync {
                     return failAndRecord(context, "pull rejected: ${err.message ?: "integrity check failed"}")
                 }
 
-            if (SyncEngine.isRunning()) {
+            val swapped = SyncEngine.withExclusiveDbAccess {
+                for (suffix in listOf("-wal", "-shm", "-journal")) {
+                    File(context.filesDir, DB.FILE + suffix).takeIf { it.exists() }?.delete()
+                }
+                atomicReplace(tmp, DB.file(context))
+                true
+            }
+            if (swapped != true) {
                 return failAndRecord(context, "pull aborted: a ring sync started during download")
             }
-
-            // Remove stale WAL/SHM/journal sidecars before swapping the DB file.
-            for (suffix in listOf("-wal", "-shm", "-journal")) {
-                File(context.filesDir, DB.FILE + suffix).takeIf { it.exists() }?.delete()
-            }
-
-            atomicReplace(tmp, DB.file(context))
             SummaryCache.clear(context)
 
             // Best-effort profile pull; failure never invalidates a completed DB pull.
@@ -556,8 +569,9 @@ object ManziSync {
     }
 
     /**
-     * Create a clean self-contained SQLite snapshot (`VACUUM INTO`, with checkpoint+copy
-     * fallback), verify its header, and stream `POST $baseUrl/api/db/import`.
+     * Incrementally push new raw events via `GET /api/events/watermark` -> chunked
+     * `Core.exportEventsDelta` -> `POST /api/events/sync`. Falls back to full snapshot
+     * upload (`POST /api/db/import`) only when the hub returns HTTP 404 (older server).
      */
     fun pushDatabaseToHub(context: Context): Result<HubTransferSummary> {
         if (SyncEngine.isRunning()) {
@@ -573,9 +587,219 @@ object ManziSync {
             return failAndRecord(context, "a Manzi database transfer is already in progress")
         }
 
+        try {
+            var wmConn: HttpURLConnection? = null
+            val watermark = try {
+                wmConn = openConnection(context, "$baseUrl/api/events/watermark", "GET")
+                val code = wmConn.responseCode
+                when (code) {
+                    HttpURLConnection.HTTP_NOT_FOUND -> {
+                        wmConn.disconnect()
+                        wmConn = null
+                        return pushFullDatabaseSnapshotToHub(context, dbFile, baseUrl)
+                    }
+                    HttpURLConnection.HTTP_UNAUTHORIZED -> return failAndRecord(context, AUTH_REJECTED_ERROR)
+                    in 200..299 -> readBodyUtf8(wmConn)
+                    else -> return failAndRecord(context, "push watermark check failed (HTTP $code)")
+                }
+            } finally {
+                wmConn?.disconnect()
+            }
+
+            val wmObj = SummaryJson.parseToJsonElement(watermark) as? JsonObject
+                ?: return failAndRecord(context, "push failed: invalid watermark JSON")
+            val remoteCu = wmObj.longField("last_captured_unix") ?: wmObj.longField("max_captured_unix") ?: 0L
+            // Remote AUTOINCREMENT events.id may not match local IDs; overlap by 5s (INSERT OR IGNORE is idempotent).
+            var cursorCu = if (remoteCu > 0L) (remoteCu - 5L).coerceAtLeast(0L) else 0L
+            var cursorId = 0L
+            val hubTotal = wmObj.longField("total_events") ?: 0L
+
+            var sentBytes = 0L
+            var totalInserted = 0L
+            var totalDupes = 0L
+            var finalHubTotal: Long? = hubTotal.takeIf { it > 0L }
+
+            for (batch in 0 until MAX_DELTA_BATCHES) {
+                val deltaJson = Core.exportEventsDelta(dbFile.absolutePath, cursorCu, cursorId, DELTA_BATCH_LIMIT)
+                val deltaObj = SummaryJson.parseToJsonElement(deltaJson) as? JsonObject
+                    ?: return failAndRecord(context, "push failed: invalid local delta export")
+                if ((deltaObj["ok"] as? JsonPrimitive)?.content == "false") {
+                    val err = deltaObj.str("error") ?: "delta export error"
+                    return failAndRecord(context, "push failed: $err")
+                }
+                val eventsArr = deltaObj["events"] as? JsonArray ?: JsonArray(emptyList())
+                val hasMore = (deltaObj["has_more"] as? JsonPrimitive)?.content == "true"
+                val nextCu = deltaObj.longField("next_after_captured_unix") ?: cursorCu
+                val nextId = deltaObj.longField("next_after_id") ?: cursorId
+
+                if (eventsArr.isEmpty() && batch > 0) break
+                if (eventsArr.isEmpty() && (deltaObj["phone_anchors"] as? JsonArray).isNullOrEmpty()) break
+
+                val payloadBytes = deltaJson.toByteArray(Charsets.UTF_8)
+                sentBytes += payloadBytes.size.toLong()
+                var postConn: HttpURLConnection? = null
+                val respBody = try {
+                    postConn = openConnection(context, "$baseUrl/api/events/sync", "POST").apply {
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json")
+                        setFixedLengthStreamingMode(payloadBytes.size)
+                    }
+                    postConn.outputStream.use { out ->
+                        out.write(payloadBytes)
+                        out.flush()
+                    }
+                    val postCode = postConn.responseCode
+                    if (postCode == HttpURLConnection.HTTP_UNAUTHORIZED) {
+                        return failAndRecord(context, AUTH_REJECTED_ERROR)
+                    }
+                    val body = runCatching { readBodyUtf8(postConn) }.getOrDefault("")
+                    if (postCode !in 200..299) {
+                        val detail = parseHubImportResponse(body).error?.takeIf { it.isNotBlank() } ?: "HTTP $postCode"
+                        return failAndRecord(context, "push failed: $detail")
+                    }
+                    body
+                } finally {
+                    postConn?.disconnect()
+                }
+
+                val respObj = SummaryJson.parseToJsonElement(respBody) as? JsonObject
+                    ?: return failAndRecord(context, "push failed: invalid sync response JSON")
+                if ((respObj["ok"] as? JsonPrimitive)?.content == "false") {
+                    val detail = respObj.str("error") ?: "sync rejected"
+                    return failAndRecord(context, "push failed: $detail")
+                }
+                totalInserted += respObj.longField("inserted_events") ?: 0L
+                totalDupes += respObj.longField("duplicate_events") ?: 0L
+                respObj.longField("total_events")?.let { finalHubTotal = it }
+
+                if (!hasMore || (nextCu == cursorCu && nextId == cursorId)) break
+                cursorCu = nextCu
+                cursorId = nextId
+            }
+
+            val summary = HubTransferSummary(
+                ok = true,
+                bytes = sentBytes,
+                events = finalHubTotal,
+                error = null,
+            )
+            val status = if (totalInserted > 0L) {
+                "delta pushed +$totalInserted events (${fmtBytes(sentBytes)})"
+            } else if (totalDupes > 0L) {
+                "hub up to date ($totalDupes already synced)"
+            } else {
+                "hub up to date (0 new events)"
+            }
+            Diagnostics.log(TAG, "$status ($baseUrl)")
+            recordStatus(context, status, succeeded = true)
+            return Result.success(summary)
+        } catch (t: Throwable) {
+            return failAndRecord(context, "push failed: ${t.message ?: t.javaClass.simpleName}")
+        } finally {
+            dbTransferInFlight.set(false)
+        }
+    }
+
+    /**
+     * Incrementally pull new raw events from `GET /api/events/delta` and merge them into the
+     * local database via `Core.mergeEventsDelta` (`INSERT OR IGNORE`).
+     */
+    fun pullDeltaFromHub(context: Context): Result<HubTransferSummary> {
+        if (SyncEngine.isRunning()) {
+            return failAndRecord(context, "can't pull delta while a ring sync is running")
+        }
+        val baseUrl = normalizeAndValidateHubUrl(serverUrl(context))
+            ?: return failAndRecord(context, "invalid Manzi hub URL")
+        if (!dbTransferInFlight.compareAndSet(false, true)) {
+            return failAndRecord(context, "a Manzi database transfer is already in progress")
+        }
+        try {
+            val dbFile = DB.file(context)
+            var cursorCu = 0L
+            var cursorId = 0L
+            if (dbFile.isFile && dbFile.length() >= SQLITE_HEADER_MIN_BYTES) {
+                runCatching {
+                    SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                        db.rawQuery(
+                            "SELECT COALESCE(MAX(captured_unix), 0) FROM events",
+                            null,
+                        ).use { c ->
+                            if (c.moveToFirst()) {
+                                val localCu = c.getLong(0)
+                                cursorCu = if (localCu > 0L) (localCu - 5L).coerceAtLeast(0L) else 0L
+                            }
+                        }
+                    }
+                }
+            }
+
+            var receivedBytes = 0L
+            var totalInserted = 0L
+            var finalLocalTotal: Long? = null
+
+            for (batch in 0 until MAX_DELTA_BATCHES) {
+                var conn: HttpURLConnection? = null
+                val body = try {
+                    val url = "$baseUrl/api/events/delta?after_captured_unix=$cursorCu&after_id=$cursorId&limit=$DELTA_BATCH_LIMIT"
+                    conn = openConnection(context, url, "GET")
+                    val code = conn.responseCode
+                    when (code) {
+                        HttpURLConnection.HTTP_UNAUTHORIZED -> return failAndRecord(context, AUTH_REJECTED_ERROR)
+                        in 200..299 -> readBodyUtf8(conn, MAX_DELTA_RESPONSE_BYTES)
+                        else -> return failAndRecord(context, "delta pull failed (HTTP $code)")
+                    }
+                } finally {
+                    conn?.disconnect()
+                }
+                receivedBytes += body.toByteArray(Charsets.UTF_8).size.toLong()
+                val deltaObj = SummaryJson.parseToJsonElement(body) as? JsonObject
+                    ?: return failAndRecord(context, "delta pull failed: invalid JSON")
+                val eventsArr = deltaObj["events"] as? JsonArray ?: JsonArray(emptyList())
+                val hasMore = (deltaObj["has_more"] as? JsonPrimitive)?.content == "true"
+                val nextCu = deltaObj.longField("next_after_captured_unix") ?: cursorCu
+                val nextId = deltaObj.longField("next_after_id") ?: cursorId
+
+                if (eventsArr.isEmpty() && batch > 0) break
+                val mergeRes = SyncEngine.withExclusiveDbAccess {
+                    Core.mergeEventsDelta(dbFile.absolutePath, body)
+                } ?: return failAndRecord(context, "delta pull aborted: ring sync started")
+
+                val mergeObj = SummaryJson.parseToJsonElement(mergeRes) as? JsonObject
+                    ?: return failAndRecord(context, "delta pull failed: invalid merge response")
+                if ((mergeObj["ok"] as? JsonPrimitive)?.content == "false") {
+                    return failAndRecord(context, "delta pull failed: ${mergeObj.str("error") ?: "merge error"}")
+                }
+                totalInserted += mergeObj.longField("inserted_events") ?: 0L
+                mergeObj.longField("total_events")?.let { finalLocalTotal = it }
+
+                if (!hasMore || (nextCu == cursorCu && nextId == cursorId)) break
+                cursorCu = nextCu
+                cursorId = nextId
+            }
+
+            if (totalInserted > 0L) {
+                SummaryCache.clear(context)
+            }
+            val summary = HubTransferSummary(ok = true, bytes = receivedBytes, events = finalLocalTotal)
+            val status = "delta pulled +$totalInserted events (${fmtBytes(receivedBytes)})"
+            Diagnostics.log(TAG, "$status ($baseUrl)")
+            recordStatus(context, status, succeeded = true)
+            return Result.success(summary)
+        } catch (t: Throwable) {
+            return failAndRecord(context, "delta pull failed: ${t.message ?: t.javaClass.simpleName}")
+        } finally {
+            dbTransferInFlight.set(false)
+        }
+    }
+
+    private fun pushFullDatabaseSnapshotToHub(
+        context: Context,
+        dbFile: File,
+        baseUrl: String,
+    ): Result<HubTransferSummary> {
         val snapshot = File(context.cacheDir, "oura-push-snapshot.db")
         var conn: HttpURLConnection? = null
-        try {
+        return try {
             createCleanSnapshot(dbFile, snapshot)
             val header = readHeaderBytes(snapshot)
             if (!isValidSqliteHeader(header)) {
@@ -618,14 +842,18 @@ object ManziSync {
             val status = "pushed ${fmtBytes(finalBytes)}$eventsNote to hub"
             Diagnostics.log(TAG, "$status ($baseUrl)")
             recordStatus(context, status, succeeded = true)
-            return Result.success(summary)
+            Result.success(summary)
         } catch (t: Throwable) {
-            return failAndRecord(context, "push failed: ${t.message ?: t.javaClass.simpleName}")
+            failAndRecord(context, "push failed: ${t.message ?: t.javaClass.simpleName}")
         } finally {
             conn?.disconnect()
             if (snapshot.exists()) snapshot.delete()
-            dbTransferInFlight.set(false)
         }
+    }
+
+    private fun JsonObject.longField(field: String): Long? {
+        val prim = this[field] as? JsonPrimitive ?: return null
+        return prim.content.toLongOrNull()
     }
 
     /**
@@ -940,34 +1168,7 @@ object ManziSync {
     }
 
     private fun isAllowedCleartextHost(host: String): Boolean {
-        if (host == "localhost") return true
-        val ip = parseIpv4(host) ?: return false
-        val a = ip[0]
-        val b = ip[1]
-        val c = ip[2]
-        val d = ip[3]
-        // Tailscale CGNAT 100.64.0.0/10
-        if (a == 100 && b in 64..127) return true
-        // Local loopback 127.0.0.1
-        if (a == 127 && b == 0 && c == 0 && d == 1) return true
-        // Private LAN 192.168.0.0/16
-        if (a == 192 && b == 168) return true
-        return false
-    }
-
-    private fun parseIpv4(host: String): IntArray? {
-        val parts = host.split('.')
-        if (parts.size != 4) return null
-        val out = IntArray(4)
-        for (i in 0 until 4) {
-            val p = parts[i]
-            if (p.isEmpty() || p.length > 3 || !p.all { it.isDigit() }) return null
-            if (p.length > 1 && p[0] == '0') return null
-            val v = p.toIntOrNull() ?: return null
-            if (v !in 0..255) return null
-            out[i] = v
-        }
-        return out
+        return host == "localhost" || host == "127.0.0.1"
     }
 }
 

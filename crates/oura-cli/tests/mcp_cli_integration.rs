@@ -147,7 +147,15 @@ fn oura_mcp_stdio_subcommand_completes_handshake_and_tool_calls_without_stdout_p
         }),
     );
     assert_eq!(list_resp["id"], 2);
-    assert_eq!(list_resp["result"]["tools"].as_array().unwrap().len(), 9);
+    assert_eq!(list_resp["result"]["tools"].as_array().unwrap().len(), 10);
+    assert!(
+        list_resp["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"] == "get_intraday_biometrics"),
+        "expected get_intraday_biometrics tool"
+    );
 
     // 4. tools/call on read-only 0444 database
     let call_resp = send_and_recv(

@@ -68,7 +68,10 @@ object EventStore {
         }
         try {
             val relation = clockRelation(db)
-            val sql = "SELECT ring_timestamp, tag, decoded_json, captured_unix, body FROM $relation " +
+            // Only fetch raw `body` BLOBs for tags that actually need binary bytes
+            // (0x41=65 ring_start, 0x7E=126 / 0x7F=127 real_step_event_feature).
+            val sql = "SELECT ring_timestamp, tag, decoded_json, captured_unix, " +
+                "CASE WHEN tag IN (65, 126, 127) THEN body ELSE NULL END FROM $relation " +
                 "WHERE decoded_json IS NOT NULL OR (tag = 65 AND LENGTH(body) >= 14) ORDER BY captured_unix, id"
             val events = ArrayList<Ev>()
             db.rawQuery(sql, null).use { c ->

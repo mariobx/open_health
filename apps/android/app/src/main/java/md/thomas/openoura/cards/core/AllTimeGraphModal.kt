@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -51,15 +53,28 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.longOrNull
+import md.thomas.openoura.core.Core
 import md.thomas.openoura.data.Summary
+import md.thomas.openoura.data.SummaryJson
 import md.thomas.openoura.trends.IncreaseEffect
 import md.thomas.openoura.trends.SummaryTrendAdapter
 import md.thomas.openoura.trends.TrendMetric
@@ -67,7 +82,9 @@ import md.thomas.openoura.trends.TrendTimeRange
 import md.thomas.openoura.ui.Obs
 import md.thomas.openoura.ui.monotonePath
 import md.thomas.openoura.ui.obsCard
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -86,6 +103,48 @@ enum class AllTimeRange(val label: String, val days: Int?) {
     ALL("ALL", null),
 }
 
+enum class BiometricsViewRange(val label: String, val days: Int?, val legacyRange: AllTimeRange) {
+    H24("24H", 1, AllTimeRange.D7),
+    D7("7D", 7, AllTimeRange.D7),
+    D30("30D", 30, AllTimeRange.D30),
+    D90("90D", 90, AllTimeRange.D90),
+    Y1("1Y", 365, AllTimeRange.Y1),
+    ALL("ALL", null, AllTimeRange.ALL),
+}
+
+enum class BiometricsResolutionChoice(val wire: String, val badge: String) {
+    AUTO("auto", "AUTO"),
+    RAW("raw", "RAW"),
+    MIN1("1m", "1m"),
+    MIN5("5m", "5m"),
+    MIN15("15m", "15m"),
+    HOUR1("1h", "1h"),
+    DAY1("1d", "1d"),
+}
+
+data class NativeBiometricSample(
+    val t: Long,
+    val localLabel: String,
+    val median: Double,
+    val min: Double,
+    val p25: Double,
+    val p75: Double,
+    val max: Double,
+    val mean: Double,
+    val count: Int,
+)
+
+data class NativeBiometricSeries(
+    val metricKey: String,
+    val label: String,
+    val unit: String,
+    val mode: String, // "raw" or "bucketed"
+    val resolution: String,
+    val totalSamples: Long,
+    val decimated: Boolean,
+    val samples: List<NativeBiometricSample>,
+)
+
 data class AllTimePoint(
     val day: String,
     val value: Double,
@@ -101,6 +160,7 @@ data class AllTimeSeriesData(
     val showAverageLine: Boolean = true,
     val detailRows: List<WidgetInspectorRow> = emptyList(),
     val emptyHint: String? = null,
+    val biometricMetric: String? = null,
 )
 
 data class AllTimeWindowStats(
@@ -446,38 +506,123 @@ fun AllTimeGraphDialog(
     data: AllTimeSeriesData,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
     val colors = Obs.colors
     val isNightSpec = Obs.isNightSpec
     val accent = remember(data.accentHex, colors.chart) {
         data.accentHex?.let { Color(it) } ?: colors.chart
     }
 
-    var selectedRange by remember(data.title) { mutableStateOf(AllTimeRange.ALL) }
-    var smoothCurve by remember { mutableStateOf(true) }
-    var showAllTableRows by remember(selectedRange, data.title) { mutableStateOf(false) }
+    val metricKey = remember(data.biometricMetric, data.title, data.unit) {
+        data.biometricMetric ?: inferBiometricMetricKey(data.title, data.unit)
+    }
 
+    var viewRange by remember(data.title) { mutableStateOf(BiometricsViewRange.ALL) }
+    var resChoice by remember(data.title) { mutableStateOf(BiometricsResolutionChoice.AUTO) }
+    var drillDay by remember(data.title) { mutableStateOf<String?>(null) }
+    var smoothCurve by remember { mutableStateOf(true) }
+    var showAllTableRows by remember(viewRange, data.title) { mutableStateOf(false) }
+
+    val selectedRange = viewRange.legacyRange
     val fullStats = remember(data.points) { AllTimeGraphEngine.slice(data.points, AllTimeRange.ALL) }
     val windowStats = remember(data.points, selectedRange) { AllTimeGraphEngine.slice(data.points, selectedRange) }
     val renderPoints = remember(windowStats) {
         windowStats?.let { AllTimeGraphEngine.downsampleForRender(it.visible, maxBuckets = 240) } ?: emptyList()
     }
-    var scrubIndex by remember(selectedRange, data.points) { mutableStateOf<Int?>(null) }
+    var scrubIndex by remember(viewRange, drillDay, resChoice, data.points) { mutableStateOf<Int?>(null) }
+
+    var nativeSeries by remember(data.title, viewRange, drillDay, resChoice) {
+        mutableStateOf<NativeBiometricSeries?>(null)
+    }
+    var nativeLoading by remember(data.title, viewRange, drillDay, resChoice) {
+        mutableStateOf(false)
+    }
+
+    val wantsNative = metricKey != null && (
+        drillDay != null ||
+            viewRange == BiometricsViewRange.H24 ||
+            viewRange == BiometricsViewRange.D7 ||
+            resChoice != BiometricsResolutionChoice.AUTO
+        )
+
+    LaunchedEffect(metricKey, wantsNative, viewRange, drillDay, resChoice, fullStats?.endDay) {
+        if (!wantsNative || metricKey == null) {
+            nativeSeries = null
+            nativeLoading = false
+            return@LaunchedEffect
+        }
+        nativeLoading = true
+        val loaded = withContext(Dispatchers.IO) {
+            val zone = ZoneId.systemDefault()
+            val (startUnix, endUnix) = if (drillDay != null) {
+                val ld = runCatching { LocalDate.parse(drillDay) }.getOrNull()
+                if (ld != null) {
+                    val s = ld.atStartOfDay(zone).toEpochSecond()
+                    val e = ld.plusDays(1).atStartOfDay(zone).toEpochSecond() - 1
+                    s to e
+                } else 0L to 0L
+            } else {
+                val endDay = fullStats?.endDay?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                val daysBack = viewRange.days
+                if (daysBack != null && endDay != null) {
+                    val e = endDay.plusDays(1).atStartOfDay(zone).toEpochSecond() - 1
+                    val s = endDay.minusDays((daysBack - 1).toLong()).atStartOfDay(zone).toEpochSecond()
+                    s to e
+                } else {
+                    0L to 0L
+                }
+            }
+            val effectiveRes = if (resChoice == BiometricsResolutionChoice.AUTO) {
+                when {
+                    drillDay != null || viewRange == BiometricsViewRange.H24 -> "raw"
+                    viewRange == BiometricsViewRange.D7 -> "5m"
+                    else -> "auto"
+                }
+            } else {
+                resChoice.wire
+            }
+            val raw = Core.biometricsRange(
+                context = context,
+                startUnix = startUnix,
+                endUnix = endUnix,
+                metricsCsv = metricKey,
+                resolution = effectiveRes,
+                maxPoints = 900u,
+            )
+            parseNativeBiometricSeries(raw, metricKey)
+        }
+        nativeSeries = loaded?.takeIf { it.samples.isNotEmpty() }
+        nativeLoading = false
+    }
 
     val drawProgress = remember(data.title) { Animatable(0f) }
-    LaunchedEffect(selectedRange, data.title, renderPoints.size) {
-        if (renderPoints.isNotEmpty()) {
+    LaunchedEffect(viewRange, drillDay, data.title, renderPoints.size, nativeSeries?.samples?.size) {
+        if (renderPoints.isNotEmpty() || nativeSeries != null) {
             drawProgress.snapTo(0f)
             drawProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+                animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
             )
         } else {
             drawProgress.snapTo(1f)
         }
     }
 
-    val decimals = remember(windowStats) { inferDisplayDecimals(windowStats) }
+    val decimals = remember(windowStats, nativeSeries) {
+        inferDisplayDecimals(windowStats)
+    }
     val tabularStyle = remember { TextStyle(fontFeatureSettings = "tnum") }
+
+    val activeNative = nativeSeries
+    val activeResolutionBadge = when {
+        activeNative != null -> activeNative.resolution.uppercase(Locale.US)
+        resChoice != BiometricsResolutionChoice.AUTO -> resChoice.badge
+        drillDay != null || viewRange == BiometricsViewRange.H24 -> "RAW"
+        viewRange == BiometricsViewRange.D7 -> "5M"
+        viewRange == BiometricsViewRange.D30 -> "15M"
+        viewRange == BiometricsViewRange.D90 -> "1H"
+        else -> "1D"
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -489,35 +634,36 @@ fun AllTimeGraphDialog(
                 .background(colors.paper)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // Top bar: metric title, stored span badge, close button.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
                         text = data.title,
                         fontFamily = if (isNightSpec) Obs.prose else Obs.serif,
-                        fontSize = 23.sp,
+                        fontSize = 22.sp,
                         fontWeight = if (isNightSpec) FontWeight.Bold else FontWeight.Medium,
                         color = colors.ink,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     val spanBadge = when {
+                        drillDay != null -> "Intraday day view · $drillDay"
                         fullStats != null -> {
                             val dayWord = if (fullStats.totalRecordedDays == 1) "day" else "days"
                             if (fullStats.startDay == fullStats.endDay) {
                                 "${fullStats.startDay} · 1 day stored"
                             } else {
-                                "${fullStats.startDay} to ${fullStats.endDay} · ${fullStats.totalRecordedDays} $dayWord stored"
+                                "${fullStats.startDay} to ${fullStats.endDay} · ${fullStats.totalRecordedDays} $dayWord"
                             }
                         }
                         data.detailRows.isNotEmpty() -> "${data.detailRows.size} inspector attributes"
@@ -529,6 +675,8 @@ fun AllTimeGraphDialog(
                         fontSize = 11.sp,
                         color = colors.muted,
                         style = tabularStyle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
@@ -543,7 +691,7 @@ fun AllTimeGraphDialog(
                             closeShape,
                         )
                         .clickable(role = Role.Button, onClick = onDismiss)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
                     fontFamily = Obs.mono,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
@@ -553,8 +701,36 @@ fun AllTimeGraphDialog(
                 )
             }
 
-            if (fullStats != null) {
-                // Range pills (7D | 30D | 90D | 1Y | ALL) + Smooth / Raw curve toggle.
+            if (drillDay != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ExplorerPill(
+                        label = "← Back to All-Time",
+                        active = true,
+                        onClick = {
+                            drillDay = null
+                            scrubIndex = null
+                        },
+                    )
+                    if (activeNative != null) {
+                        Text(
+                            text = "${activeNative.totalSamples} native pts",
+                            fontFamily = Obs.mono,
+                            fontSize = 10.sp,
+                            color = colors.muted,
+                            style = tabularStyle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            if (fullStats != null || metricKey != null) {
+                // Range pills (24H | 7D | 30D | 90D | 1Y | ALL) + Resolution badge + Smooth/Raw toggle.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -562,20 +738,32 @@ fun AllTimeGraphDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    for (range in AllTimeRange.entries) {
-                        val active = range == selectedRange
+                    for (range in BiometricsViewRange.entries) {
+                        val active = drillDay == null && range == viewRange
                         ExplorerPill(
                             label = range.label,
                             active = active,
                             onClick = {
-                                selectedRange = range
+                                drillDay = null
+                                viewRange = range
                                 scrubIndex = null
                             },
                         )
                     }
-                    Spacer(Modifier.size(6.dp))
+                    if (metricKey != null) {
+                        ExplorerPill(
+                            label = "Res: $activeResolutionBadge",
+                            active = resChoice != BiometricsResolutionChoice.AUTO,
+                            accentBorder = true,
+                            onClick = {
+                                val nextIdx = (resChoice.ordinal + 1) % BiometricsResolutionChoice.entries.size
+                                resChoice = BiometricsResolutionChoice.entries[nextIdx]
+                                scrubIndex = null
+                            },
+                        )
+                    }
                     ExplorerPill(
-                        label = if (smoothCurve) "Smooth" else "Raw",
+                        label = if (smoothCurve) "Smooth" else "Sharp",
                         active = false,
                         accentBorder = isNightSpec,
                         onClick = { smoothCurve = !smoothCurve },
@@ -583,7 +771,173 @@ fun AllTimeGraphDialog(
                 }
             }
 
-            if (windowStats != null && renderPoints.isNotEmpty()) {
+            if (activeNative != null && activeNative.samples.isNotEmpty()) {
+                val samples = activeNative.samples
+                val nMin = remember(samples) { samples.minOf { it.min } }
+                val nMax = remember(samples) { samples.maxOf { it.max } }
+                val nMean = remember(samples) { samples.map { it.mean }.average() }
+                val nMed = remember(samples) {
+                    val s = samples.map { it.median }.sorted()
+                    s[s.size / 2]
+                }
+                val activeSample = scrubIndex?.let { samples.getOrNull(it) } ?: samples.last()
+                val isScrubbing = scrubIndex != null
+                val nativeDec = if (activeNative.unit == "°C") 2 else inferDecimalsFromValues(nMin, nMax)
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .obsCard(padding = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    // Header readout
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isNightSpec) colors.surfaceElevated else colors.ink.copy(alpha = 0.04f))
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .background(accent, CircleShape),
+                            )
+                            Text(
+                                text = formatValueWithUnit(activeSample.median, activeNative.unit, nativeDec),
+                                fontFamily = Obs.mono,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.ink,
+                                style = tabularStyle,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = if (isScrubbing) "Scrubbing" else "${activeNative.mode.uppercase(Locale.US)} · ${activeNative.resolution}",
+                                fontFamily = Obs.mono,
+                                fontSize = 10.sp,
+                                color = if (isScrubbing) accent else colors.muted,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        Text(
+                            text = if (activeNative.mode == "bucketed" && activeSample.count > 1) {
+                                "${activeSample.localLabel} · min ${formatNumber(activeSample.min, nativeDec)} · max ${formatNumber(activeSample.max, nativeDec)} (n=${activeSample.count})"
+                            } else {
+                                "${activeSample.localLabel} · ${activeNative.totalSamples} raw samples"
+                            },
+                            fontFamily = Obs.mono,
+                            fontSize = 10.sp,
+                            color = colors.muted,
+                            style = tabularStyle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    NativeBiometricCanvas(
+                        series = activeNative,
+                        mean = nMean,
+                        overallMin = nMin,
+                        overallMax = nMax,
+                        decimals = nativeDec,
+                        accent = accent,
+                        smoothCurve = smoothCurve,
+                        drawProgress = drawProgress.value,
+                        scrubIndex = scrubIndex,
+                        onScrubIndexChange = { scrubIndex = it },
+                        onPinchZoom = { zoom ->
+                            if (zoom > 1.35f && viewRange != BiometricsViewRange.H24) {
+                                viewRange = BiometricsViewRange.entries[(viewRange.ordinal - 1).coerceAtLeast(0)]
+                                scrubIndex = null
+                            } else if (zoom < 0.72f && viewRange != BiometricsViewRange.ALL) {
+                                drillDay = null
+                                viewRange = BiometricsViewRange.entries[(viewRange.ordinal + 1).coerceAtMost(BiometricsViewRange.entries.lastIndex)]
+                                scrubIndex = null
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(264.dp),
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = samples.first().localLabel.takeLast(8),
+                            fontFamily = Obs.mono,
+                            fontSize = 10.sp,
+                            color = colors.muted,
+                            style = tabularStyle,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "Avg ${formatValueWithUnit(nMean, activeNative.unit, nativeDec)}",
+                            fontFamily = Obs.mono,
+                            fontSize = 10.sp,
+                            color = colors.ink2,
+                            style = tabularStyle,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Text(
+                            text = samples.last().localLabel.takeLast(8),
+                            fontFamily = Obs.mono,
+                            fontSize = 10.sp,
+                            color = colors.muted,
+                            style = tabularStyle,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                // 2x2 stat grid for native stream
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .obsCard(padding = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SummaryStatTile("Min", formatNumber(nMin, nativeDec), activeNative.unit, tabularStyle, Modifier.weight(1f))
+                        SummaryStatTile("Avg", formatNumber(nMean, nativeDec), activeNative.unit, tabularStyle, Modifier.weight(1f))
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SummaryStatTile("Median", formatNumber(nMed, nativeDec), activeNative.unit, tabularStyle, Modifier.weight(1f))
+                        SummaryStatTile("Max", formatNumber(nMax, nativeDec), activeNative.unit, tabularStyle, Modifier.weight(1f))
+                    }
+                }
+            } else if (nativeLoading) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(180.dp)
+                        .obsCard(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Loading native sensor stream...",
+                        fontFamily = Obs.mono,
+                        fontSize = 12.sp,
+                        color = colors.muted,
+                    )
+                }
+            } else if (windowStats != null && renderPoints.isNotEmpty()) {
                 val activePoint = scrubIndex?.let { renderPoints.getOrNull(it) } ?: renderPoints.last()
                 val isScrubbing = scrubIndex != null
                 val activeDelta = remember(activePoint, windowStats.mean, decimals) {
@@ -599,8 +953,8 @@ fun AllTimeGraphDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .obsCard(padding = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                        .obsCard(padding = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     // Floating live readout header showing Date, Value, and Delta vs Window Average.
                     Column(
@@ -621,31 +975,26 @@ fun AllTimeGraphDialog(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .background(accent, CircleShape),
-                                )
-                                Text(
-                                    text = "${activePoint.day} · ${formatValueWithUnit(activePoint.value, data.unit, decimals)}",
-                                    fontFamily = Obs.mono,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.ink,
-                                    style = tabularStyle,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .background(accent, CircleShape),
+                            )
                             Text(
-                                text = if (isScrubbing) "Scrubbing" else "Drag or tap chart",
+                                text = "${activePoint.day} · ${formatValueWithUnit(activePoint.value, data.unit, decimals)}",
+                                fontFamily = Obs.mono,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.ink,
+                                style = tabularStyle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = if (isScrubbing) "Scrubbing" else "Drag / pinch",
                                 fontFamily = Obs.mono,
                                 fontSize = 10.sp,
                                 color = if (isScrubbing) accent else colors.muted,
@@ -657,7 +1006,7 @@ fun AllTimeGraphDialog(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
                                 text = activeDelta.summaryText,
@@ -667,6 +1016,8 @@ fun AllTimeGraphDialog(
                                 color = deltaColor,
                                 style = tabularStyle,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
                             val extraNote = activePoint.label?.takeIf {
                                 it.isNotBlank() && it != formatValueWithUnit(activePoint.value, data.unit, decimals)
@@ -684,23 +1035,22 @@ fun AllTimeGraphDialog(
                         }
                     }
 
-                    // Band legend + Average pill tag + Y scale header.
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Max ${formatValueWithUnit(windowStats.max, data.unit, decimals)}",
-                            fontFamily = Obs.mono,
-                            fontSize = 10.sp,
-                            color = colors.muted,
-                            style = tabularStyle,
-                        )
+                    // Band legend wrapped cleanly across two rows so narrow phones never collide.
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            Text(
+                                text = "Max ${formatValueWithUnit(windowStats.max, data.unit, decimals)}",
+                                fontFamily = Obs.mono,
+                                fontSize = 10.sp,
+                                color = colors.muted,
+                                style = tabularStyle,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f),
+                            )
                             if (data.showAverageLine) {
                                 val avgColor = if (isNightSpec) NIGHT_SPEC_AVERAGE_LINE else colors.ink2
                                 val avgShape = RoundedCornerShape(5.dp)
@@ -717,38 +1067,54 @@ fun AllTimeGraphDialog(
                                     color = if (isNightSpec) colors.ink else colors.ink2,
                                     style = tabularStyle,
                                     maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(width = 10.dp, height = 6.dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .background(accent.copy(alpha = if (isNightSpec) 0.24f else 0.18f)),
-                                )
-                                Text(
-                                    text = "P25 to P75 (${formatNumber(windowStats.p25, decimals)} to ${formatNumber(windowStats.p75, decimals)})",
-                                    fontFamily = Obs.mono,
-                                    fontSize = 10.sp,
-                                    color = colors.muted,
-                                    style = tabularStyle,
-                                )
-                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 10.dp, height = 6.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(accent.copy(alpha = if (isNightSpec) 0.24f else 0.18f)),
+                            )
+                            Text(
+                                text = "Typical P25 to P75: ${formatNumber(windowStats.p25, decimals)} to ${formatNumber(windowStats.p75, decimals)}",
+                                fontFamily = Obs.mono,
+                                fontSize = 10.sp,
+                                color = colors.muted,
+                                style = tabularStyle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
 
                     AllTimeInteractiveCanvas(
                         points = renderPoints,
                         stats = windowStats,
+                        unit = data.unit,
+                        decimals = decimals,
                         accent = accent,
                         smoothCurve = smoothCurve,
                         showAverageLine = data.showAverageLine,
                         drawProgress = drawProgress.value,
                         scrubIndex = scrubIndex,
                         onScrubIndexChange = { scrubIndex = it },
+                        onPinchZoom = { zoom ->
+                            if (metricKey != null) {
+                                if (zoom > 1.35f && viewRange != BiometricsViewRange.H24) {
+                                    viewRange = BiometricsViewRange.entries[(viewRange.ordinal - 1).coerceAtLeast(0)]
+                                    scrubIndex = null
+                                } else if (zoom < 0.72f && viewRange != BiometricsViewRange.ALL) {
+                                    viewRange = BiometricsViewRange.entries[(viewRange.ordinal + 1).coerceAtMost(BiometricsViewRange.entries.lastIndex)]
+                                    scrubIndex = null
+                                }
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(260.dp),
@@ -756,7 +1122,7 @@ fun AllTimeGraphDialog(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -765,6 +1131,8 @@ fun AllTimeGraphDialog(
                             fontSize = 10.sp,
                             color = colors.muted,
                             style = tabularStyle,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f),
                         )
                         Text(
                             text = "Min ${formatValueWithUnit(windowStats.min, data.unit, decimals)}",
@@ -772,6 +1140,8 @@ fun AllTimeGraphDialog(
                             fontSize = 10.sp,
                             color = colors.muted,
                             style = tabularStyle,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                         Text(
                             text = windowStats.endDay,
@@ -779,45 +1149,58 @@ fun AllTimeGraphDialog(
                             fontSize = 10.sp,
                             color = colors.muted,
                             style = tabularStyle,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
 
-                // 4-stat summary row: Min, Avg, Median, Max.
-                Row(
+                // 2x2 stat summary grid (replaces cramped 4-across tiles).
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .obsCard(padding = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    SummaryStatTile(
-                        label = "Min",
-                        value = formatNumber(windowStats.min, decimals),
-                        unit = data.unit,
-                        tabularStyle = tabularStyle,
-                        modifier = Modifier.weight(1f),
-                    )
-                    SummaryStatTile(
-                        label = "Avg",
-                        value = formatNumber(windowStats.mean, decimals),
-                        unit = data.unit,
-                        tabularStyle = tabularStyle,
-                        modifier = Modifier.weight(1f),
-                    )
-                    SummaryStatTile(
-                        label = "Median",
-                        value = formatNumber(windowStats.median, decimals),
-                        unit = data.unit,
-                        tabularStyle = tabularStyle,
-                        modifier = Modifier.weight(1f),
-                    )
-                    SummaryStatTile(
-                        label = "Max",
-                        value = formatNumber(windowStats.max, decimals),
-                        unit = data.unit,
-                        tabularStyle = tabularStyle,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        SummaryStatTile(
+                            label = "Min",
+                            value = formatNumber(windowStats.min, decimals),
+                            unit = data.unit,
+                            tabularStyle = tabularStyle,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SummaryStatTile(
+                            label = "Avg",
+                            value = formatNumber(windowStats.mean, decimals),
+                            unit = data.unit,
+                            tabularStyle = tabularStyle,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        SummaryStatTile(
+                            label = "Median",
+                            value = formatNumber(windowStats.median, decimals),
+                            unit = data.unit,
+                            tabularStyle = tabularStyle,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SummaryStatTile(
+                            label = "Max",
+                            value = formatNumber(windowStats.max, decimals),
+                            unit = data.unit,
+                            tabularStyle = tabularStyle,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
 
@@ -849,24 +1232,28 @@ fun AllTimeGraphDialog(
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.Top,
                             ) {
                                 Text(
                                     text = row.label,
                                     fontFamily = Obs.mono,
                                     fontSize = 12.sp,
                                     color = colors.ink2,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
-                                Spacer(Modifier.width(10.dp))
                                 Text(
                                     text = row.value,
                                     fontFamily = Obs.mono,
-                                    fontSize = 13.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = colors.ink,
                                     style = tabularStyle,
+                                    textAlign = TextAlign.End,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             row.detail?.takeIf { it.isNotBlank() }?.let { detail ->
@@ -922,11 +1309,7 @@ fun AllTimeGraphDialog(
                         .obsCard(padding = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = "RECORDED HISTORY ($totalRows)",
                             fontFamily = Obs.mono,
@@ -934,12 +1317,19 @@ fun AllTimeGraphDialog(
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 1.sp,
                             color = colors.muted,
+                            maxLines = 1,
                         )
                         Text(
-                            text = "Newest first · Tap row to inspect",
+                            text = if (metricKey != null) {
+                                "Newest first · Tap day for native sensor stream"
+                            } else {
+                                "Newest first · Tap row to inspect"
+                            },
                             fontFamily = Obs.mono,
                             fontSize = 10.sp,
                             color = colors.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
 
@@ -963,7 +1353,10 @@ fun AllTimeGraphDialog(
                                     else Color.Transparent
                                 )
                                 .clickable {
-                                    if (matchingRenderIdx >= 0) {
+                                    if (metricKey != null) {
+                                        drillDay = pt.day
+                                        scrubIndex = null
+                                    } else if (matchingRenderIdx >= 0) {
                                         scrubIndex = matchingRenderIdx
                                     }
                                 }
@@ -1035,21 +1428,225 @@ fun AllTimeGraphDialog(
 }
 
 @Composable
+private fun NativeBiometricCanvas(
+    series: NativeBiometricSeries,
+    mean: Double,
+    overallMin: Double,
+    overallMax: Double,
+    decimals: Int,
+    accent: Color,
+    smoothCurve: Boolean,
+    drawProgress: Float,
+    scrubIndex: Int?,
+    onScrubIndexChange: (Int?) -> Unit,
+    onPinchZoom: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val samples = series.samples
+    val colors = Obs.colors
+    val isNightSpec = Obs.isNightSpec
+    val textMeasurer = rememberTextMeasurer()
+    val latestScrub by rememberUpdatedState(scrubIndex)
+    val latestOnScrub by rememberUpdatedState(onScrubIndexChange)
+    val latestOnPinch by rememberUpdatedState(onPinchZoom)
+    var pinchAccum by remember { mutableFloatStateOf(1f) }
+
+    Canvas(
+        modifier = modifier
+            .pointerInput(samples) {
+                if (samples.isEmpty()) return@pointerInput
+                fun idxForX(x: Float): Int {
+                    if (samples.size == 1) return 0
+                    val leftPad = 42.dp.toPx()
+                    val rightPad = 10.dp.toPx()
+                    val plotW = max(1f, size.width - leftPad - rightPad)
+                    val frac = ((x - leftPad) / plotW).coerceIn(0f, 1f)
+                    return (frac * (samples.size - 1)).roundToInt().coerceIn(0, samples.lastIndex)
+                }
+                detectTapGestures { offset ->
+                    val tapped = idxForX(offset.x)
+                    latestOnScrub(if (latestScrub == tapped) null else tapped)
+                }
+            }
+            .pointerInput(samples) {
+                if (samples.isEmpty()) return@pointerInput
+                fun idxForX(x: Float): Int {
+                    if (samples.size == 1) return 0
+                    val leftPad = 42.dp.toPx()
+                    val rightPad = 10.dp.toPx()
+                    val plotW = max(1f, size.width - leftPad - rightPad)
+                    val frac = ((x - leftPad) / plotW).coerceIn(0f, 1f)
+                    return (frac * (samples.size - 1)).roundToInt().coerceIn(0, samples.lastIndex)
+                }
+                detectHorizontalDragGestures(
+                    onDragStart = { offset -> latestOnScrub(idxForX(offset.x)) },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        latestOnScrub(idxForX(change.position.x))
+                    },
+                )
+            }
+            .pointerInput(samples) {
+                detectTransformGestures { _, _, zoom, _ ->
+                    if (abs(zoom - 1f) > 0.02f) {
+                        pinchAccum *= zoom
+                        if (pinchAccum > 1.38f || pinchAccum < 0.70f) {
+                            latestOnPinch(pinchAccum)
+                            pinchAccum = 1f
+                        }
+                    }
+                }
+            },
+    ) {
+        if (samples.isEmpty()) return@Canvas
+        val leftPad = 42.dp.toPx()
+        val rightPad = 10.dp.toPx()
+        val topPad = 18.dp.toPx()
+        val botPad = 16.dp.toPx()
+        val plotW = max(1f, size.width - leftPad - rightPad)
+        val plotH = max(1f, size.height - topPad - botPad)
+
+        val span = (overallMax - overallMin).let { if (it.isFinite() && it > 1e-6) it else max(abs(overallMin) * 0.1, 1.0) }
+        val domMin = overallMin - span * 0.12
+        val domMax = overallMax + span * 0.12
+        val domSpan = max(1e-6, domMax - domMin)
+
+        fun xFor(i: Int): Float = if (samples.size == 1) leftPad + plotW * 0.5f else leftPad + plotW * (i.toFloat() / samples.lastIndex.toFloat())
+        fun yFor(v: Double): Float = topPad + plotH * (1f - ((v - domMin) / domSpan).toFloat().coerceIn(0f, 1f))
+
+        // Horizontal gridlines + Y-axis labels
+        val tickStyle = TextStyle(color = colors.muted, fontSize = 9.sp, fontFamily = Obs.mono, fontFeatureSettings = "tnum")
+        for (frac in listOf(0f, 0.25f, 0.5f, 0.75f, 1f)) {
+            val y = topPad + plotH * frac
+            val valAtY = domMax - domSpan * frac
+            drawLine(
+                color = colors.rule.copy(alpha = if (isNightSpec) 0.35f else 0.55f),
+                start = Offset(leftPad, y),
+                end = Offset(size.width - rightPad, y),
+                strokeWidth = 0.75.dp.toPx(),
+            )
+            if (frac == 0f || frac == 0.5f || frac == 1f) {
+                val measured = textMeasurer.measure(formatNumber(valAtY, decimals), style = tickStyle)
+                drawText(
+                    textLayoutResult = measured,
+                    topLeft = Offset((leftPad - measured.size.width - 5.dp.toPx()).coerceAtLeast(0f), y - measured.size.height / 2f),
+                )
+            }
+        }
+
+        // Mean dashed line
+        if (mean.isFinite()) {
+            val my = yFor(mean)
+            drawLine(
+                color = if (isNightSpec) NIGHT_SPEC_AVERAGE_LINE else colors.ink2.copy(alpha = 0.55f),
+                start = Offset(leftPad, my),
+                end = Offset(size.width - rightPad, my),
+                strokeWidth = 1.1.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 6f)),
+            )
+        }
+
+        val clipRight = (leftPad + plotW * drawProgress.coerceIn(0f, 1f) + 6.dp.toPx()).coerceAtMost(size.width)
+        val medOffsets = samples.mapIndexed { i, s -> Offset(xFor(i), yFor(s.median)) }
+
+        clipRect(left = 0f, top = 0f, right = clipRight, bottom = size.height) {
+            // Bucketed min-max outer ribbon + P25-P75 IQR ribbon
+            if (series.mode == "bucketed" && samples.size >= 2) {
+                val mmPath = Path().apply {
+                    moveTo(xFor(0), yFor(samples[0].max))
+                    for (i in 1 until samples.size) lineTo(xFor(i), yFor(samples[i].max))
+                    for (i in samples.lastIndex downTo 0) lineTo(xFor(i), yFor(samples[i].min))
+                    close()
+                }
+                drawPath(mmPath, color = accent.copy(alpha = 0.14f))
+
+                val iqrPath = Path().apply {
+                    moveTo(xFor(0), yFor(samples[0].p75))
+                    for (i in 1 until samples.size) lineTo(xFor(i), yFor(samples[i].p75))
+                    for (i in samples.lastIndex downTo 0) lineTo(xFor(i), yFor(samples[i].p25))
+                    close()
+                }
+                drawPath(iqrPath, color = accent.copy(alpha = 0.28f))
+            }
+
+            if (medOffsets.size == 1) {
+                val pt = medOffsets[0]
+                drawCircle(accent.copy(alpha = 0.26f), radius = 11.dp.toPx(), center = pt)
+                drawCircle(accent, radius = 4.5.dp.toPx(), center = pt)
+            } else {
+                val linePath = if (smoothCurve) monotonePath(medOffsets) else Path().apply {
+                    moveTo(medOffsets[0].x, medOffsets[0].y)
+                    for (i in 1 until medOffsets.size) lineTo(medOffsets[i].x, medOffsets[i].y)
+                }
+                if (series.mode != "bucketed") {
+                    val areaPath = Path().apply {
+                        addPath(linePath)
+                        lineTo(medOffsets.last().x, topPad + plotH)
+                        lineTo(medOffsets.first().x, topPad + plotH)
+                        close()
+                    }
+                    drawPath(
+                        path = areaPath,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(accent.copy(alpha = 0.26f), Color.Transparent),
+                            startY = topPad,
+                            endY = topPad + plotH,
+                        ),
+                    )
+                }
+                drawPath(linePath, color = accent, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+        }
+
+        // Crosshair + clamped floating callout bubble
+        val hi = scrubIndex?.coerceIn(0, medOffsets.lastIndex)
+        if (hi != null) {
+            val pt = medOffsets[hi]
+            val s = samples[hi]
+            drawLine(colors.ink.copy(alpha = 0.65f), Offset(pt.x, topPad), Offset(pt.x, topPad + plotH), 1.dp.toPx())
+            drawCircle(accent.copy(alpha = 0.30f), radius = 10.dp.toPx(), center = pt)
+            drawCircle(accent, radius = 4.2.dp.toPx(), center = pt)
+            drawCircle(colors.paper, radius = 1.8.dp.toPx(), center = pt)
+
+            val labelText = "${formatNumber(s.median, decimals)} ${series.unit}".trim()
+            val measured = textMeasurer.measure(labelText, TextStyle(color = colors.ink, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, fontFamily = Obs.mono))
+            val bw = measured.size.width + 12.dp.toPx()
+            val bh = measured.size.height + 6.dp.toPx()
+            val bx = (pt.x - bw / 2f).coerceIn(leftPad, (size.width - rightPad - bw).coerceAtLeast(leftPad))
+            val by = (topPad - bh - 2.dp.toPx()).coerceAtLeast(0f)
+            drawRoundRect(
+                color = if (isNightSpec) colors.surfaceElevated else colors.paper,
+                topLeft = Offset(bx, by),
+                size = Size(bw, bh),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+            )
+            drawText(measured, topLeft = Offset(bx + 6.dp.toPx(), by + 3.dp.toPx()))
+        }
+    }
+}
+
+@Composable
 private fun AllTimeInteractiveCanvas(
     points: List<AllTimePoint>,
     stats: AllTimeWindowStats,
+    unit: String,
+    decimals: Int,
     accent: Color,
     smoothCurve: Boolean,
     showAverageLine: Boolean,
     drawProgress: Float,
     scrubIndex: Int?,
     onScrubIndexChange: (Int?) -> Unit,
+    onPinchZoom: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = Obs.colors
     val isNightSpec = Obs.isNightSpec
+    val textMeasurer = rememberTextMeasurer()
     val latestScrubIndex by rememberUpdatedState(scrubIndex)
     val latestOnScrubChange by rememberUpdatedState(onScrubIndexChange)
+    val latestOnPinch by rememberUpdatedState(onPinchZoom)
+    var pinchAccum by remember { mutableFloatStateOf(1f) }
 
     Canvas(
         modifier = modifier
@@ -1057,9 +1654,10 @@ private fun AllTimeInteractiveCanvas(
                 if (points.isEmpty()) return@pointerInput
                 fun indexForX(x: Float): Int {
                     if (points.size == 1) return 0
-                    val inset = 12.dp.toPx()
-                    val plotW = max(1f, size.width - inset * 2f)
-                    val frac = ((x - inset) / plotW).coerceIn(0f, 1f)
+                    val leftPad = 42.dp.toPx()
+                    val rightPad = 10.dp.toPx()
+                    val plotW = max(1f, size.width - leftPad - rightPad)
+                    val frac = ((x - leftPad) / plotW).coerceIn(0f, 1f)
                     return (frac * (points.size - 1)).roundToInt().coerceIn(0, points.lastIndex)
                 }
                 detectTapGestures { offset ->
@@ -1071,9 +1669,10 @@ private fun AllTimeInteractiveCanvas(
                 if (points.isEmpty()) return@pointerInput
                 fun indexForX(x: Float): Int {
                     if (points.size == 1) return 0
-                    val inset = 12.dp.toPx()
-                    val plotW = max(1f, size.width - inset * 2f)
-                    val frac = ((x - inset) / plotW).coerceIn(0f, 1f)
+                    val leftPad = 42.dp.toPx()
+                    val rightPad = 10.dp.toPx()
+                    val plotW = max(1f, size.width - leftPad - rightPad)
+                    val frac = ((x - leftPad) / plotW).coerceIn(0f, 1f)
                     return (frac * (points.size - 1)).roundToInt().coerceIn(0, points.lastIndex)
                 }
                 detectHorizontalDragGestures(
@@ -1083,13 +1682,25 @@ private fun AllTimeInteractiveCanvas(
                         latestOnScrubChange(indexForX(change.position.x))
                     },
                 )
+            }
+            .pointerInput(points) {
+                detectTransformGestures { _, _, zoom, _ ->
+                    if (abs(zoom - 1f) > 0.02f) {
+                        pinchAccum *= zoom
+                        if (pinchAccum > 1.38f || pinchAccum < 0.70f) {
+                            latestOnPinch(pinchAccum)
+                            pinchAccum = 1f
+                        }
+                    }
+                }
             },
     ) {
         if (points.isEmpty()) return@Canvas
 
-        val padX = 12.dp.toPx()
-        val padY = 14.dp.toPx()
-        val plotW = max(1f, size.width - padX * 2f)
+        val leftPad = 42.dp.toPx()
+        val rightPad = 10.dp.toPx()
+        val padY = 18.dp.toPx()
+        val plotW = max(1f, size.width - leftPad - rightPad)
         val plotH = max(1f, size.height - padY * 2f)
 
         val rawSpan = stats.max - stats.min
@@ -1110,19 +1721,28 @@ private fun AllTimeInteractiveCanvas(
         }
 
         fun xFor(index: Int): Float {
-            if (points.size == 1) return padX + plotW * 0.5f
-            return padX + plotW * (index.toFloat() / (points.size - 1).toFloat())
+            if (points.size == 1) return leftPad + plotW * 0.5f
+            return leftPad + plotW * (index.toFloat() / (points.size - 1).toFloat())
         }
 
-        // Subtle horizontal gridlines.
+        // Horizontal gridlines + Y-axis labels.
+        val tickStyle = TextStyle(color = colors.muted, fontSize = 9.sp, fontFamily = Obs.mono, fontFeatureSettings = "tnum")
         for (frac in listOf(0f, 0.25f, 0.5f, 0.75f, 1f)) {
             val y = padY + plotH * frac
+            val valAtY = domainMax - domainSpan * frac
             drawLine(
-                color = colors.rule.copy(alpha = if (isNightSpec) 0.45f else 0.55f),
-                start = Offset(padX, y),
-                end = Offset(size.width - padX, y),
+                color = colors.rule.copy(alpha = if (isNightSpec) 0.40f else 0.55f),
+                start = Offset(leftPad, y),
+                end = Offset(size.width - rightPad, y),
                 strokeWidth = 0.75.dp.toPx(),
             )
+            if (frac == 0f || frac == 0.5f || frac == 1f) {
+                val measured = textMeasurer.measure(formatNumber(valAtY, decimals), style = tickStyle)
+                drawText(
+                    textLayoutResult = measured,
+                    topLeft = Offset((leftPad - measured.size.width - 5.dp.toPx()).coerceAtLeast(0f), y - measured.size.height / 2f),
+                )
+            }
         }
 
         // P25 to P75 typical-range band.
@@ -1132,7 +1752,7 @@ private fun AllTimeInteractiveCanvas(
         val bandHeight = max(2.dp.toPx(), abs(yP25 - yP75))
         drawRect(
             color = accent.copy(alpha = if (isNightSpec) 0.15f else 0.10f),
-            topLeft = Offset(padX, bandTop),
+            topLeft = Offset(leftPad, bandTop),
             size = Size(plotW, bandHeight),
         )
 
@@ -1142,15 +1762,15 @@ private fun AllTimeInteractiveCanvas(
             val avgLineColor = if (isNightSpec) NIGHT_SPEC_AVERAGE_LINE else colors.ink2.copy(alpha = 0.65f)
             drawLine(
                 color = avgLineColor,
-                start = Offset(padX, meanY),
-                end = Offset(size.width - padX, meanY),
+                start = Offset(leftPad, meanY),
+                end = Offset(size.width - rightPad, meanY),
                 strokeWidth = 1.4.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f)),
             )
         }
 
         val offsets = points.mapIndexed { idx, pt -> Offset(xFor(idx), yFor(pt.value)) }
-        val clipRight = padX + plotW * drawProgress.coerceIn(0f, 1f) + 6.dp.toPx()
+        val clipRight = leftPad + plotW * drawProgress.coerceIn(0f, 1f) + 6.dp.toPx()
 
         clipRect(left = 0f, top = 0f, right = clipRight.coerceAtMost(size.width), bottom = size.height) {
             if (offsets.size == 1) {
@@ -1212,10 +1832,11 @@ private fun AllTimeInteractiveCanvas(
             }
         }
 
-        // Scrubber vertical crosshair + glowing selection dot.
+        // Scrubber vertical crosshair + glowing selection dot + clamped callout bubble.
         val highlightIndex = scrubIndex?.coerceIn(0, offsets.lastIndex)
         if (highlightIndex != null) {
             val pt = offsets[highlightIndex]
+            val p = points[highlightIndex]
             drawLine(
                 color = colors.ink.copy(alpha = if (isNightSpec) 0.72f else 0.55f),
                 start = Offset(pt.x, padY),
@@ -1225,6 +1846,20 @@ private fun AllTimeInteractiveCanvas(
             drawCircle(accent.copy(alpha = 0.30f), radius = 11.dp.toPx(), center = pt)
             drawCircle(accent, radius = 4.5.dp.toPx(), center = pt)
             drawCircle(colors.paper, radius = 2.dp.toPx(), center = pt)
+
+            val labelText = formatValueWithUnit(p.value, unit, decimals)
+            val measured = textMeasurer.measure(labelText, TextStyle(color = colors.ink, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, fontFamily = Obs.mono))
+            val bw = measured.size.width + 12.dp.toPx()
+            val bh = measured.size.height + 6.dp.toPx()
+            val bx = (pt.x - bw / 2f).coerceIn(leftPad, (size.width - rightPad - bw).coerceAtLeast(leftPad))
+            val by = (padY - bh - 2.dp.toPx()).coerceAtLeast(0f)
+            drawRoundRect(
+                color = if (isNightSpec) colors.surfaceElevated else colors.paper,
+                topLeft = Offset(bx, by),
+                size = Size(bw, bh),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+            )
+            drawText(measured, topLeft = Offset(bx + 6.dp.toPx(), by + 3.dp.toPx()))
         }
     }
 }
@@ -1313,6 +1948,69 @@ private fun SummaryStatTile(
                 maxLines = 1,
             )
         }
+    }
+}
+
+private fun inferBiometricMetricKey(title: String, unit: String): String? {
+    val t = title.lowercase(Locale.US)
+    val u = unit.lowercase(Locale.US)
+    return when {
+        "battery" in t -> "battery"
+        "spo2" in t || "oxygen" in t || "blood oxygen" in t -> "spo2"
+        "temp" in t || "°c" in u -> "temp"
+        "hrv" in t || "rmssd" in t -> "hrv"
+        "ibi" in t || "inter-beat" in t -> "ibi"
+        "workout" in t && ("hr" in t || "bpm" in u) -> "ehr"
+        "heart rate" in t || "rhr" in t || "resting hr" in t || "lowest hr" in t || "bpm" in u -> "hr"
+        "motion" in t || "movement" in t -> "motion"
+        "met" in t -> "met"
+        "sleep stage" in t -> "stages"
+        else -> null
+    }
+}
+
+private fun parseNativeBiometricSeries(rawJson: String, metricKey: String): NativeBiometricSeries? {
+    return try {
+        val root = SummaryJson.parseToJsonElement(rawJson) as? JsonObject ?: return null
+        val seriesObj = (root["series"] as? JsonObject)?.get(metricKey) as? JsonObject ?: return null
+        val mode = (seriesObj["mode"] as? JsonPrimitive)?.content ?: return null
+        val unit = (seriesObj["unit"] as? JsonPrimitive)?.content ?: ""
+        val label = (seriesObj["label"] as? JsonPrimitive)?.content ?: metricKey
+        val total = (seriesObj["total_samples"] as? JsonPrimitive)?.longOrNull ?: 0L
+        val decimated = (seriesObj["decimated"] as? JsonPrimitive)?.content == "true"
+        val resolution = (root["resolution"] as? JsonPrimitive)?.content ?: "raw"
+        val arr = seriesObj["points"] as? JsonArray ?: return null
+        val samples = ArrayList<NativeBiometricSample>(arr.size)
+        for (el in arr) {
+            val o = el as? JsonObject ?: continue
+            val t = (o["t"] as? JsonPrimitive)?.doubleOrNull?.toLong() ?: continue
+            val local = (o["local"] as? JsonPrimitive)?.content ?: ""
+            if (mode == "raw") {
+                val v = (o["v"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() } ?: continue
+                samples.add(NativeBiometricSample(t, local, v, v, v, v, v, v, 1))
+            } else {
+                val med = (o["median"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() } ?: continue
+                val min = (o["min"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() } ?: med
+                val p25 = (o["p25"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() } ?: min
+                val p75 = (o["p75"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() } ?: med
+                val max = (o["max"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() } ?: p75
+                val mean = (o["mean"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() } ?: med
+                val count = (o["count"] as? JsonPrimitive)?.longOrNull?.toInt() ?: 1
+                samples.add(NativeBiometricSample(t, local, med, min, p25, p75, max, mean, count))
+            }
+        }
+        NativeBiometricSeries(metricKey, label, unit, mode, resolution, total, decimated, samples)
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+private fun inferDecimalsFromValues(min: Double, max: Double): Int {
+    val span = abs(max - min)
+    return when {
+        span < 2.0 -> 2
+        span < 20.0 -> 1
+        else -> 0
     }
 }
 

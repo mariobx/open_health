@@ -21,13 +21,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -107,6 +113,23 @@ object NightSpecPalette {
         1.00f to Color(0xFF0D1F3B),
     )
 
+    val NightSpecBackdropTop = Color(0xFF0A101B)
+    val NightSpecBackdropMid = Color(0xFF0F1827)
+    val NightSpecBackdropBottom = Color(0xFF090E17)
+    val NightSpecSurfaceSlate = Color(0xFF17202E)
+    val NightSpecSurfaceElevated = Color(0xFF1B2636)
+    val NightSpecHairline = Color(0x14FFFFFF) // white @ 8%
+    val NavGlassSlate = Color(0xF00D1420) // #0D1420 @ 94%
+    val CrownGold = Color(0xFFE6C27A)
+
+    fun backdropBrush(): Brush = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0.0f to NightSpecBackdropTop,
+            0.48f to NightSpecBackdropMid,
+            1.0f to NightSpecBackdropBottom,
+        ),
+    )
+
     fun tierHorizontalBrush(): Brush = Brush.horizontalGradient(colorStops = TierGradientStops)
 
     fun tierVerticalBrush(): Brush = Brush.verticalGradient(colorStops = TierGradientStops)
@@ -136,16 +159,115 @@ object NightSpecPalette {
 
 fun Modifier.nightSpecCard(
     padding: Dp = 16.dp,
-    radius: Dp = 12.dp,
-    surface: Color = NightSpecPalette.SurfacePrimary,
-    border: Color = NightSpecPalette.GrayMedium,
+    radius: Dp = 18.dp,
+    surface: Color = NightSpecPalette.NightSpecSurfaceSlate,
+    border: Color = NightSpecPalette.NightSpecHairline,
+    onClick: (() -> Unit)? = null,
 ): Modifier {
     val shape = RoundedCornerShape(radius)
     return this
         .clip(shape)
         .background(surface, shape)
-        .border(BorderStroke(1.dp, border), shape)
+        .border(BorderStroke(0.5.dp, border), shape)
+        .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
         .padding(padding)
+}
+
+/**
+ * Reusable Oura 4 circular score dial with editorial serif display score and
+ * champagne-gold `#E6C27A` crown badge for scores >= 85.
+ */
+@Composable
+fun OuraScoreDial(
+    score: Int?,
+    label: String,
+    accent: Color = NightSpecPalette.LightBlue,
+    sizeDp: Dp = 54.dp,
+    showCrown: Boolean = (score != null && score >= 85),
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val valid = NightSpecScoreTier.sanitizeScore1To100(score)
+    val frac = if (valid != null) (valid / 100f).coerceIn(0.04f, 1f) else 0f
+    val ringColor = if (showCrown) NightSpecPalette.CrownGold else accent
+
+    Column(
+        modifier = modifier
+            .then(
+                if (onClick != null) Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(role = Role.Button, onClick = onClick)
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                else Modifier
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(
+            modifier = Modifier.size(sizeDp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val strokePx = 3.2.dp.toPx()
+                val inset = strokePx * 0.7f
+                val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+                drawArc(
+                    color = Color(0x28FFFFFF),
+                    startAngle = 135f,
+                    sweepAngle = 270f,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                )
+                if (frac > 0f) {
+                    drawArc(
+                        color = ringColor,
+                        startAngle = 135f,
+                        sweepAngle = 270f * frac,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = arcSize,
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                    )
+                }
+            }
+            Text(
+                text = valid?.toString() ?: "—",
+                fontFamily = Obs.serif,
+                fontSize = if (sizeDp >= 64.dp) 22.sp else 17.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (valid != null) NightSpecPalette.CoolOffWhite else NightSpecPalette.GrayLightest,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                softWrap = false,
+            )
+            if (showCrown) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .background(NightSpecPalette.NightSpecBackdropTop, CircleShape)
+                        .padding(horizontal = 2.dp),
+                ) {
+                    Text(
+                        text = "♛",
+                        fontSize = 10.sp,
+                        color = NightSpecPalette.CrownGold,
+                    )
+                }
+            }
+        }
+        Text(
+            text = label,
+            fontFamily = Obs.prose,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = NightSpecPalette.GrayLightest,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /**
@@ -168,6 +290,7 @@ fun NightSpecTopBar(
     onSelectDay: ((String) -> Unit)? = null,
 ) {
     val tabular = TextStyle(fontFeatureSettings = "tnum")
+    var menuOpen by remember { mutableStateOf(false) }
     val pulseAlpha = if (syncBusy) {
         val transition = rememberInfiniteTransition(label = "nightSpecSyncPulse")
         val a by transition.animateFloat(
@@ -184,108 +307,188 @@ fun NightSpecTopBar(
         1.0f
     }
 
+    val idx = if (selectedDay != null && availableDays.isNotEmpty()) availableDays.indexOf(selectedDay).coerceAtLeast(0) else 0
+    val isLatest = idx == 0
+    val hasOlder = onSelectDay != null && availableDays.isNotEmpty() && idx < availableDays.lastIndex
+    val hasNewer = onSelectDay != null && availableDays.isNotEmpty() && idx > 0
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // Clean 3-slot Oura 4 header: ≡ menu | centered Title / Date scrubber | circular Ring+Battery arc
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = title,
-                modifier = Modifier.weight(1f),
-                fontFamily = Obs.prose,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                color = NightSpecPalette.CoolOffWhite,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            if (batteryPct != null && batteryPct in 0..100) {
-                val batColor = when {
-                    batteryPct <= 15 -> NightSpecPalette.Coral
-                    batteryPct <= 25 -> NightSpecPalette.Amber
-                    else -> NightSpecPalette.GrayLightest
-                }
-                val pillShape = RoundedCornerShape(10.dp)
-                Row(
+            Box {
+                Box(
                     modifier = Modifier
-                        .clip(pillShape)
-                        .background(NightSpecPalette.GrayDarkest)
-                        .border(BorderStroke(1.dp, NightSpecPalette.GrayMedium), pillShape)
-                        .clickable(role = Role.Button, onClick = onOpenSettings)
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(NightSpecPalette.NightSpecSurfaceSlate)
+                        .border(BorderStroke(0.5.dp, NightSpecPalette.NightSpecHairline), CircleShape)
+                        .clickable(role = Role.Button) { menuOpen = true },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .background(batColor, CircleShape),
-                    )
-                    Text(
-                        text = "$batteryPct%",
-                        fontFamily = Obs.mono,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = NightSpecPalette.WarmOffWhite,
-                        style = tabular,
-                    )
+                    Canvas(modifier = Modifier.size(16.dp)) {
+                        val strokePx = 1.6.dp.toPx()
+                        for (yf in listOf(0.24f, 0.50f, 0.76f)) {
+                            drawLine(
+                                color = NightSpecPalette.CoolOffWhite,
+                                start = Offset(1f, size.height * yf),
+                                end = Offset(size.width - 1f, size.height * yf),
+                                strokeWidth = strokePx,
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                    }
                 }
-                Spacer(Modifier.width(6.dp))
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    modifier = Modifier.background(NightSpecPalette.NightSpecSurfaceElevated),
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Switch to Classic (Paper)", color = NightSpecPalette.CoolOffWhite, fontFamily = Obs.prose, fontSize = 13.sp) },
+                        onClick = {
+                            menuOpen = false
+                            onToggleClassic()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Sync, Hub & Settings", color = NightSpecPalette.CoolOffWhite, fontFamily = Obs.prose, fontSize = 13.sp) },
+                        onClick = {
+                            menuOpen = false
+                            onOpenSettings()
+                        },
+                    )
+                    if (onSelectDay != null && availableDays.isNotEmpty() && !isLatest) {
+                        DropdownMenuItem(
+                            text = { Text("Jump to Latest Day", color = NightSpecPalette.LightBlue, fontFamily = Obs.prose, fontSize = 13.sp) },
+                            onClick = {
+                                menuOpen = false
+                                onSelectDay(availableDays.first())
+                            },
+                        )
+                    }
+                }
             }
 
-            UiModeToggleChip(
-                mode = AppUiMode.NIGHT_SPEC,
-                onToggle = onToggleClassic,
-            )
+            // Center slot: title + compact date chevron selector
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                if (onSelectDay != null && selectedDay != null && availableDays.isNotEmpty()) {
+                    Text(
+                        text = "‹",
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .then(if (hasOlder) Modifier.clickable { onSelectDay(availableDays[idx + 1]) } else Modifier)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        fontFamily = Obs.prose,
+                        fontSize = 18.sp,
+                        color = if (hasOlder) NightSpecPalette.CoolOffWhite else NightSpecPalette.GrayLight.copy(alpha = 0.35f),
+                    )
+                }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.clickable(enabled = onSelectDay != null && !isLatest && availableDays.isNotEmpty()) {
+                        onSelectDay?.invoke(availableDays.first())
+                    },
+                ) {
+                    Text(
+                        text = title,
+                        fontFamily = Obs.serif,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = NightSpecPalette.CoolOffWhite,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (selectedDay != null) {
+                        Text(
+                            text = if (isLatest) "Today · $selectedDay" else selectedDay,
+                            fontFamily = Obs.mono,
+                            fontSize = 10.sp,
+                            color = if (isLatest) NightSpecPalette.GrayLightest else NightSpecPalette.LightBlue,
+                            style = tabular,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+                if (onSelectDay != null && selectedDay != null && availableDays.isNotEmpty()) {
+                    Text(
+                        text = "›",
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .then(if (hasNewer) Modifier.clickable { onSelectDay(availableDays[idx - 1]) } else Modifier)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        fontFamily = Obs.prose,
+                        fontSize = 18.sp,
+                        color = if (hasNewer) NightSpecPalette.CoolOffWhite else NightSpecPalette.GrayLight.copy(alpha = 0.35f),
+                    )
+                }
+            }
 
-            Spacer(Modifier.width(6.dp))
-
-            // Top-right Ring / Settings button with live pulsing #6FCBFF dot.
-            val ringBtnShape = RoundedCornerShape(12.dp)
+            // Right slot: circular Ring icon with integrated battery arc
+            val batFrac = (batteryPct?.coerceIn(0, 100) ?: 0) / 100f
+            val batArcColor = when {
+                batteryPct == null -> NightSpecPalette.GrayLight.copy(alpha = 0.4f)
+                batteryPct <= 15 -> NightSpecPalette.Coral
+                batteryPct <= 25 -> NightSpecPalette.Amber
+                else -> NightSpecPalette.LightBlue
+            }
             Box(
                 modifier = Modifier
-                    .size(34.dp)
-                    .clip(ringBtnShape)
-                    .background(NightSpecPalette.GrayDark)
-                    .border(
-                        BorderStroke(
-                            1.dp,
-                            if (syncBusy) NightSpecPalette.LightBlue.copy(alpha = 0.7f) else NightSpecPalette.GrayMedium,
-                        ),
-                        ringBtnShape,
-                    )
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(NightSpecPalette.NightSpecSurfaceSlate)
                     .clickable(role = Role.Button, onClick = onOpenSettings),
                 contentAlignment = Alignment.Center,
             ) {
-                Canvas(modifier = Modifier.size(17.dp)) {
-                    val c = Offset(size.width / 2f, size.height / 2f)
-                    val strokePx = 1.6.dp.toPx()
+                Canvas(modifier = Modifier.size(38.dp)) {
+                    val strokePx = 2.dp.toPx()
+                    val inset = strokePx
+                    val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
                     drawCircle(
-                        color = NightSpecPalette.WarmOffWhite,
-                        radius = size.minDimension * 0.38f,
-                        center = c,
+                        color = Color(0x22FFFFFF),
+                        radius = arcSize.minDimension * 0.5f,
                         style = Stroke(width = strokePx),
                     )
+                    if (batteryPct != null) {
+                        drawArc(
+                            color = batArcColor.copy(alpha = if (syncBusy) pulseAlpha else 1f),
+                            startAngle = -90f,
+                            sweepAngle = 360f * batFrac,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = arcSize,
+                            style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                        )
+                    }
+                    // Inner ring icon
+                    val c = Offset(size.width / 2f, size.height / 2f)
                     drawCircle(
-                        color = NightSpecPalette.LightBlue,
-                        radius = 1.8.dp.toPx(),
-                        center = Offset(c.x, c.y - size.minDimension * 0.38f),
+                        color = NightSpecPalette.WarmOffWhite,
+                        radius = 7.dp.toPx(),
+                        center = c,
+                        style = Stroke(width = 1.6.dp.toPx()),
                     )
                 }
                 if (syncBusy || recentlySynced) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(3.dp)
-                            .size(6.dp)
-                            .background(
-                                color = NightSpecPalette.LightBlue.copy(alpha = pulseAlpha),
-                                shape = CircleShape,
-                            ),
+                            .padding(2.dp)
+                            .size(7.dp)
+                            .background(NightSpecPalette.LightBlue.copy(alpha = pulseAlpha), CircleShape),
                     )
                 }
             }
@@ -293,13 +496,13 @@ fun NightSpecTopBar(
 
         // Live sync banner whenever sync is active
         if (syncBusy) {
-            val bannerShape = RoundedCornerShape(10.dp)
+            val bannerShape = RoundedCornerShape(12.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(bannerShape)
-                    .background(NightSpecPalette.GrayDarkest)
-                    .border(BorderStroke(1.dp, NightSpecPalette.LightBlue.copy(alpha = 0.45f)), bannerShape)
+                    .background(NightSpecPalette.NightSpecSurfaceSlate)
+                    .border(BorderStroke(0.5.dp, NightSpecPalette.LightBlue.copy(alpha = 0.45f)), bannerShape)
                     .clickable(onClick = onOpenSettings)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -326,81 +529,8 @@ fun NightSpecTopBar(
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = NightSpecPalette.LightBlue,
-                )
-            }
-        }
-
-        // Date scrubber row when days are available
-        if (onSelectDay != null && availableDays.isNotEmpty() && selectedDay != null) {
-            val idx = availableDays.indexOf(selectedDay).coerceAtLeast(0)
-            val hasOlder = idx < availableDays.lastIndex
-            val hasNewer = idx > 0
-            val isLatest = idx == 0
-            val scrubShape = RoundedCornerShape(10.dp)
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(scrubShape)
-                    .background(NightSpecPalette.GrayDarkest)
-                    .border(BorderStroke(1.dp, NightSpecPalette.GrayMedium), scrubShape)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "‹ Prev",
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .then(
-                            if (hasOlder) Modifier.clickable { onSelectDay(availableDays[idx + 1]) }
-                            else Modifier
-                        )
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    fontFamily = Obs.mono,
-                    fontSize = 11.sp,
-                    color = if (hasOlder) NightSpecPalette.LightBlue else NightSpecPalette.GrayLight.copy(alpha = 0.45f),
-                )
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = if (isLatest) "Latest · $selectedDay" else selectedDay,
-                        fontFamily = Obs.mono,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = NightSpecPalette.WarmOffWhite,
-                        style = tabular,
-                    )
-                    if (!isLatest) {
-                        Text(
-                            text = "Jump latest",
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(NightSpecPalette.BlueDarkDelta)
-                                .clickable { onSelectDay(availableDays.first()) }
-                                .padding(horizontal = 7.dp, vertical = 2.dp),
-                            fontFamily = Obs.mono,
-                            fontSize = 10.sp,
-                            color = NightSpecPalette.CoolOffWhite,
-                        )
-                    }
-                }
-
-                Text(
-                    text = "Next ›",
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .then(
-                            if (hasNewer) Modifier.clickable { onSelectDay(availableDays[idx - 1]) }
-                            else Modifier
-                        )
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    fontFamily = Obs.mono,
-                    fontSize = 11.sp,
-                    color = if (hasNewer) NightSpecPalette.LightBlue else NightSpecPalette.GrayLight.copy(alpha = 0.45f),
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }

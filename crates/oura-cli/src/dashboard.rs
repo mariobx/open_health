@@ -44,9 +44,20 @@ fn read_ring_key(path: Option<&Path>) -> Result<String> {
 }
 
 fn write_ring_key(path: Option<&Path>, key: &str) -> Result<String> {
+    use std::io::Write;
     let path = path.ok_or_else(|| anyhow!("dashboard was started without --key-file"))?;
     let key = validate_ring_key(key)?;
-    std::fs::write(path, format!("{key}\n"))
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts
+        .open(path)
+        .with_context(|| format!("opening key file {}", path.display()))?;
+    f.write_all(format!("{key}\n").as_bytes())
         .with_context(|| format!("writing key file {}", path.display()))?;
     #[cfg(unix)]
     {
@@ -280,9 +291,9 @@ fn merge_sleep_fallback(python: Option<Value>, signals: Option<Value>) -> Option
     Some(Value::Array(merged))
 }
 
-/// `build_summary` for the web dashboard — runs the models via Python.
-fn build_summary(db: &Path, tz: f64) -> Result<Value> {
-    oura_summary::build_summary(db, tz, &PythonRunner)
+/// `build_summary` for the web dashboard — runs the models via Python (with signal-staging fallback).
+fn build_summary(db: &Path, tz_spec: &oura_summary::TimeZoneSpec) -> Result<Value> {
+    oura_summary::build_summary_with_tz(db, tz_spec, &PythonRunner)
 }
 
 // ── summary cache ─────────────────────────────────────────────────────────────
@@ -293,7 +304,7 @@ fn build_summary(db: &Path, tz: f64) -> Result<Value> {
 // edit transparently invalidates the cache with no explicit wiring.
 struct SummaryCache {
     db: PathBuf,
-    tz: f64,
+    tz_name: String,
     token: CacheToken, // (db, profile.json, feature_modes.json, bedtime_overrides.json) mtimes
     value: Arc<Value>,
 }
@@ -329,36 +340,34 @@ fn mtime(p: &Path) -> Option<SystemTime> {
     std::fs::metadata(p).and_then(|m| m.modified()).ok()
 }
 
-/// Cached `build_summary`: recompute only when oura.db, profile.json, or
+/// Cached `build_summary_with_tz`: recompute only when oura.db, profile.json, or
 /// feature_modes.json changes.
-fn cached_summary(db: &Path, tz: f64) -> Result<Arc<Value>> {
+fn cached_summary(db: &Path, tz_spec: &oura_summary::TimeZoneSpec) -> Result<Arc<Value>> {
     let _ = oura_store::storage::Store::migrate_if_writable(db);
+    let tz_name = tz_spec.name();
     let token = summary_token(db);
-    if let Some(c) = summary_cache().lock().unwrap().as_ref() {
-        if c.db == db && c.tz == tz && c.token == token {
-            return Ok(c.value.clone());
+    if let Ok(guard) = summary_cache().lock() {
+        if let Some(c) = guard.as_ref() {
+            if c.db == db && c.tz_name == tz_name && c.token == token {
+                return Ok(c.value.clone());
+            }
         }
     }
-    // build outside the lock so concurrent first-loads don't serialise on it
-    let value = Arc::new(build_summary(db, tz)?);
-    // re-stat the inputs: if any changed while we were building (e.g. a sync landed),
-    // the result may predate that change — don't cache it, so the next request
-    // rebuilds against the new state instead of serving stale data.
+    let value = Arc::new(build_summary(db, tz_spec)?);
     let token_after = summary_token(db);
     if token_after == token {
-        let mut guard = summary_cache().lock().unwrap();
-        // don't clobber a fresher entry a concurrent build already stored (compare
-        // the DB mtime, which a sync advances)
-        let newer_exists = guard
-            .as_ref()
-            .is_some_and(|c| c.db == db && c.tz == tz && c.token.0 > token.0);
-        if !newer_exists {
-            *guard = Some(SummaryCache {
-                db: db.to_path_buf(),
-                tz,
-                token,
-                value: value.clone(),
-            });
+        if let Ok(mut guard) = summary_cache().lock() {
+            let newer_exists = guard
+                .as_ref()
+                .is_some_and(|c| c.db == db && c.tz_name == tz_name && c.token.0 > token.0);
+            if !newer_exists {
+                *guard = Some(SummaryCache {
+                    db: db.to_path_buf(),
+                    tz_name,
+                    token,
+                    value: value.clone(),
+                });
+            }
         }
     }
     Ok(value)
@@ -369,7 +378,7 @@ pub async fn serve(
     port: u16,
     allowed_hosts: Vec<String>,
     db: PathBuf,
-    tz: f64,
+    tz: oura_summary::TimeZoneSpec,
     name: String,
     key_file: Option<PathBuf>,
     seed: Demographics,
@@ -380,6 +389,7 @@ pub async fn serve(
         let _ = write_profile(&db, &seed.to_json());
     }
     let allowed = Arc::new(allowed_hosts);
+    let conn_sem = Arc::new(tokio::sync::Semaphore::new(24));
     let mut addrs: Vec<String> = bind
         .split(',')
         .map(|s| s.trim().to_string())
@@ -392,7 +402,14 @@ pub async fn serve(
 
     // Spawn resilient listeners for secondary interfaces (e.g. Tailscale IP after boot)
     for extra_ip in addrs {
-        let (db, name, key_file, allowed) = (db.clone(), name.clone(), key_file.clone(), allowed.clone());
+        let (db, name, key_file, allowed, tz, conn_sem) = (
+            db.clone(),
+            name.clone(),
+            key_file.clone(),
+            allowed.clone(),
+            tz.clone(),
+            conn_sem.clone(),
+        );
         tokio::spawn(async move {
             loop {
                 match TcpListener::bind((extra_ip.as_str(), port)).await {
@@ -401,9 +418,19 @@ pub async fn serve(
                         loop {
                             match listener.accept().await {
                                 Ok((sock, _)) => {
-                                    let (db, name, key_file, allowed) =
-                                        (db.clone(), name.clone(), key_file.clone(), allowed.clone());
+                                    let Ok(permit) = conn_sem.clone().try_acquire_owned() else {
+                                        drop(sock);
+                                        continue;
+                                    };
+                                    let (db, name, key_file, allowed, tz) = (
+                                        db.clone(),
+                                        name.clone(),
+                                        key_file.clone(),
+                                        allowed.clone(),
+                                        tz.clone(),
+                                    );
                                     tokio::spawn(async move {
+                                        let _p = permit;
                                         let _ = handle(sock, port, allowed, db, tz, name, key_file).await;
                                     });
                                 }
@@ -426,11 +453,22 @@ pub async fn serve(
     let listener = TcpListener::bind((primary.as_str(), port))
         .await
         .context("binding port")?;
-    println!("open_oura dashboard running — open http://{primary}:{port} in your browser");
+    println!("open_oura dashboard running — open http://{primary}:{port} in your browser (tz={})", tz.name());
     loop {
         let (sock, _) = listener.accept().await?;
-        let (db, name, key_file, allowed) = (db.clone(), name.clone(), key_file.clone(), allowed.clone());
+        let Ok(permit) = conn_sem.clone().try_acquire_owned() else {
+            drop(sock);
+            continue;
+        };
+        let (db, name, key_file, allowed, tz) = (
+            db.clone(),
+            name.clone(),
+            key_file.clone(),
+            allowed.clone(),
+            tz.clone(),
+        );
         tokio::spawn(async move {
+            let _p = permit;
             let _ = handle(sock, port, allowed, db, tz, name, key_file).await;
         });
     }
@@ -490,19 +528,70 @@ fn percent_decode(s: &str) -> String {
 }
 
 fn header<'a>(req: &'a str, name: &str) -> Option<&'a str> {
-    req.lines().find_map(|l| {
+    req.lines().skip(1).find_map(|l| {
         let (k, v) = l.split_once(':')?;
         k.trim().eq_ignore_ascii_case(name).then(|| v.trim())
     })
 }
 
+fn parse_content_length_strict(head: &str) -> Result<usize> {
+    if header(head, "transfer-encoding").is_some() {
+        return Err(anyhow!("chunked transfer-encoding not supported"));
+    }
+    let vals: Vec<&str> = head
+        .lines()
+        .skip(1)
+        .filter_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            k.trim().eq_ignore_ascii_case("content-length").then(|| v.trim())
+        })
+        .collect();
+    if vals.len() > 1 {
+        return Err(anyhow!("duplicate Content-Length header"));
+    }
+    match vals.first() {
+        Some(v) => v.parse::<usize>().map_err(|_| anyhow!("invalid Content-Length")),
+        None => Ok(0),
+    }
+}
+
 async fn write_resp(sock: &mut TcpStream, status: &str, ctype: &str, body: &[u8]) -> Result<()> {
+    let csp = if ctype.starts_with("text/html") {
+        "Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self';\r\n"
+    } else {
+        ""
+    };
     let head = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\n{csp}X-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
         body.len()
     );
     sock.write_all(head.as_bytes()).await?;
     sock.write_all(body).await?;
+    Ok(())
+}
+
+async fn stream_file_resp(
+    sock: &mut TcpStream,
+    status: &str,
+    ctype: &str,
+    extra_headers: &str,
+    path: &Path,
+) -> Result<()> {
+    use tokio::io::AsyncReadExt as _;
+    let mut file = tokio::fs::File::open(path).await?;
+    let len = file.metadata().await?.len();
+    let head = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {len}\r\n{extra_headers}X-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
+    );
+    sock.write_all(head.as_bytes()).await?;
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf).await?;
+        if n == 0 {
+            break;
+        }
+        sock.write_all(&buf[..n]).await?;
+    }
     Ok(())
 }
 
@@ -516,73 +605,102 @@ async fn json_resp(sock: &mut TcpStream, v: &Value) -> Result<()> {
     .await
 }
 
-/// Largest request (headers + body) the dashboard accepts.
-const MAX_REQUEST: usize = 1 << 20;
-const MAX_DB_UPLOAD: usize = 128 << 20;
+/// Largest headers / JSON request the dashboard accepts.
+const MAX_HEADERS: usize = 16 << 10;
+const MAX_REQUEST: usize = 8 << 20;
+const MAX_DB_UPLOAD: u64 = 128 << 20;
 const READ_TIMEOUT: Duration = Duration::from_secs(15);
 const DB_UPLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// Read one HTTP request: keep reading until the header block ends, then until
-/// `Content-Length` body bytes have arrived. A browser `fetch` POST often sends the
-/// headers and the JSON body in separate TCP segments, so a single `read` can miss
-/// the body entirely (→ "EOF while parsing a value").
-async fn read_request(sock: &mut TcpStream) -> Result<Vec<u8>> {
-    let mut buf = Vec::with_capacity(8192);
-    let mut chunk = [0u8; 32768];
-    let mut want: Option<usize> = None; // total bytes = header end + Content-Length
-    let mut limit: usize = MAX_REQUEST;
-    let mut timeout = READ_TIMEOUT;
+/// Read ONLY the HTTP header block first (<= 16 KiB) so Host/CSRF/locks are validated
+/// BEFORE reading or allocating any request body!
+async fn read_http_headers(sock: &mut TcpStream) -> Result<(String, Vec<u8>)> {
+    let mut buf = Vec::with_capacity(4096);
+    let mut chunk = [0u8; 4096];
     loop {
-        if let Some(total) = want {
-            if buf.len() >= total {
-                buf.truncate(total);
-                return Ok(buf);
-            }
-        }
-        let n = tokio::time::timeout(timeout, sock.read(&mut chunk))
+        let n = tokio::time::timeout(READ_TIMEOUT, sock.read(&mut chunk))
             .await
-            .map_err(|_| anyhow!("request read timed out"))??;
+            .map_err(|_| anyhow!("header read timed out"))??;
         if n == 0 {
-            if let Some(total) = want {
-                if buf.len() < total {
-                    return Err(anyhow!("truncated request body"));
-                }
-            }
-            return Ok(buf);
+            return Err(anyhow!("client closed before headers completed"));
         }
         let scan_from = buf.len().saturating_sub(3);
         buf.extend_from_slice(&chunk[..n]);
-        if want.is_none() {
-            if let Some(rel) = buf[scan_from..].windows(4).position(|w| w == b"\r\n\r\n") {
-                let pos = scan_from + rel;
-                let head = String::from_utf8_lossy(&buf[..pos]);
-                let first_line = head.lines().next().unwrap_or("");
-                let mut parts = first_line.split_whitespace();
-                let m = parts.next().unwrap_or("");
-                let t = parts.next().unwrap_or("");
-                let p_only = t.split('?').next().unwrap_or(t);
-                if m == "POST" && p_only == "/api/db/import" {
-                    limit = MAX_DB_UPLOAD;
-                    timeout = DB_UPLOAD_TIMEOUT;
-                }
-                let len = header(&head, "content-length")
-                    .and_then(|v| v.parse::<usize>().ok())
-                    .unwrap_or(0);
-                let total = pos
-                    .checked_add(4)
-                    .and_then(|h| h.checked_add(len))
-                    .ok_or_else(|| anyhow!("request too large"))?;
-                if total > limit {
-                    return Err(anyhow!("request too large"));
-                }
-                want = Some(total);
-            } else if buf.len() > MAX_REQUEST {
-                return Err(anyhow!("request headers too large"));
-            }
-        } else if buf.len() > limit {
-            return Err(anyhow!("request too large"));
+        if let Some(rel) = buf[scan_from..].windows(4).position(|w| w == b"\r\n\r\n") {
+            let pos = scan_from + rel;
+            let head = String::from_utf8_lossy(&buf[..pos]).into_owned();
+            let leftover = buf[pos + 4..].to_vec();
+            return Ok((head, leftover));
+        }
+        if buf.len() > MAX_HEADERS {
+            return Err(anyhow!("request headers too large"));
         }
     }
+}
+
+async fn read_body_bytes(sock: &mut TcpStream, mut initial: Vec<u8>, content_len: usize) -> Result<Vec<u8>> {
+    if content_len > MAX_REQUEST {
+        return Err(anyhow!("request body too large"));
+    }
+    if initial.len() >= content_len {
+        initial.truncate(content_len);
+        return Ok(initial);
+    }
+    initial.reserve(content_len - initial.len());
+    let mut chunk = [0u8; 16384];
+    while initial.len() < content_len {
+        let want = (content_len - initial.len()).min(chunk.len());
+        let n = tokio::time::timeout(READ_TIMEOUT, sock.read(&mut chunk[..want]))
+            .await
+            .map_err(|_| anyhow!("body read timed out"))??;
+        if n == 0 {
+            return Err(anyhow!("truncated request body"));
+        }
+        initial.extend_from_slice(&chunk[..n]);
+    }
+    Ok(initial)
+}
+
+async fn stream_body_to_file(
+    sock: &mut TcpStream,
+    initial: &[u8],
+    content_len: u64,
+    dest: &Path,
+) -> Result<()> {
+    use std::io::Write as _;
+    if content_len > MAX_DB_UPLOAD {
+        return Err(anyhow!("upload exceeds 128 MiB limit"));
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts
+        .open(dest)
+        .with_context(|| format!("creating temp upload file {}", dest.display()))?;
+    let mut written: u64 = 0;
+    let take_init = (initial.len() as u64).min(content_len) as usize;
+    if take_init > 0 {
+        file.write_all(&initial[..take_init])?;
+        written += take_init as u64;
+    }
+    let mut chunk = [0u8; 64 * 1024];
+    while written < content_len {
+        let want = (content_len - written).min(chunk.len() as u64) as usize;
+        let n = tokio::time::timeout(DB_UPLOAD_TIMEOUT, sock.read(&mut chunk[..want]))
+            .await
+            .map_err(|_| anyhow!("upload timed out"))??;
+        if n == 0 {
+            return Err(anyhow!("truncated upload body"));
+        }
+        file.write_all(&chunk[..n])?;
+        written += n as u64;
+    }
+    file.flush()?;
+    Ok(())
 }
 
 async fn handle(
@@ -590,26 +708,23 @@ async fn handle(
     port: u16,
     allowed_hosts: Arc<Vec<String>>,
     db: PathBuf,
-    tz: f64,
+    tz: oura_summary::TimeZoneSpec,
     name: String,
     key_file: Option<PathBuf>,
 ) -> Result<()> {
-    let raw = read_request(&mut sock).await?;
-    let head_end = raw.windows(4).position(|w| w == b"\r\n\r\n");
-    let head_bytes = head_end.map(|p| &raw[..p]).unwrap_or(&raw[..]);
-    let raw_body: &[u8] = head_end.map(|p| &raw[p + 4..]).unwrap_or(&[]);
-    let req = String::from_utf8_lossy(head_bytes);
-    let method = req.split_whitespace().next().unwrap_or("GET");
-    let target = req.split_whitespace().nth(1).unwrap_or("/");
-    // route on the path only — a query string (e.g. cache-buster) must not 404 the API
+    let (req, body_prefix) = read_http_headers(&mut sock).await?;
+    let first_line = req.lines().next().unwrap_or("");
+    let method = first_line.split_whitespace().next().unwrap_or("GET");
+    let target = first_line.split_whitespace().nth(1).unwrap_or("/");
     let path = target.split('?').next().unwrap_or(target);
     let query = target.split_once('?').map(|(_, q)| q).unwrap_or("");
-    let body_owned = if method == "POST" && path == "/api/db/import" {
-        String::new()
-    } else {
-        String::from_utf8_lossy(raw_body).into_owned()
+
+    let content_len = match parse_content_length_strict(&req) {
+        Ok(n) => n,
+        Err(e) => {
+            return write_resp(&mut sock, "400 Bad Request", "text/plain", e.to_string().as_bytes()).await;
+        }
     };
-    let body = body_owned.as_str();
 
     // DNS-rebind guard: loopback + explicitly allowlisted reverse-proxy hosts only.
     let host_ok = header(&req, "host").is_some_and(|h| {
@@ -621,23 +736,22 @@ async fn handle(
     if !host_ok {
         return write_resp(&mut sock, "403 Forbidden", "text/plain", b"forbidden").await;
     }
-    // vendored SVG icons (Phosphor), served from disk
+    // vendored SVG icons (Phosphor), served from disk (no symlinks)
     if path.starts_with("/icons/") && path.ends_with(".svg") && !path.contains("..") {
         if let Some(root) = repo_root() {
-            if let Ok(bytes) = std::fs::read(
-                root.join("dashboard/web")
-                    .join(path.trim_start_matches('/')),
-            ) {
-                return write_resp(&mut sock, "200 OK", "image/svg+xml", &bytes).await;
+            let icon_path = root.join("dashboard/web").join(path.trim_start_matches('/'));
+            if std::fs::symlink_metadata(&icon_path)
+                .is_ok_and(|m| !m.file_type().is_symlink() && m.is_file())
+            {
+                if let Ok(bytes) = std::fs::read(&icon_path) {
+                    return write_resp(&mut sock, "200 OK", "image/svg+xml", &bytes).await;
+                }
             }
         }
         return write_resp(&mut sock, "404 Not Found", "text/plain", b"not found").await;
     }
 
-    // CSRF guard for mutating/action endpoints: a same-origin fetch can set this
-    // header; an <img>/<form> or cross-origin fetch cannot (CORS preflight we never approve).
-    // GET /api/ring-key is guarded too — it discloses the ring auth key, so only the
-    // dashboard's own same-origin page (which sets the header) may read it.
+    // CSRF guard for mutating/action endpoints BEFORE reading any body.
     let csrf_ok = header(&req, "x-oura-dash").is_some();
     let forbid = matches!(
         (method, path),
@@ -654,15 +768,21 @@ async fn handle(
             | ("POST", "/api/blood/import")
             | ("GET", "/api/db/export")
             | ("POST", "/api/db/import")
+            | ("GET", "/api/events/watermark")
+            | ("GET", "/api/events/delta")
+            | ("POST", "/api/events/sync")
     ) && !csrf_ok;
     if forbid {
         return write_resp(&mut sock, "403 Forbidden", "text/plain", b"forbidden").await;
     }
 
-    // A dashboard can own only one BLE operation at a time.
+    // A dashboard can own only one BLE / DB-mutating operation at a time.
     static BLE_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _ble_guard = if (method == "POST"
-        && matches!(path, "/api/sync" | "/api/live-hr" | "/api/feature" | "/api/db/import"))
+        && matches!(
+            path,
+            "/api/sync" | "/api/live-hr" | "/api/feature" | "/api/db/import" | "/api/events/sync"
+        ))
         || (method == "GET" && path == "/api/db/export")
     {
         match BLE_GATE.try_lock() {
@@ -670,7 +790,6 @@ async fn handle(
             Err(_) => {
                 let busy = json!({"ok": false, "error": "Ring is busy; wait for the current operation to finish.", "message": "Ring is busy; wait for the current operation to finish."});
                 if path == "/api/live-hr" {
-                    // The live client consumes newline-delimited records.
                     return write_resp(&mut sock, "200 OK", "application/x-ndjson", format!("{busy}\n").as_bytes()).await;
                 }
                 return json_resp(&mut sock, &busy).await;
@@ -679,14 +798,82 @@ async fn handle(
     } else {
         None
     };
-    let effective_tz = if tz == 0.0 {
-        query_param(query, "tz")
-            .and_then(|v| v.parse::<f64>().ok())
-            .filter(|h| h.is_finite() && (-24.0..=24.0).contains(h))
-            .unwrap_or(tz)
+
+    // Handle streaming DB upload right here (never buffer 128 MiB in RAM!).
+    if method == "POST" && path == "/api/db/import" {
+        if content_len as u64 > MAX_DB_UPLOAD {
+            return write_resp(
+                &mut sock,
+                "413 Payload Too Large",
+                "application/json",
+                b"{\"ok\":false,\"error\":\"upload exceeds 128 MiB limit\"}",
+            )
+            .await;
+        }
+        let parent = db.parent().unwrap_or(Path::new("."));
+        let nanos = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp = parent.join(format!("oura-import-{nanos}.db.tmp"));
+        if let Err(e) = stream_body_to_file(&mut sock, &body_prefix, content_len as u64, &tmp).await {
+            let _ = std::fs::remove_file(&tmp);
+            return write_resp(
+                &mut sock,
+                "400 Bad Request",
+                "application/json",
+                serde_json::to_vec(&json!({"ok": false, "error": e.to_string()}))?.as_slice(),
+            )
+            .await;
+        }
+        let force = query_param(query, "force").as_deref() == Some("1");
+        let db_clone = db.clone();
+        let tmp_clone = tmp.clone();
+        let res = tokio::task::spawn_blocking(move || import_db_file(&db_clone, &tmp_clone, force))
+            .await
+            .map_err(|e| anyhow!(e))?;
+        let _ = std::fs::remove_file(&tmp);
+        return match res {
+            Ok((bytes, events)) => {
+                json_resp(
+                    &mut sock,
+                    &json!({"ok": true, "bytes": bytes, "events": events}),
+                )
+                .await
+            }
+            Err(e) => {
+                write_resp(
+                    &mut sock,
+                    "400 Bad Request",
+                    "application/json",
+                    serde_json::to_vec(&json!({"ok": false, "error": e.to_string()}))?.as_slice(),
+                )
+                .await
+            }
+        };
+    }
+
+    let body_bytes = if content_len > 0 {
+        match read_body_bytes(&mut sock, body_prefix, content_len).await {
+            Ok(b) => b,
+            Err(e) => {
+                let status = if e.to_string().contains("too large") {
+                    "413 Payload Too Large"
+                } else {
+                    "400 Bad Request"
+                };
+                return write_resp(&mut sock, status, "text/plain", e.to_string().as_bytes()).await;
+            }
+        }
     } else {
-        tz
+        Vec::new()
     };
+    let body_owned = String::from_utf8_lossy(&body_bytes).into_owned();
+    let body = body_owned.as_str();
+
+    let effective_tz_spec = query_param(query, "tz")
+        .and_then(|v| oura_summary::TimeZoneSpec::parse_str(&v).ok())
+        .unwrap_or_else(|| tz.clone());
     match (method, path) {
         (_, "/") | (_, "/index.html") => {
             write_resp(
@@ -777,19 +964,42 @@ async fn handle(
             json_resp(&mut sock, &v).await
         }
         ("GET", p) if p.starts_with("/api/papers/") => {
-            let raw_name = &p["/api/papers/".len()..];
+            let raw_name = p["/api/papers/".len()..].to_string();
             let dir = resolve_papers_dir();
             let cfg = OpenCloudPapersConfig::from_env();
-            let raw_owned = raw_name.to_string();
+            static PAPER_FETCH_SEM: std::sync::OnceLock<Arc<tokio::sync::Semaphore>> =
+                std::sync::OnceLock::new();
+            let sem = PAPER_FETCH_SEM
+                .get_or_init(|| Arc::new(tokio::sync::Semaphore::new(2)))
+                .clone();
+            let Ok(_permit) = sem.try_acquire_owned() else {
+                return write_resp(
+                    &mut sock,
+                    "503 Service Unavailable",
+                    "application/json",
+                    b"{\"error\":\"paper proxy busy; try again shortly\"}",
+                )
+                .await;
+            };
             let outcome = tokio::task::spawn_blocking(move || {
-                fetch_or_read_paper(&dir, &raw_owned, cfg.as_ref())
+                fetch_or_read_paper(&dir, &raw_name, cfg.as_ref())
             })
             .await
             .map_err(|e| anyhow!(e))?;
             match outcome {
+                PaperOutcome::PdfPath(local_path) => {
+                    stream_file_resp(
+                        &mut sock,
+                        "200 OK",
+                        "application/pdf",
+                        "Cache-Control: private, max-age=86400\r\n",
+                        &local_path,
+                    )
+                    .await
+                }
                 PaperOutcome::Pdf(bytes) => {
                     let head = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/pdf\r\nCache-Control: private, max-age=86400\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/pdf\r\nCache-Control: private, max-age=86400\r\nContent-Length: {}\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
                         bytes.len()
                     );
                     sock.write_all(head.as_bytes()).await?;
@@ -891,9 +1101,8 @@ async fn handle(
             json_resp(&mut sock, &v).await
         }
         ("GET", "/api/summary") => {
-            // building the summary shells out to torch models → off the async
-            // executor; cached so only the first load (or post-sync/edit) pays for it.
-            let body = tokio::task::spawn_blocking(move || cached_summary(&db, effective_tz))
+            let tz_for_summary = effective_tz_spec.clone();
+            let body = tokio::task::spawn_blocking(move || cached_summary(&db, &tz_for_summary))
                 .await
                 .map_err(|e| anyhow!(e))?;
             match body {
@@ -902,16 +1111,15 @@ async fn handle(
             }
         }
         ("GET", "/api/hourly-hr") => {
-            // HR bars per `minutes` slot (default hourly, the iOS HeartRate screen's
-            // data); `days` = 0 → all of them, the day page picks out the day it shows
             let days = query_param(query, "days")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(0);
             let minutes = query_param(query, "minutes")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(60);
+            let tz_for_hr = effective_tz_spec.clone();
             let body = tokio::task::spawn_blocking(move || {
-                oura_summary::hourly_hr::hr_bins(&db, effective_tz, days, minutes)
+                oura_summary::hourly_hr::hr_bins_with_tz(&db, &tz_for_hr, days, minutes)
             })
             .await
             .map_err(|e| anyhow!(e))?;
@@ -920,22 +1128,120 @@ async fn handle(
                 Err(e) => json_resp(&mut sock, &json!({ "error": e.to_string() })).await,
             }
         }
+        ("GET", "/api/biometrics/catalog") => {
+            let tz_for_cat = effective_tz_spec.clone();
+            let body = tokio::task::spawn_blocking(move || {
+                oura_summary::biometrics::catalog(&db, &tz_for_cat)
+            })
+            .await
+            .map_err(|e| anyhow!(e))?;
+            match body {
+                Ok(v) => json_resp(&mut sock, &v).await,
+                Err(e) => json_resp(&mut sock, &json!({ "error": e.to_string() })).await,
+            }
+        }
+        ("GET", "/api/biometrics") => {
+            let num_i = |k: &str| query_param(query, k).and_then(|v| v.parse::<i64>().ok());
+            let start_unix = num_i("start").filter(|&v| v > 0).or_else(|| {
+                query_param(query, "start_date")
+                    .and_then(|d| effective_tz_spec.local_date_start_unix(&d))
+            });
+            let end_unix = num_i("end").filter(|&v| v > 0).or_else(|| {
+                query_param(query, "end_date")
+                    .and_then(|d| effective_tz_spec.local_date_start_unix(&d).map(|s| s + 86_399))
+            });
+            let metrics: Vec<String> = query_param(query, "metrics")
+                .unwrap_or_else(|| "hr,hrv,temp,spo2,motion,met".to_string())
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            let resolution = query_param(query, "resolution")
+                .map(|r| oura_summary::biometrics::Resolution::parse(&r))
+                .unwrap_or(oura_summary::biometrics::Resolution::Auto);
+            let max_points = query_param(query, "max_points")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(1500)
+                .clamp(100, 4000);
+            let req = oura_summary::biometrics::BiometricsRequest {
+                start_unix,
+                end_unix,
+                tz: effective_tz_spec.clone(),
+                metrics,
+                resolution,
+                max_points,
+            };
+            let body = tokio::task::spawn_blocking(move || {
+                oura_summary::biometrics::query_range(&db, &req)
+            })
+            .await
+            .map_err(|e| anyhow!(e))?;
+            match body {
+                Ok(v) => json_resp(&mut sock, &v).await,
+                Err(e) => write_resp(&mut sock, "400 Bad Request", "application/json", serde_json::to_vec(&json!({ "error": e.to_string() }))?.as_slice()).await,
+            }
+        }
+        ("GET", "/api/events/watermark") => {
+            let body = tokio::task::spawn_blocking(move || events_watermark(&db))
+                .await
+                .map_err(|e| anyhow!(e))?;
+            match body {
+                Ok(v) => json_resp(&mut sock, &v).await,
+                Err(e) => write_resp(&mut sock, "500 Internal Server Error", "application/json", serde_json::to_vec(&json!({ "ok": false, "error": e.to_string() }))?.as_slice()).await,
+            }
+        }
+        ("GET", "/api/events/delta") => {
+            let after_cu = query_param(query, "after_captured_unix")
+                .and_then(|v| v.parse::<i64>().ok())
+                .unwrap_or(0);
+            let after_id = query_param(query, "after_id")
+                .and_then(|v| v.parse::<i64>().ok())
+                .unwrap_or(0);
+            let limit = query_param(query, "limit")
+                .and_then(|v| v.parse::<u32>().ok())
+                .unwrap_or(2000)
+                .clamp(1, 2500);
+            let body = tokio::task::spawn_blocking(move || {
+                events_delta_export(&db, after_cu, after_id, limit)
+            })
+            .await
+            .map_err(|e| anyhow!(e))?;
+            match body {
+                Ok(v) => json_resp(&mut sock, &v).await,
+                Err(e) => write_resp(&mut sock, "500 Internal Server Error", "application/json", serde_json::to_vec(&json!({ "ok": false, "error": e.to_string() }))?.as_slice()).await,
+            }
+        }
+        ("POST", "/api/events/sync") => {
+            let payload_str = body.to_string();
+            let body = tokio::task::spawn_blocking(move || events_delta_merge(&db, &payload_str))
+                .await
+                .map_err(|e| anyhow!(e))?;
+            match body {
+                Ok(v) => json_resp(&mut sock, &v).await,
+                Err(e) => write_resp(&mut sock, "400 Bad Request", "application/json", serde_json::to_vec(&json!({ "ok": false, "error": e.to_string() }))?.as_slice()).await,
+            }
+        }
         ("GET", "/api/research-export") => {
-            // ZIP of raw per-beat / per-window CSVs for [start, end) — the same
-            // `research_export` the iOS app and `oura research-export` use.
+            // ZIP of raw per-beat / per-window CSVs for [start, end) — capped to 90 days per request.
             let num = |k: &str| query_param(query, k).and_then(|v| v.parse::<f64>().ok());
             let (Some(start), Some(end)) = (num("start"), num("end")) else {
                 return write_resp(&mut sock, "400 Bad Request", "text/plain", b"start and end (unix seconds) are required").await;
             };
+            if !start.is_finite() || !end.is_finite() || end <= start || (end - start) > 90.0 * 86_400.0 {
+                return write_resp(&mut sock, "400 Bad Request", "text/plain", b"export window must be positive and at most 90 days").await;
+            }
             let streams: Vec<_> = query_param(query, "streams")
                 .unwrap_or_default()
                 .split(',')
                 .filter_map(oura_summary::research_export::Stream::from_id)
                 .collect();
-            let tz = num("tz").unwrap_or(effective_tz);
+            let tz_spec_rx = query_param(query, "tz")
+                .and_then(|v| oura_summary::TimeZoneSpec::parse_str(&v).ok())
+                .unwrap_or_else(|| effective_tz_spec.clone());
+            let tz = tz_spec_rx.offset_hours_at(start.round() as i64);
             let built = tokio::task::spawn_blocking(move || {
                 use oura_summary::research_export as rx;
-                let export = rx::build(&db, &rx::Request { start_unix: start, end_unix: end, streams, tz_offset_hours: tz })?;
+                let export = rx::build_with_tz(&db, &rx::Request { start_unix: start, end_unix: end, streams, tz_offset_hours: tz }, &tz_spec_rx)?;
                 let name = rx::bundle_name(start, tz);
                 Ok::<_, anyhow::Error>((rx::to_zip(&export, &name)?, name))
             })
@@ -1072,18 +1378,21 @@ async fn handle(
         }
         ("GET", "/api/db/export") => {
             let db_clone = db.clone();
-            let res = tokio::task::spawn_blocking(move || export_db_snapshot(&db_clone))
+            let res = tokio::task::spawn_blocking(move || export_db_snapshot_file(&db_clone))
                 .await
                 .map_err(|e| anyhow!(e))?;
             match res {
-                Ok(bytes) => {
-                    let head = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/x-sqlite3\r\nContent-Disposition: attachment; filename=\"oura.db\"\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
-                        bytes.len()
-                    );
-                    sock.write_all(head.as_bytes()).await?;
-                    sock.write_all(&bytes).await?;
-                    Ok(())
+                Ok(tmp_path) => {
+                    let out = stream_file_resp(
+                        &mut sock,
+                        "200 OK",
+                        "application/x-sqlite3",
+                        "Content-Disposition: attachment; filename=\"oura.db\"\r\nCache-Control: no-store\r\n",
+                        &tmp_path,
+                    )
+                    .await;
+                    let _ = std::fs::remove_file(&tmp_path);
+                    out
                 }
                 Err(e) => {
                     write_resp(
@@ -1096,45 +1405,19 @@ async fn handle(
                 }
             }
         }
-        ("POST", "/api/db/import") => {
-            let payload = raw_body.to_vec();
-            let force = query_param(query, "force").as_deref() == Some("1");
-            let db_clone = db.clone();
-            let res = tokio::task::spawn_blocking(move || import_db_bytes(&db_clone, &payload, force))
-                .await
-                .map_err(|e| anyhow!(e))?;
-            match res {
-                Ok((bytes, events)) => {
-                    json_resp(
-                        &mut sock,
-                        &json!({"ok": true, "bytes": bytes, "events": events}),
-                    )
-                    .await
-                }
-                Err(e) => {
-                    write_resp(
-                        &mut sock,
-                        "400 Bad Request",
-                        "application/json",
-                        serde_json::to_vec(&json!({"ok": false, "error": e.to_string()}))?.as_slice(),
-                    )
-                    .await
-                }
-            }
-        }
         ("GET", "/app/OpenHealth.apk") => {
             let apk_path = db.parent().unwrap_or(Path::new(".")).join("OpenHealth.apk");
-            match tokio::fs::read(&apk_path).await {
-                Ok(bytes) => {
-                    let head = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.android.package-archive\r\nContent-Disposition: attachment; filename=\"OpenHealth.apk\"\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
-                        bytes.len()
-                    );
-                    sock.write_all(head.as_bytes()).await?;
-                    sock.write_all(&bytes).await?;
-                    Ok(())
-                }
-                Err(_) => write_resp(&mut sock, "404 Not Found", "text/plain", b"APK not published yet").await,
+            if apk_path.is_file() {
+                stream_file_resp(
+                    &mut sock,
+                    "200 OK",
+                    "application/vnd.android.package-archive",
+                    "Content-Disposition: attachment; filename=\"OpenHealth.apk\"\r\nCache-Control: no-store\r\n",
+                    &apk_path,
+                )
+                .await
+            } else {
+                write_resp(&mut sock, "404 Not Found", "text/plain", b"APK not published yet").await
             }
         }
         ("GET", "/app/version.json") => {
@@ -1148,8 +1431,8 @@ async fn handle(
     }
 }
 
-/// Produce a clean self-contained SQLite snapshot of `db` (folding any WAL frames via VACUUM INTO).
-fn export_db_snapshot(db: &Path) -> Result<Vec<u8>> {
+/// Produce a clean self-contained SQLite snapshot file of `db` (folding any WAL frames via VACUUM INTO).
+fn export_db_snapshot_file(db: &Path) -> Result<PathBuf> {
     if !db.exists() {
         return Err(anyhow!("database does not exist yet"));
     }
@@ -1165,6 +1448,7 @@ fn export_db_snapshot(db: &Path) -> Result<Vec<u8>> {
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
     .with_context(|| format!("opening {}", db.display()))?;
+    let _ = conn.execute_batch("PRAGMA query_only = ON; PRAGMA trusted_schema = OFF;");
     let tmp_str = tmp
         .to_str()
         .ok_or_else(|| anyhow!("non-utf8 export path"))?;
@@ -1174,36 +1458,383 @@ fn export_db_snapshot(db: &Path) -> Result<Vec<u8>> {
         let _ = std::fs::remove_file(&tmp);
         return Err(anyhow!("sqlite vacuum export failed: {e}"));
     }
-    let bytes = std::fs::read(&tmp).with_context(|| format!("reading {}", tmp.display()))?;
-    let _ = std::fs::remove_file(&tmp);
-    Ok(bytes)
-}
-
-/// Validate and atomically install an uploaded SQLite database snapshot from the Android companion app.
-fn import_db_bytes(db: &Path, payload: &[u8], force: bool) -> Result<(usize, i64)> {
-    const MAGIC: &[u8; 16] = b"SQLite format 3\0";
-    if payload.len() < 100 || &payload[..16] != MAGIC {
-        return Err(anyhow!("invalid SQLite database header"));
-    }
-    let parent = db.parent().unwrap_or(Path::new("."));
-    let nanos = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let tmp = parent.join(format!("oura-import-{nanos}.db.tmp"));
-    std::fs::write(&tmp, payload).with_context(|| format!("writing {}", tmp.display()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
     }
+    Ok(tmp)
+}
 
-    let validate = (|| -> Result<i64> {
+fn events_watermark(db: &Path) -> Result<Value> {
+    if !db.exists() {
+        return Ok(json!({
+            "ok": true,
+            "total_events": 0,
+            "max_captured_unix": 0,
+            "last_captured_unix": 0,
+            "last_id": 0,
+            "max_id": 0,
+            "phone_anchors": 0,
+        }));
+    }
+    let conn = rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    conn.execute_batch("PRAGMA query_only = ON; PRAGMA trusted_schema = OFF;")?;
+    let (total_events, max_cu, max_id): (i64, i64, i64) = conn
+        .query_row(
+            "SELECT COUNT(*), COALESCE(MAX(captured_unix), 0), COALESCE(MAX(id), 0) FROM events",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap_or((0, 0, 0));
+    let (last_cu, last_id): (i64, i64) = conn
+        .query_row(
+            "SELECT captured_unix, id FROM events ORDER BY captured_unix DESC, id DESC LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap_or((0, 0));
+    let anchors: i64 = conn
+        .query_row("SELECT COUNT(*) FROM phone_anchors", [], |r| r.get(0))
+        .unwrap_or(0);
+    Ok(json!({
+        "ok": true,
+        "total_events": total_events,
+        "max_captured_unix": max_cu,
+        "last_captured_unix": last_cu,
+        "last_id": last_id,
+        "max_id": max_id,
+        "phone_anchors": anchors,
+    }))
+}
+
+fn encode_hex_dash(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        s.push(HEX[(b >> 4) as usize] as char);
+        s.push(HEX[(b & 0xf) as usize] as char);
+    }
+    s
+}
+
+fn decode_hex_dash(s: &str) -> Result<Vec<u8>> {
+    let b = s.as_bytes();
+    if b.len() % 2 != 0 {
+        return Err(anyhow!("odd hex length"));
+    }
+    let val = |c: u8| -> Option<u8> {
+        match c {
+            b'0'..=b'9' => Some(c - b'0'),
+            b'a'..=b'f' => Some(c - b'a' + 10),
+            b'A'..=b'F' => Some(c - b'A' + 10),
+            _ => None,
+        }
+    };
+    let mut out = Vec::with_capacity(b.len() / 2);
+    for pair in b.chunks_exact(2) {
+        let hi = val(pair[0]).ok_or_else(|| anyhow!("invalid hex char"))?;
+        let lo = val(pair[1]).ok_or_else(|| anyhow!("invalid hex char"))?;
+        out.push((hi << 4) | lo);
+    }
+    Ok(out)
+}
+
+fn events_delta_export(db: &Path, after_cu: i64, after_id: i64, limit: u32) -> Result<Value> {
+    let conn = rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    conn.execute_batch("PRAGMA query_only = ON; PRAGMA trusted_schema = OFF;")?;
+    let cap = limit.clamp(1, 2500) as i64;
+    let mut stmt = conn.prepare(
+        "SELECT id, serial, tag, name, ring_timestamp, body, decoded_json, captured_unix \
+         FROM events \
+         WHERE (captured_unix > ?1) OR (captured_unix = ?1 AND id > ?2) \
+         ORDER BY captured_unix ASC, id ASC LIMIT ?3",
+    )?;
+    let mut events = Vec::new();
+    let mut last_cu = after_cu;
+    let mut last_id = after_id;
+    let rows = stmt.query_map(rusqlite::params![after_cu, after_id, cap], |r| {
+        let id: i64 = r.get(0)?;
+        let body: Vec<u8> = r.get(5)?;
+        let cu: i64 = r.get(7)?;
+        Ok((
+            id,
+            cu,
+            json!({
+                "id": id,
+                "serial": r.get::<_, String>(1)?,
+                "tag": r.get::<_, i64>(2)?,
+                "name": r.get::<_, String>(3)?,
+                "ring_timestamp": r.get::<_, i64>(4)?,
+                "body_hex": encode_hex_dash(&body),
+                "decoded_json": r.get::<_, Option<String>>(6)?,
+                "captured_unix": cu,
+            }),
+        ))
+    })?;
+    for row in rows {
+        let (id, cu, obj) = row?;
+        last_cu = cu;
+        last_id = id;
+        events.push(obj);
+    }
+    let has_more = events.len() as i64 == cap;
+    let mut anchors = Vec::new();
+    if let Ok(mut astmt) = conn.prepare(
+        "SELECT serial, ring_timestamp, unix_time, captured_unix \
+         FROM phone_anchors WHERE captured_unix >= ?1 ORDER BY captured_unix ASC, id ASC LIMIT 5000",
+    ) {
+        if let Ok(iter) = astmt.query_map([after_cu.saturating_sub(3600)], |r| {
+            Ok(json!({
+                "serial": r.get::<_, String>(0)?,
+                "ring_timestamp": r.get::<_, i64>(1)?,
+                "unix_time": r.get::<_, i64>(2)?,
+                "captured_unix": r.get::<_, i64>(3)?,
+            }))
+        }) {
+            for a in iter.flatten() {
+                anchors.push(a);
+            }
+        }
+    }
+    let mut devices = Vec::new();
+    if let Ok(mut dstmt) = conn.prepare(
+        "SELECT serial, hardware_id, firmware, api_version, mac, updated_unix FROM device",
+    ) {
+        if let Ok(iter) = dstmt.query_map([], |r| {
+            Ok(json!({
+                "serial": r.get::<_, String>(0)?,
+                "hardware_id": r.get::<_, Option<String>>(1)?,
+                "firmware": r.get::<_, Option<String>>(2)?,
+                "api_version": r.get::<_, Option<String>>(3)?,
+                "mac": r.get::<_, Option<String>>(4)?,
+                "updated_unix": r.get::<_, i64>(5)?,
+            }))
+        }) {
+            for d in iter.flatten() {
+                devices.push(d);
+            }
+        }
+    }
+    let mut sync_states = Vec::new();
+    if let Ok(mut sstmt) = conn.prepare("SELECT serial, next_cursor, last_sync_unix FROM sync_state")
+    {
+        if let Ok(iter) = sstmt.query_map([], |r| {
+            Ok(json!({
+                "serial": r.get::<_, String>(0)?,
+                "next_cursor": r.get::<_, i64>(1)?,
+                "last_sync_unix": r.get::<_, i64>(2)?,
+            }))
+        }) {
+            for s in iter.flatten() {
+                sync_states.push(s);
+            }
+        }
+    }
+    Ok(json!({
+        "ok": true,
+        "events": events,
+        "phone_anchors": anchors,
+        "devices": devices,
+        "sync_states": sync_states,
+        "next_after_captured_unix": last_cu,
+        "next_after_id": last_id,
+        "has_more": has_more,
+    }))
+}
+
+fn events_delta_merge(db: &Path, payload_json: &str) -> Result<Value> {
+    let payload: Value = serde_json::from_str(payload_json).context("invalid delta JSON")?;
+    let _ = oura_store::storage::Store::open(db)?;
+    let mut conn = rusqlite::Connection::open(db)?;
+    conn.execute_batch("PRAGMA trusted_schema = OFF; PRAGMA busy_timeout = 5000;")?;
+    let tx = conn.transaction()?;
+    let mut inserted = 0u64;
+    let mut duplicates = 0u64;
+
+    if let Some(arr) = payload["events"].as_array() {
+        anyhow::ensure!(arr.len() <= 5000, "delta batch exceeds 5000 events");
+        let mut stmt = tx.prepare(
+            "INSERT OR IGNORE INTO events \
+             (serial, tag, name, ring_timestamp, body, decoded_json, captured_unix) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        )?;
+        for ev in arr {
+            let (Some(serial), Some(tag), Some(name), Some(ds), Some(body_hex), Some(cu)) = (
+                ev["serial"].as_str(),
+                ev["tag"].as_i64(),
+                ev["name"].as_str(),
+                ev["ring_timestamp"].as_i64(),
+                ev["body_hex"].as_str(),
+                ev["captured_unix"].as_i64(),
+            ) else {
+                continue;
+            };
+            anyhow::ensure!((0..=255).contains(&tag), "invalid tag");
+            let body = decode_hex_dash(body_hex)?;
+            anyhow::ensure!(body.len() <= 65_536, "event body too large");
+            let decoded: Option<&str> = ev["decoded_json"].as_str();
+            let changed = stmt.execute(rusqlite::params![serial, tag, name, ds, body, decoded, cu])?;
+            if changed > 0 {
+                inserted += 1;
+            } else {
+                duplicates += 1;
+            }
+        }
+    }
+    if let Some(arr) = payload["phone_anchors"].as_array() {
+        let mut stmt = tx.prepare(
+            "INSERT OR IGNORE INTO phone_anchors \
+             (serial, ring_timestamp, unix_time, captured_unix) VALUES (?1, ?2, ?3, ?4)",
+        )?;
+        for a in arr {
+            if let (Some(serial), Some(ds), Some(ut), Some(cu)) = (
+                a["serial"].as_str(),
+                a["ring_timestamp"].as_i64(),
+                a["unix_time"].as_i64(),
+                a["captured_unix"].as_i64(),
+            ) {
+                let _ = stmt.execute(rusqlite::params![serial, ds, ut, cu]);
+            }
+        }
+    }
+    if let Some(arr) = payload["devices"].as_array() {
+        let mut stmt = tx.prepare(
+            "INSERT INTO device (serial, hardware_id, firmware, api_version, mac, updated_unix) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
+             ON CONFLICT(serial) DO UPDATE SET \
+               hardware_id=COALESCE(excluded.hardware_id, device.hardware_id), \
+               firmware=COALESCE(excluded.firmware, device.firmware), \
+               api_version=COALESCE(excluded.api_version, device.api_version), \
+               mac=COALESCE(excluded.mac, device.mac), \
+               updated_unix=MAX(device.updated_unix, excluded.updated_unix)",
+        )?;
+        for d in arr {
+            if let (Some(serial), Some(upd)) = (d["serial"].as_str(), d["updated_unix"].as_i64()) {
+                let _ = stmt.execute(rusqlite::params![
+                    serial,
+                    d["hardware_id"].as_str(),
+                    d["firmware"].as_str(),
+                    d["api_version"].as_str(),
+                    d["mac"].as_str(),
+                    upd
+                ]);
+            }
+        }
+    }
+    if let Some(arr) = payload["sync_states"].as_array() {
+        let mut stmt = tx.prepare(
+            "INSERT INTO sync_state (serial, next_cursor, last_sync_unix) VALUES (?1, ?2, ?3) \
+             ON CONFLICT(serial) DO UPDATE SET \
+               next_cursor=MAX(sync_state.next_cursor, excluded.next_cursor), \
+               last_sync_unix=MAX(sync_state.last_sync_unix, excluded.last_sync_unix)",
+        )?;
+        for s in arr {
+            if let (Some(serial), Some(cur), Some(ls)) = (
+                s["serial"].as_str(),
+                s["next_cursor"].as_i64(),
+                s["last_sync_unix"].as_i64(),
+            ) {
+                let _ = stmt.execute(rusqlite::params![serial, cur, ls]);
+            }
+        }
+    }
+    let (total, last_cu, last_id): (i64, i64, i64) = tx
+        .query_row(
+            "SELECT COUNT(*), COALESCE((SELECT captured_unix FROM events ORDER BY captured_unix DESC, id DESC LIMIT 1), 0), COALESCE((SELECT id FROM events ORDER BY captured_unix DESC, id DESC LIMIT 1), 0) FROM events",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap_or((0, 0, 0));
+    tx.commit()?;
+    Ok(json!({
+        "ok": true,
+        "inserted_events": inserted,
+        "duplicate_events": duplicates,
+        "total_events": total,
+        "last_captured_unix": last_cu,
+        "last_id": last_id,
+    }))
+}
+
+/// Defensively validate and atomically install an uploaded SQLite database snapshot file.
+fn import_db_file(db: &Path, tmp: &Path, force: bool) -> Result<(usize, i64)> {
+    use std::io::Read as _;
+    const MAGIC: &[u8; 16] = b"SQLite format 3\0";
+    let meta = std::fs::metadata(tmp).context("stat uploaded SQLite file")?;
+    let file_len = meta.len() as usize;
+    if file_len < 100 {
+        return Err(anyhow!("invalid SQLite database size"));
+    }
+    let mut header = [0u8; 16];
+    std::fs::File::open(tmp)?.read_exact(&mut header)?;
+    if &header != MAGIC {
+        return Err(anyhow!("invalid SQLite database header"));
+    }
+
+    let incoming_events = {
         let conn = rusqlite::Connection::open_with_flags(
-            &tmp,
+            tmp,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
         )
         .context("opening uploaded SQLite database")?;
+        conn.execute_batch("PRAGMA query_only = ON; PRAGMA trusted_schema = OFF;")
+            .context("setting defensive pragmas")?;
+
+        const ALLOWED_TABLES: &[&str] = &[
+            "events",
+            "phone_anchors",
+            "device",
+            "sync_state",
+            "readings",
+            "store_meta",
+            "android_metadata",
+            "sqlite_sequence",
+        ];
+        const ALLOWED_VIEWS: &[&str] = &["events_with_anchors"];
+        let mut has_events_table = false;
+        let mut stmt = conn.prepare("SELECT type, name, COALESCE(sql, '') FROM sqlite_master")?;
+        let objects = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        for (obj_type, obj_name, obj_sql) in objects {
+            let sql_up = obj_sql.to_ascii_uppercase();
+            if obj_type == "trigger" {
+                return Err(anyhow!("uploaded SQLite DB contains forbidden trigger: {obj_name}"));
+            }
+            if sql_up.contains("CREATE VIRTUAL TABLE") {
+                return Err(anyhow!("uploaded SQLite DB contains forbidden virtual table: {obj_name}"));
+            }
+            match obj_type.as_str() {
+                "table" => {
+                    if !ALLOWED_TABLES.contains(&obj_name.as_str()) {
+                        return Err(anyhow!("uploaded SQLite DB contains unexpected table: {obj_name}"));
+                    }
+                    if obj_name == "events" {
+                        has_events_table = true;
+                    }
+                }
+                "view" => {
+                    if !ALLOWED_VIEWS.contains(&obj_name.as_str()) {
+                        return Err(anyhow!("uploaded SQLite DB contains unexpected view: {obj_name}"));
+                    }
+                }
+                "index" => {}
+                other => {
+                    return Err(anyhow!("uploaded SQLite DB contains unexpected object type: {other}"));
+                }
+            }
+        }
+        if !has_events_table {
+            return Err(anyhow!("uploaded SQLite DB missing events table"));
+        }
+
         let check: String = conn
             .query_row("PRAGMA integrity_check", [], |r| r.get(0))
             .context("running PRAGMA integrity_check")?;
@@ -1213,53 +1844,62 @@ fn import_db_bytes(db: &Path, payload: &[u8], force: bool) -> Result<(usize, i64
         let events: i64 = conn
             .query_row("SELECT COUNT(*) FROM events", [], |r| r.get(0))
             .context("counting events table in uploaded database")?;
-        Ok(events)
-    })();
-
-    let incoming_events = match validate {
-        Ok(n) => n,
-        Err(e) => {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(e);
-        }
+        events
     };
 
-    if !force && incoming_events == 0 && db.exists() {
+    if !force && db.exists() {
         if let Ok(existing) = rusqlite::Connection::open_with_flags(
             db,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
         ) {
+            let _ = existing.execute_batch("PRAGMA query_only = ON; PRAGMA trusted_schema = OFF;");
             let existing_events: i64 = existing
                 .query_row("SELECT COUNT(*) FROM events", [], |r| r.get(0))
                 .unwrap_or(0);
-            if existing_events > 0 {
-                let _ = std::fs::remove_file(&tmp);
+            if incoming_events < existing_events {
                 return Err(anyhow!(
-                    "refusing to overwrite {existing_events} events with an empty database (pass ?force=1 to override)"
+                    "refusing to downgrade {existing_events} events to {incoming_events} (use incremental /api/events/sync or pass ?force=1)"
                 ));
             }
         }
     }
 
-    // Keep one previous-generation rollback copy beside the DB before atomic replace.
+    let parent = db.parent().unwrap_or(Path::new("."));
     if db.exists() {
         let backup = parent.join("oura.db.pre-import");
-        let _ = std::fs::copy(db, &backup);
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&backup, std::fs::Permissions::from_mode(0o600));
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        if let (Ok(mut src), Ok(mut dst)) = (std::fs::File::open(db), opts.open(&backup)) {
+            let _ = std::io::copy(&mut src, &mut dst);
         }
     }
 
-    // Remove WAL/SHM/journal sidecars from the old DB before replacing the main file.
     if let Some(name) = db.file_name().and_then(|s| s.to_str()) {
         for suffix in ["-wal", "-shm", "-journal"] {
             let _ = std::fs::remove_file(parent.join(format!("{name}{suffix}")));
         }
     }
-    std::fs::rename(&tmp, db).with_context(|| format!("installing {}", db.display()))?;
-    Ok((payload.len(), incoming_events))
+    std::fs::rename(tmp, db).with_context(|| format!("installing {}", db.display()))?;
+    Ok((file_len, incoming_events))
+}
+
+#[cfg(test)]
+fn import_db_bytes(db: &Path, payload: &[u8], force: bool) -> Result<(usize, i64)> {
+    let parent = db.parent().unwrap_or(Path::new("."));
+    let nanos = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = parent.join(format!("oura-import-test-{nanos}.db.tmp"));
+    std::fs::write(&tmp, payload)?;
+    let res = import_db_file(db, &tmp, force);
+    let _ = std::fs::remove_file(&tmp);
+    res
 }
 
 /// Drain the ring by invoking our own binary's `sync` subcommand (reuses all the
@@ -1688,7 +2328,7 @@ fn run_feature(
 // ── read-only research papers cache & OpenCloud proxy (/api/papers) ──────────
 
 pub(crate) const DEFAULT_PAPERS_DIR: &str = "/var/lib/openhealth/papers-cache";
-const MAX_PAPER_PDF_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_PAPER_PDF_BYTES: u64 = 32 * 1024 * 1024;
 
 #[derive(Clone, Debug)]
 pub(crate) struct OpenCloudPapersConfig {
@@ -1760,6 +2400,7 @@ pub(crate) fn validate_paper_filename(raw: &str) -> std::result::Result<&str, &'
         return Err("invalid paper filename length");
     }
     if raw.starts_with('.')
+        || raw.starts_with('-')
         || raw.contains("..")
         || raw.contains('/')
         || raw.contains('\\')
@@ -1861,6 +2502,8 @@ pub(crate) fn read_papers_index_response(papers_dir: &Path) -> Value {
 
 #[derive(Debug)]
 pub(crate) enum PaperOutcome {
+    PdfPath(PathBuf),
+    #[allow(dead_code)]
     Pdf(Vec<u8>),
     BadRequest(String),
     Forbidden(String),
@@ -1902,25 +2545,34 @@ pub(crate) fn fetch_or_read_paper(
         Err(reason) => return PaperOutcome::BadRequest(reason.to_string()),
     };
 
-    // Enforce strict index.json allowlist whenever index.json is present.
+    // Fail-closed strict index.json allowlist: missing/malformed index rejects everything.
     let index_path = papers_dir.join("index.json");
-    if index_path.exists() {
-        let index_bytes = match std::fs::read(&index_path) {
-            Ok(b) => b,
-            Err(_) => {
-                return PaperOutcome::Forbidden("papers index unreadable".to_string());
-            }
-        };
-        let index_val = match serde_json::from_slice::<Value>(&index_bytes) {
-            Ok(v) => v,
-            Err(_) => {
-                return PaperOutcome::Forbidden("papers index malformed".to_string());
-            }
-        };
-        if !is_filename_in_papers_index(&index_val, filename) {
-            return PaperOutcome::Forbidden(format!("{filename} is not listed in papers index"));
-        }
+    if !index_path.is_file() {
+        return PaperOutcome::Forbidden("papers index.json missing (fail-closed)".to_string());
     }
+    let index_bytes = match std::fs::read(&index_path) {
+        Ok(b) => b,
+        Err(_) => {
+            return PaperOutcome::Forbidden("papers index unreadable".to_string());
+        }
+    };
+    let index_val = match serde_json::from_slice::<Value>(&index_bytes) {
+        Ok(v) => v,
+        Err(_) => {
+            return PaperOutcome::Forbidden("papers index malformed".to_string());
+        }
+    };
+    let matched_entry = extract_papers_from_index(&index_val)
+        .into_iter()
+        .find(|e| paper_entry_filename(e).as_deref() == Some(filename));
+    let Some(matched_entry) = matched_entry else {
+        return PaperOutcome::Forbidden(format!("{filename} is not listed in papers index"));
+    };
+    let expected_sha256 = matched_entry
+        .get("sha256")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()));
 
     let local_path = papers_dir.join(filename);
     if let Ok(meta) = std::fs::symlink_metadata(&local_path) {
@@ -1928,9 +2580,14 @@ pub(crate) fn fetch_or_read_paper(
             return PaperOutcome::Forbidden("symlinks are not permitted in papers cache".to_string());
         }
         if meta.is_file() {
-            if let Ok(bytes) = std::fs::read(&local_path) {
-                if bytes.starts_with(b"%PDF-") {
-                    return PaperOutcome::Pdf(bytes);
+            if meta.len() > MAX_PAPER_PDF_BYTES {
+                return PaperOutcome::UpstreamError("cached PDF exceeds size limit".to_string());
+            }
+            use std::io::Read as _;
+            let mut magic = [0u8; 5];
+            if let Ok(mut f) = std::fs::File::open(&local_path) {
+                if f.read_exact(&mut magic).is_ok() && &magic == b"%PDF-" {
+                    return PaperOutcome::PdfPath(local_path);
                 }
             }
         }
@@ -1940,8 +2597,24 @@ pub(crate) fn fetch_or_read_paper(
         return PaperOutcome::NotFound(format!("{filename} is not cached locally"));
     };
 
+    if (cfg.user.is_some() || cfg.token.is_some())
+        && !cfg.base_url.to_ascii_lowercase().starts_with("https://")
+    {
+        #[cfg(not(test))]
+        return PaperOutcome::UpstreamError(
+            "refusing to send OpenCloud credentials over non-HTTPS URL".to_string(),
+        );
+        #[cfg(test)]
+        if !cfg.base_url.starts_with("http://127.0.0.1:") {
+            return PaperOutcome::UpstreamError(
+                "refusing to send OpenCloud credentials over non-HTTPS URL".to_string(),
+            );
+        }
+    }
+
     let url = format!("{}/{}", cfg.base_url.trim_end_matches('/'), filename);
     let agent = ureq::AgentBuilder::new()
+        .redirects(0)
         .timeout_connect(Duration::from_secs(15))
         .timeout_read(Duration::from_secs(60))
         .build();
@@ -1983,6 +2656,13 @@ pub(crate) fn fetch_or_read_paper(
         return PaperOutcome::UpstreamError(
             "upstream response did not begin with %PDF- magic header".to_string(),
         );
+    }
+    if let Some(want_sha) = expected_sha256 {
+        use sha2::{Digest, Sha256};
+        let got = format!("{:x}", Sha256::digest(&bytes));
+        if got != want_sha {
+            return PaperOutcome::UpstreamError("upstream PDF SHA-256 mismatch".to_string());
+        }
     }
 
     // Best-effort atomic cache write into <papers_dir>/<filename>.
@@ -2222,15 +2902,26 @@ mod tests {
             "expected 403 Forbidden for unindexed file, got {unindexed:?}"
         );
 
-        // Indexed and cached valid PDF -> 200 Pdf.
+        // Indexed and cached valid PDF -> 200 PdfPath.
         match fetch_or_read_paper(&dir, "Ohayon_2017.pdf", None) {
-            PaperOutcome::Pdf(bytes) => assert_eq!(bytes, valid_pdf),
-            other => panic!("expected Pdf bytes, got {other:?}"),
+            PaperOutcome::PdfPath(p) => assert_eq!(std::fs::read(p).unwrap(), valid_pdf),
+            other => panic!("expected PdfPath, got {other:?}"),
         }
 
         let idx_resp = read_papers_index_response(&dir);
         assert_eq!(idx_resp["available"], true);
         assert_eq!(idx_resp["papers"].as_array().unwrap().len(), 1);
+
+        // Missing index.json must fail closed (403 Forbidden)!
+        let _ = std::fs::remove_file(dir.join("index.json"));
+        assert!(matches!(
+            fetch_or_read_paper(&dir, "Ohayon_2017.pdf", None),
+            PaperOutcome::Forbidden(_)
+        ));
+        assert!(matches!(
+            fetch_or_read_paper(&dir, "-evil.pdf", None),
+            PaperOutcome::BadRequest(_)
+        ));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2317,6 +3008,80 @@ mod tests {
         }
 
         server.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn import_db_rejects_triggers_unexpected_tables_and_downgrades() {
+        let dir = std::env::temp_dir().join(format!("oura-import-sec-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("oura.db");
+        {
+            let _ = oura_store::storage::Store::open(&db).unwrap();
+            let c = rusqlite::Connection::open(&db).unwrap();
+            c.execute(
+                "INSERT INTO events (serial, tag, name, ring_timestamp, body, decoded_json, captured_unix)
+                 VALUES ('S1', 66, 'time_sync', 0, X'00', '{}', 100),
+                        ('S1', 66, 'time_sync', 10, X'01', '{}', 110)",
+                [],
+            ).unwrap();
+        }
+        // 1) Downgrade (1 event < 2 events) rejected without force
+        let smaller = dir.join("smaller.db");
+        {
+            let _ = oura_store::storage::Store::open(&smaller).unwrap();
+            let c = rusqlite::Connection::open(&smaller).unwrap();
+            c.execute(
+                "INSERT INTO events (serial, tag, name, ring_timestamp, body, decoded_json, captured_unix)
+                 VALUES ('S1', 66, 'time_sync', 0, X'00', '{}', 100)",
+                [],
+            ).unwrap();
+        }
+        let s_bytes = std::fs::read(&smaller).unwrap();
+        assert!(import_db_bytes(&db, &s_bytes, false).is_err(), "downgrade must be rejected");
+
+        // 2) Planted trigger rejected even with force=true
+        let evil = dir.join("evil.db");
+        std::fs::copy(&db, &evil).unwrap();
+        {
+            let c = rusqlite::Connection::open(&evil).unwrap();
+            c.execute_batch("CREATE TRIGGER pwn AFTER INSERT ON events BEGIN SELECT 1; END;").unwrap();
+        }
+        let e_bytes = std::fs::read(&evil).unwrap();
+        assert!(import_db_bytes(&db, &e_bytes, true).is_err(), "trigger must be rejected");
+
+        // 3) Unexpected view rejected
+        let evil_v = dir.join("evil_v.db");
+        std::fs::copy(&db, &evil_v).unwrap();
+        {
+            let c = rusqlite::Connection::open(&evil_v).unwrap();
+            c.execute_batch("CREATE VIEW bad_view AS SELECT * FROM events;").unwrap();
+        }
+        let ev_bytes = std::fs::read(&evil_v).unwrap();
+        assert!(import_db_bytes(&db, &ev_bytes, true).is_err(), "unexpected view must be rejected");
+
+        // 4) Incremental delta merge/export/watermark deduplicates cleanly
+        let src = dir.join("src.db");
+        std::fs::copy(&db, &src).unwrap();
+        {
+            let c = rusqlite::Connection::open(&src).unwrap();
+            c.execute(
+                "INSERT INTO events (serial, tag, name, ring_timestamp, body, decoded_json, captured_unix)
+                 VALUES ('S1', 66, 'time_sync', 20, X'02', '{}', 120)",
+                [],
+            ).unwrap();
+        }
+        let delta = events_delta_export(&src, 0, 0, 100).unwrap();
+        assert_eq!(delta["events"].as_array().unwrap().len(), 3);
+        let merged = events_delta_merge(&db, &delta.to_string()).unwrap();
+        assert_eq!(merged["inserted_events"], 1);
+        assert_eq!(merged["duplicate_events"], 2);
+        assert_eq!(merged["total_events"], 3);
+        let wm = events_watermark(&db).unwrap();
+        assert_eq!(wm["total_events"], 3);
+        assert_eq!(wm["last_captured_unix"], 120);
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

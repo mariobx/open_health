@@ -189,7 +189,6 @@ fun DataHubScreen(
 private enum class DataTileGlyph {
     TRENDS,
     AGGREGATIONS,
-    RESEARCH_LAB,
     DNA_LAB,
     ALL_DAYS,
     SLEEP_DEBT,
@@ -339,35 +338,6 @@ private fun DataTileIcon(
                 drawLine(color, center, Offset(center.x, center.y - radius * 0.52f), strokePx, StrokeCap.Round)
                 drawLine(color, center, Offset(center.x + radius * 0.46f, center.y + radius * 0.18f), strokePx, StrokeCap.Round)
                 drawCircle(color, radius = 1.2.dp.toPx(), center = center)
-            }
-
-            DataTileGlyph.RESEARCH_LAB -> {
-                // Clean L-axes + diagonal identity line + Poincaré scatter cluster
-                val axes = Path().apply {
-                    moveTo(w * 0.14f, h * 0.14f)
-                    lineTo(w * 0.14f, h * 0.86f)
-                    lineTo(w * 0.86f, h * 0.86f)
-                }
-                drawPath(axes, color = color.copy(alpha = 0.65f), style = stroke)
-                drawLine(
-                    color = color.copy(alpha = 0.30f),
-                    start = Offset(w * 0.22f, h * 0.78f),
-                    end = Offset(w * 0.82f, h * 0.18f),
-                    strokeWidth = 0.9.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.5f, 2.5f)),
-                )
-                val dotRadius = 1.4.dp.toPx()
-                val pts = listOf(
-                    Offset(w * 0.36f, h * 0.62f),
-                    Offset(w * 0.46f, h * 0.50f),
-                    Offset(w * 0.54f, h * 0.58f),
-                    Offset(w * 0.60f, h * 0.38f),
-                    Offset(w * 0.70f, h * 0.42f),
-                    Offset(w * 0.44f, h * 0.68f),
-                )
-                for (pt in pts) {
-                    drawCircle(color = color, radius = dotRadius, center = pt)
-                }
             }
 
             DataTileGlyph.DNA_LAB -> {

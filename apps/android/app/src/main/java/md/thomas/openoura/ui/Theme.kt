@@ -134,12 +134,12 @@ private val DarkColors = ObsColors(
 )
 
 private val NightSpecObsColors = ObsColors(
-    paper = Color(0xFF000000),
+    paper = Color(0xFF0A101B),
     ink = Color(0xFFF6ECE7),
     ink2 = Color(0xFFF2F3F5),
     muted = Color(0xFF9FA7B8),
     link = Color(0xFF6FCBFF),
-    rule = Color(0xFF32353B),
+    rule = Color(0x14FFFFFF),
     chart = Color(0xFF6FCBFF),
     good = Color(0xFF6FCBFF),
     bad = Color(0xFFEEA62F),
@@ -148,19 +148,19 @@ private val NightSpecObsColors = ObsColors(
     light = Color(0xFF448DC2),
     rem = Color(0xFF6FCBFF),
     wake = Color(0xFFF2F3F5),
-    surface = Color(0xFF19191C),
-    surfaceElevated = Color(0xFF222428),
-    navGlass = Color(0xFF000000),
+    surface = Color(0xFF17202E),
+    surfaceElevated = Color(0xFF1B2636),
+    navGlass = Color(0xF00D1420),
     accentSleep = Color(0xFF448DC2),
     accentReadiness = Color(0xFF6FCBFF),
     accentActivity = Color(0xFF0EE8EB),
     accentStress = Color(0xFFEEA62F),
     accentRestorative = Color(0xFF6FCBFF),
     accentAction = Color(0xFF6FCBFF),
-    heroTop = Color(0xFF151619),
-    heroBottom = Color(0xFF000000),
-    borderGlow = Color(0xFF32353B),
-    borderGlowBottom = Color(0xFF222428),
+    heroTop = Color(0xFF0F1827),
+    heroBottom = Color(0xFF090E17),
+    borderGlow = Color(0x28FFFFFF),
+    borderGlowBottom = Color(0x14FFFFFF),
 )
 
 val LocalObsColors = staticCompositionLocalOf { LightColors }
@@ -181,7 +181,7 @@ object Obs {
     val prose = FontFamily.SansSerif
 
     val cardRadius = 10.dp
-    val nightSpecCardRadius = 12.dp
+    val nightSpecCardRadius = 18.dp
     val cardPadding = 18.dp
 }
 

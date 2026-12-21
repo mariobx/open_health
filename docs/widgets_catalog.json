@@ -26,9 +26,7 @@
                 "Watson 2015",
                 "Tudor-Locke 2011"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/tudor-locke_2011_pmc3197470.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "overview:vitals",
@@ -56,10 +54,7 @@
                 "Maijala 2019",
                 "Gries & Brooks 1996"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/ostchega_2011.pdf",
-                "Documents/OpenHealth-Papers/maijala_2019_pmc6883568.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "overview:digest",
@@ -104,9 +99,7 @@
                 "Arterial Stiffness Collab 2010",
                 "Kaminsky 2015"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/arterial_stiffness_collab_2010_pmc2948201.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "overview:device_summary",
@@ -281,9 +274,7 @@
                 "Lomb 1976",
                 "Task Force 1996"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/lomb_1976.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "heart:dfa_alpha1",
@@ -305,9 +296,7 @@
                 "Peng 1995",
                 "Gronwald 2020"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/gronwald_2020.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "heart:prsa_dc_ac",
@@ -351,9 +340,7 @@
             "citationKeys": [
                 "Ostchega 2011"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/ostchega_2011.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "heart:nocturnal_dip",
@@ -400,9 +387,7 @@
                 "Trinder 2001",
                 "Boudreau 2013"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/boudreau_2013.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "heart:vo2max_fitness",
@@ -450,9 +435,7 @@
             "citationKeys": [
                 "Arterial Stiffness Collab 2010"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/arterial_stiffness_collab_2010_pmc2948201.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "heart:nocturnal_hrv_curve",
@@ -476,10 +459,7 @@
                 "Shaffer & Ginsberg 2017",
                 "Herzig 2018"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/shaffer_ginsberg_2017.pdf",
-                "Documents/OpenHealth-Papers/herzig_2018.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "heart:aerobic_efficiency",
@@ -503,9 +483,7 @@
                 "Coyle & González-Alonso 2001",
                 "Spathis 2022"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/spathis_2022.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "sleep:sleep_duration_need",
@@ -551,9 +529,7 @@
             "citationKeys": [
                 "Kitamura 2016"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/kitamura_2016.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "sleep:sleep_duration_spread",
@@ -666,9 +642,7 @@
             "citationKeys": [
                 "Phillips 2017"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/phillips_2017.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "sleep:sleep_efficiency",
@@ -862,9 +836,7 @@
                 "Bianchi 2010",
                 "Dijk 2009"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/bianchi_2010.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "sleep:overnight_restlessness",
@@ -956,9 +928,7 @@
                 "Stamatakis 2022",
                 "Ainsworth 2011"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/stamatakis_2022.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "activity:activity_steps_tier",
@@ -982,9 +952,7 @@
                 "Tudor-Locke 2011",
                 "Saint-Maurice 2020"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/tudor-locke_2011_pmc3197470.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "activity:activity_distance_miles",
@@ -1007,9 +975,7 @@
                 "Tudor-Locke 2011",
                 "Saint-Maurice 2020"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/tudor-locke_2011_pmc3197470.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "activity:activity_energy_pal",
@@ -1032,9 +998,7 @@
                 "FAO/WHO/UNU 2004",
                 "Ainsworth 2011"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/fao_who_unu_2004.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "activity:activity_streaks_bests",
@@ -1058,9 +1022,7 @@
                 "Tudor-Locke 2011",
                 "Saint-Maurice 2020"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/tudor-locke_2011_pmc3197470.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "activity:activity_intensity_zones",
@@ -1105,9 +1067,7 @@
                 "Bull 2020",
                 "IPAQ 2003"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/bull_2020_pmc7719906.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "activity:activity_peak_mx",
@@ -1128,9 +1088,7 @@
             "citationKeys": [
                 "Rowlands 2019"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/rowlands_2019_pmc6895365.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "activity:activity_sitting_bouts",
@@ -1154,9 +1112,7 @@
                 "Tremblay 2017",
                 "Diaz 2017"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/tremblay_2017_pmc5466781.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "activity:activity_active_hours",
@@ -1180,9 +1136,7 @@
                 "Ainsworth 2011",
                 "Tremblay 2017"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/tremblay_2017_pmc5466781.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "activity:activity_workouts",
@@ -1204,9 +1158,7 @@
                 "Bull 2020",
                 "Ainsworth 2011"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/bull_2020_pmc7719906.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "activity:intraday_pace_cone",
@@ -1230,9 +1182,7 @@
                 "Saint-Maurice 2020",
                 "Tudor-Locke 2011"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/tudor-locke_2011_pmc3197470.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "recovery:open_readiness",
@@ -1279,9 +1229,7 @@
                 "Plews 2013",
                 "Buchheit 2014"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/buchheit_2014.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "recovery:hrv_cv_stability",
@@ -1322,9 +1270,7 @@
             "citationKeys": [
                 "Buchheit 2014"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/buchheit_2014.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "recovery:autonomic_quadrant",
@@ -1367,9 +1313,7 @@
                 "Gabbett 2016",
                 "Williams 2017"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/gabbett_2016_pmc4789704.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "recovery:foster_monotony_strain",
@@ -1507,9 +1451,7 @@
                 "Plews 2013",
                 "Kellmann 2018"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/kellmann_2018_pmid29345524.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "recovery:daytime_restorative_ribbon",
@@ -1536,10 +1478,7 @@
                 "Kistler 1998",
                 "Shaffer & Ginsberg 2017"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/verkuil_2016_pmc5054058.pdf",
-                "Documents/OpenHealth-Papers/shaffer_ginsberg_2017.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "recovery:training_quadrant_trail",
@@ -1563,9 +1502,7 @@
                 "Impellizzeri 2019",
                 "Kellmann 2018"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/kellmann_2018_pmid29345524.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "body:body_live_skin_temp",
@@ -1611,9 +1548,7 @@
                 "Kräuchi 2007",
                 "Harding 2019"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/harding_2019.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "body:body_nightly_temp_deviation",
@@ -1634,9 +1569,7 @@
             "citationKeys": [
                 "Mason 2022"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/mason_2022.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "body:body_thermal_stability",
@@ -1658,10 +1591,7 @@
                 "Maijala 2019",
                 "Mason 2022"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/maijala_2019_pmc6883568.pdf",
-                "Documents/OpenHealth-Papers/mason_2022.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "body:body_overnight_temp_curve",
@@ -1684,9 +1614,7 @@
                 "Kräuchi 2007",
                 "Harding 2019"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/harding_2019.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "body:body_respiratory_rate",
@@ -1708,9 +1636,7 @@
                 "Natarajan 2021",
                 "Chourpiliadis 2023"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/natarajan_2021.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "body:body_respiratory_stability",
@@ -1732,10 +1658,7 @@
                 "Miller 2020",
                 "Natarajan 2021"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/miller_2020.pdf",
-                "Documents/OpenHealth-Papers/natarajan_2021.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "body:body_spo2_summary",
@@ -1805,10 +1728,7 @@
                 "Radin 2020",
                 "Mason 2022"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/mishra_2020.pdf",
-                "Documents/OpenHealth-Papers/mason_2022.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "body:body_mass_range",
@@ -1883,9 +1803,7 @@
                 "Watson 1980",
                 "Deurenberg 1991"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/deurenberg_1991.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "rhythm:hr_clock",
@@ -1907,10 +1825,7 @@
                 "Bowman 2021",
                 "Ostchega 2011"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/bowman_2021_pmc8462795.pdf",
-                "Documents/OpenHealth-Papers/ostchega_2011.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "rhythm:activity_clock",
@@ -1932,9 +1847,7 @@
                 "Feng 2023",
                 "Ainsworth 2011"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/feng_2023.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "rhythm:temp_clock",
@@ -1957,9 +1870,7 @@
                 "Kräuchi 2007",
                 "Harding 2019"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/harding_2019.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "rhythm:activity_cosinor",
@@ -1981,9 +1892,7 @@
                 "Refinetti 2007",
                 "Cornelissen 2014"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/cornelissen_2014_pmc3991883.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "rhythm:hr_cosinor",
@@ -2006,9 +1915,7 @@
                 "Refinetti 2007",
                 "Bowman 2021"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/bowman_2021_pmc8462795.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "rhythm:biphasic_rhythm",
@@ -2030,9 +1937,7 @@
                 "Cornelissen 2014",
                 "Monk 2005"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/cornelissen_2014_pmc3991883.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "rhythm:phase_alignment",
@@ -2079,9 +1984,7 @@
                 "Van Someren 1999",
                 "Witting 1990"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/witting_1990_pmid2322616.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "rhythm:is_iv_stability",
@@ -2195,10 +2098,7 @@
                 "Windred 2024",
                 "Tudor-Locke 2011"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/windred_2024_pmc10782501.pdf",
-                "Documents/OpenHealth-Papers/tudor-locke_2011_pmc3197470.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "rhythm:weekday_vs_weekend",
@@ -2221,9 +2121,7 @@
                 "Wittmann 2006",
                 "Phillips 2017"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/phillips_2017.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "rhythm:polar_energy_rose",
@@ -2248,9 +2146,7 @@
                 "Refinetti 2007",
                 "Windred 2024"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/windred_2024_pmc10782501.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "rhythm:consistency_calendar_grid",
@@ -2276,10 +2172,7 @@
                 "Phillips 2017",
                 "Windred 2024"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/phillips_2017.pdf",
-                "Documents/OpenHealth-Papers/windred_2024_pmc10782501.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "links:links_strongest",
@@ -2302,9 +2195,7 @@
                 "Benjamini & Hochberg 1995",
                 "Spearman 1904"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/benjamini_hochberg_1995.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "links:links_matrix",
@@ -2600,9 +2491,7 @@
                 "Kräuchi 2007",
                 "Harding 2019"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/harding_2019.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "links:bedtime_sweet_spot",
@@ -2624,9 +2513,7 @@
                 "Lavie 1986",
                 "Nikbakhtian 2021"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/nikbakhtian_2021_pmc9708010.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "ring:ring_battery_drain",
@@ -2734,9 +2621,7 @@
                 "Orphanidou 2015",
                 "Lipponen 2019"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/orphanidou_2015.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "ring:ring_feature_sessions",
@@ -2904,9 +2789,7 @@
                 "Plews 2013",
                 "Shaffer & Ginsberg 2017"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/shaffer_ginsberg_2017.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "trend:resting_hr",
@@ -2928,10 +2811,7 @@
                 "Ostchega 2011",
                 "Buchheit 2014"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/ostchega_2011.pdf",
-                "Documents/OpenHealth-Papers/buchheit_2014.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "trend:sleep_duration",
@@ -2997,10 +2877,7 @@
                 "Maijala 2019",
                 "Mason 2022"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/maijala_2019_pmc6883568.pdf",
-                "Documents/OpenHealth-Papers/mason_2022.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "trend:blood_oxygen",
@@ -3044,9 +2921,7 @@
                 "Tudor-Locke 2011",
                 "Saint-Maurice 2020"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/tudor-locke_2011_pmc3197470.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "trend:distance_mi",
@@ -3067,9 +2942,7 @@
             "citationKeys": [
                 "Tudor-Locke 2011"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/tudor-locke_2011_pmc3197470.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "trend:active_calories",
@@ -3091,9 +2964,7 @@
                 "Ainsworth 2011",
                 "FAO/WHO/UNU 2004"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/fao_who_unu_2004.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "dna:coverage",
@@ -3160,9 +3031,7 @@
                 "Lee 2022",
                 "Johnson 2017"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/johnson_2017_pmc5546947.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "dna:nutrigenomics",
@@ -3186,9 +3055,7 @@
                 "Jiang 2018",
                 "Feder 1996"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/jiang_2018.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "dna:athletic",
@@ -3210,9 +3077,7 @@
             "citationKeys": [
                 "Ma et al. 2013"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/ma_et_al_2013.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "dna:sleep",
@@ -3235,10 +3100,7 @@
                 "Jones et al. 2019",
                 "Lane et al. 2016"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/jones_et_al_2019.pdf",
-                "Documents/OpenHealth-Papers/lane_et_al_2016.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "dna:cardio",
@@ -3262,9 +3124,7 @@
                 "Clarke 2009",
                 "Helgadottir 2007"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/clarke_2009_pmid20032323.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "dna:neuro",
@@ -3311,9 +3171,7 @@
                 "Silva 2020",
                 "WTCCC 2007"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/wtccc_2007.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "dna:sensory",
@@ -3357,9 +3215,7 @@
             "citationKeys": [
                 "Lambert et al. 2021"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/lambert_et_al_2021.pdf"
-            ]
+            "opencloudPapers": []
         },
         {
             "id": "dna:dna_ring_synergy",
@@ -3387,12 +3243,7 @@
                 "Gonzales 2023",
                 "Feng 2023"
             ],
-            "opencloudPapers": [
-                "Documents/OpenHealth-Papers/jones_et_al_2019.pdf",
-                "Documents/OpenHealth-Papers/dashti_2019.pdf",
-                "Documents/OpenHealth-Papers/gonzales_2023.pdf",
-                "Documents/OpenHealth-Papers/feng_2023.pdf"
-            ]
+            "opencloudPapers": []
         }
     ]
 }

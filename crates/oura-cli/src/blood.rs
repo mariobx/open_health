@@ -335,20 +335,46 @@ fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 fn extract_pdf_text(path: &Path) -> Result<String> {
-    let out = Command::new("pdftotext")
+    const MAX_STDOUT_BYTES: usize = 2 * 1024 * 1024;
+    const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+    let mut child = Command::new("pdftotext")
         .arg("-layout")
+        .arg("--")
         .arg(path)
         .arg("-")
-        .output()
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .with_context(|| "running pdftotext -layout (install poppler if missing)")?;
-    if !out.status.success() {
-        return Err(anyhow!(
-            "pdftotext failed for {}: {}",
-            path.display(),
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
+    let mut stdout = child.stdout.take().ok_or_else(|| anyhow!("pdftotext stdout missing"))?;
+    let reader_handle = std::thread::spawn(move || -> Result<Vec<u8>> {
+        use std::io::Read;
+        let mut buf = Vec::new();
+        stdout.by_ref().take((MAX_STDOUT_BYTES + 1) as u64).read_to_end(&mut buf)?;
+        Ok(buf)
+    });
+    let deadline = std::time::Instant::now() + TIMEOUT;
+    let status = loop {
+        if let Some(st) = child.try_wait()? {
+            break st;
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(anyhow!("pdftotext timed out for {}", path.display()));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    };
+    let bytes = reader_handle
+        .join()
+        .map_err(|_| anyhow!("pdftotext stdout reader panicked"))??;
+    if bytes.len() > MAX_STDOUT_BYTES {
+        return Err(anyhow!("pdftotext output exceeded 2 MiB limit for {}", path.display()));
     }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    if !status.success() {
+        return Err(anyhow!("pdftotext failed for {}", path.display()));
+    }
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 fn parse_pdf(path: &Path) -> Result<ParsedReport> {
@@ -367,10 +393,7 @@ fn parse_pdf(path: &Path) -> Result<ParsedReport> {
     if collection_date == "unknown" {
         warnings.push("collection date not found".to_string());
     }
-    let mut markers = parse_markers(&text, &mut warnings);
-    if markers.len() < MIN_EXPECTED_MARKERS {
-        merge_fallback_markers(&mut markers, llm_fallback_markers(&text, &mut warnings));
-    }
+    let markers = parse_markers(&text, &mut warnings);
     let status = if markers.len() >= MIN_EXPECTED_MARKERS {
         "ok"
     } else {
@@ -406,11 +429,13 @@ fn detect_lab(text: &str) -> String {
 }
 
 fn collection_date(text: &str) -> Option<String> {
-    let syn = Regex::new(r"Data Colheita\s+(\d{2})-(\d{2})-(\d{4})").unwrap();
+    static SYN_RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static CUF_RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let syn = SYN_RE.get_or_init(|| Regex::new(r"Data Colheita\s+(\d{2})-(\d{2})-(\d{4})").unwrap());
     if let Some(c) = syn.captures(text) {
         return Some(format!("{}-{}-{}", &c[3], &c[2], &c[1]));
     }
-    let cuf = Regex::new(r"Data de inscrição:\s*(\d{2})/(\d{2})/(\d{4})").unwrap();
+    let cuf = CUF_RE.get_or_init(|| Regex::new(r"Data de inscrição:\s*(\d{2})/(\d{2})/(\d{4})").unwrap());
     if let Some(c) = cuf.captures(text) {
         return Some(format!("{}-{}-{}", &c[3], &c[2], &c[1]));
     }
@@ -418,7 +443,8 @@ fn collection_date(text: &str) -> Option<String> {
 }
 
 fn date_from_filename(name: &str) -> Option<String> {
-    let re = Regex::new(r"(\d{2})-(\d{2})-(\d{4})").unwrap();
+    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r"(\d{2})-(\d{2})-(\d{4})").unwrap());
     let c = re.captures(name)?;
     Some(format!("{}-{}-{}", &c[3], &c[2], &c[1]))
 }
@@ -460,113 +486,13 @@ fn parse_markers(text: &str, warnings: &mut Vec<String>) -> Vec<ParsedMarker> {
     out.into_values().collect()
 }
 
-fn merge_fallback_markers(markers: &mut Vec<ParsedMarker>, fallback: Vec<ParsedMarker>) {
-    for row in fallback {
-        if !markers.iter().any(|m| m.key == row.key) {
-            markers.push(row);
-        }
-    }
-}
-
-fn llm_fallback_markers(text: &str, warnings: &mut Vec<String>) -> Vec<ParsedMarker> {
-    let Ok(key) = std::env::var("AGENT_BACKEND_API_KEY") else {
-        warnings.push(
-            "deterministic parse was sparse; AGENT_BACKEND_API_KEY not set for fallback normalizer"
-                .to_string(),
-        );
-        return Vec::new();
-    };
-    let candidates = fallback_candidate_lines(text);
-    if candidates.is_empty() {
-        return Vec::new();
-    }
-    let allowed: Vec<&str> = marker_defs().iter().map(|d| d.key).collect();
-    let prompt = format!(
-        "Extract blood test marker rows from these pdftotext lines. Return strict JSON only, no prose, shaped as {{\"markers\":[{{\"key\":\"ldl\",\"raw_name\":\"...\",\"value\":158.0,\"unit\":\"mg/dL\",\"ref_low\":null,\"ref_high\":116.0,\"ref_text\":\"< 116\"}}]}}. Allowed keys: {}. Omit rows without a numeric result.\n\n{}",
-        allowed.join(", "),
-        candidates.join("\n")
-    );
-    let body = json!({
-        "messages": [
-            { "role": "system", "content": "You normalize lab PDF text into strict JSON." },
-            { "role": "user", "content": prompt }
-        ],
-        "response_format": { "type": "json_object" }
-    });
-    let auth = format!("Bearer {key}");
-    let resp = ureq::post("https://agent-backend.thomas.md/v1")
-        .set("Authorization", &auth)
-        .set("Content-Type", "application/json")
-        .send_string(&body.to_string());
-    let text = match resp {
-        Ok(r) => match r.into_string() {
-            Ok(s) => s,
-            Err(e) => {
-                warnings.push(format!(
-                    "fallback normalizer response could not be read: {e}"
-                ));
-                return Vec::new();
-            }
-        },
-        Err(e) => {
-            warnings.push(format!("fallback normalizer failed: {e}"));
-            return Vec::new();
-        }
-    };
-    parse_llm_marker_json(&text, warnings)
-}
-
-fn fallback_candidate_lines(text: &str) -> Vec<String> {
-    text.lines()
-        .filter_map(|line| {
-            let (name, cells) = split_result_line(line)?;
-            (cells.iter().any(|c| parse_value_unit(c).is_some()) && !looks_like_header(&name))
-                .then(|| line.trim().to_string())
-        })
-        .take(120)
-        .collect()
-}
-
-fn parse_llm_marker_json(text: &str, warnings: &mut Vec<String>) -> Vec<ParsedMarker> {
-    let parsed: Value = match serde_json::from_str(text) {
-        Ok(v) => v,
-        Err(e) => {
-            warnings.push(format!("fallback normalizer did not return JSON: {e}"));
-            return Vec::new();
-        }
-    };
-    let defs = marker_defs();
-    let Some(rows) = parsed["markers"].as_array() else {
-        warnings.push("fallback normalizer JSON had no markers array".to_string());
-        return Vec::new();
-    };
-    rows.iter()
-        .filter_map(|r| {
-            let key = r["key"].as_str()?;
-            let def = defs.iter().find(|d| d.key == key)?;
-            let value = r["value"].as_f64()?;
-            Some(ParsedMarker {
-                key: key.to_string(),
-                raw_name: r["raw_name"].as_str().unwrap_or(def.name).to_string(),
-                value,
-                unit: r["unit"].as_str().unwrap_or(def.unit).to_string(),
-                low: r["ref_low"].as_f64().or(def.low),
-                high: r["ref_high"].as_f64().or(def.high),
-                ref_text: r["ref_text"]
-                    .as_str()
-                    .map(str::to_string)
-                    .or_else(|| def.ref_text.map(str::to_string)),
-            })
-        })
-        .collect()
-}
-
 fn split_result_line(line: &str) -> Option<(String, Vec<String>)> {
+    static SPLITTER: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     let line = line.trim();
     if line.is_empty() || line.starts_with("Mét.:") || line.starts_with("Met.:") {
         return None;
     }
-    let splitter = Regex::new(r"\s{2,}").unwrap();
+    let splitter = SPLITTER.get_or_init(|| Regex::new(r"\s{2,}").unwrap());
     let parts: Vec<String> = splitter
         .split(line)
         .map(clean_cell)
@@ -663,7 +589,8 @@ fn parse_cells(cells: &[String], def: MarkerDef) -> Option<ParsedCells> {
 }
 
 fn parse_value_unit(s: &str) -> Option<(f64, String, usize)> {
-    let re = Regex::new(r"(?i)^\s*(?:[<>]=?\s*)?(\d+(?:[.,]\d+)?)\s*(.*?)\s*$").unwrap();
+    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r"(?i)^\s*(?:[<>]=?\s*)?(\d+(?:[.,]\d+)?)\s*(.*?)\s*$").unwrap());
     let c = re.captures(s)?;
     let value = c[1].replace(',', ".").parse().ok()?;
     let unit = c
@@ -678,15 +605,17 @@ fn is_ref_cell(s: &str) -> bool {
 }
 
 fn parse_ref(s: &str) -> Option<(Option<f64>, Option<f64>, String)> {
+    static RANGE_RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static CMP_RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     let s = s.trim();
     let norm = s.replace(',', ".");
-    let range = Regex::new(r"(?i)(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)").unwrap();
+    let range = RANGE_RE.get_or_init(|| Regex::new(r"(?i)(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)").unwrap());
     if let Some(c) = range.captures(&norm) {
         let l = c[1].parse().ok()?;
         let h = c[2].parse().ok()?;
         return Some((Some(l), Some(h), format!("{} - {}", trim(l), trim(h))));
     }
-    let cmp = Regex::new(r"(?i)(<=|>=|<|>)\s*(\d+(?:\.\d+)?)").unwrap();
+    let cmp = CMP_RE.get_or_init(|| Regex::new(r"(?i)(<=|>=|<|>)\s*(\d+(?:\.\d+)?)").unwrap());
     if let Some(c) = cmp.captures(&norm) {
         let op = &c[1];
         let v: f64 = c[2].parse().ok()?;
@@ -890,12 +819,17 @@ pub fn import_dir() -> Value {
 }
 
 /// `POST /api/blood/import {"path": "/path/to/report.pdf"}`.
-pub fn import_path(path: &str) -> Value {
+/// Strictly confined to the configured `blood_dir()` (no traversal, no symlinks).
+pub fn import_path(raw_path: &str) -> Value {
     let Some(dir) = blood_dir() else {
         return json!({ "ok": false, "message": "no blood directory configured; pass --blood-files DIR" });
     };
-    let path = expand_tilde(PathBuf::from(path));
-    if path
+    let canon_dir = match fs::canonicalize(&dir) {
+        Ok(d) => d,
+        Err(e) => return json!({ "ok": false, "message": format!("blood directory unreadable: {e}") }),
+    };
+    let expanded = expand_tilde(PathBuf::from(raw_path));
+    if expanded
         .extension()
         .and_then(|s| s.to_str())
         .map(|s| s.eq_ignore_ascii_case("pdf"))
@@ -903,7 +837,21 @@ pub fn import_path(path: &str) -> Value {
     {
         return json!({ "ok": false, "message": "expected a PDF path" });
     }
-    match import_path_at(&dir, &path) {
+    let meta = match fs::symlink_metadata(&expanded) {
+        Ok(m) => m,
+        Err(_) => return json!({ "ok": false, "message": "PDF file not found" }),
+    };
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return json!({ "ok": false, "message": "symlinks and non-files are forbidden" });
+    }
+    let canon_target = match fs::canonicalize(&expanded) {
+        Ok(t) => t,
+        Err(_) => return json!({ "ok": false, "message": "invalid PDF path" }),
+    };
+    if !canon_target.starts_with(&canon_dir) {
+        return json!({ "ok": false, "message": "path must reside inside the configured blood directory" });
+    }
+    match import_path_at(&canon_dir, &canon_target) {
         Ok(v) => v,
         Err(e) => json!({ "ok": false, "message": e.to_string() }),
     }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,9 +20,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,9 +79,16 @@ fun NightSpecTodayScreen(
     onOpenPillar: (NightSpecPillar, String?) -> Unit,
     onOpenDayReport: (String, Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    selectedDayOverride: String? = null,
+    onSelectedDayChange: ((String) -> Unit)? = null,
 ) {
     val summary = vm.summary
-    var selectedDayOverride by remember { mutableStateOf<String?>(null) }
+    var localSelectedDay by remember { mutableStateOf<String?>(null) }
+    val effectiveSelectedDay = selectedDayOverride ?: localSelectedDay
+    val updateSelectedDay: (String) -> Unit = { day ->
+        localSelectedDay = day
+        onSelectedDayChange?.invoke(day)
+    }
     var activeModalSeries by remember { mutableStateOf<AllTimeSeriesData?>(null) }
 
     val cardCtx = remember(summary, vm.hourlyHrRaw, vm.quickRaw, vm.livePulse, vm.rawTelemetry, vm.rawEvents) {
@@ -91,35 +102,86 @@ fun NightSpecTodayScreen(
         )
     }
     val nowHour = remember { LocalTime.now().hour }
-    val snap = remember(cardCtx, selectedDayOverride, nowHour) {
+    val snap = remember(cardCtx, effectiveSelectedDay, nowHour) {
         buildNightSpecSnapshot(
             ctx = cardCtx,
-            selectedDay = selectedDayOverride,
+            selectedDay = effectiveSelectedDay,
             nowHour = nowHour,
         )
     }
 
-    LazyColumn(
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(NightSpecPalette.CanvasBlack),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .background(NightSpecPalette.backdropBrush()),
     ) {
-        item(key = "today_top_bar") {
-            NightSpecTopBar(
-                title = "Today",
-                syncBusy = syncBusy,
-                recentlySynced = recentlySynced,
-                syncPhaseText = syncPhaseText,
-                batteryPct = snap.batteryPct,
-                onToggleClassic = onToggleClassic,
-                onOpenSettings = onOpenSettings,
-                selectedDay = snap.selectedDay,
-                availableDays = snap.availableDays,
-                onSelectDay = { selectedDayOverride = it },
-            )
-        }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 84.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item(key = "today_top_bar") {
+                NightSpecTopBar(
+                    title = "Today",
+                    syncBusy = syncBusy,
+                    recentlySynced = recentlySynced,
+                    syncPhaseText = syncPhaseText,
+                    batteryPct = snap.batteryPct,
+                    onToggleClassic = onToggleClassic,
+                    onOpenSettings = onOpenSettings,
+                    selectedDay = snap.selectedDay,
+                    availableDays = snap.availableDays,
+                    onSelectDay = updateSelectedDay,
+                )
+            }
+
+            // Oura 4 circular score shortcut ribbon right below the clean 3-slot header
+            item(key = "oura_score_ribbon") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OuraScoreDial(
+                        score = snap.readiness.score,
+                        label = "Readiness",
+                        accent = NightSpecPalette.tierAccent(snap.readiness.tier),
+                        onClick = { onOpenPillar(NightSpecPillar.READINESS, snap.selectedDay) },
+                    )
+                    OuraScoreDial(
+                        score = snap.sleep.score,
+                        label = "Sleep",
+                        accent = NightSpecPalette.tierAccent(snap.sleep.tier),
+                        onClick = { onOpenPillar(NightSpecPillar.SLEEP, snap.selectedDay) },
+                    )
+                    OuraScoreDial(
+                        score = snap.activity.score,
+                        label = "Activity",
+                        accent = NightSpecPalette.Cyan,
+                        onClick = { onOpenPillar(NightSpecPillar.ACTIVITY, snap.selectedDay) },
+                    )
+                    OuraScoreDial(
+                        score = snap.daytimeHr.latestBpm?.roundToInt(),
+                        label = "Day HR",
+                        accent = NightSpecPalette.LightBlue,
+                        showCrown = false,
+                        onClick = {
+                            summary?.let { s ->
+                                activeModalSeries = SummaryAllTimeSeries.forTrend(s, TrendMetric.RESTING_HR)
+                            }
+                        },
+                    )
+                    OuraScoreDial(
+                        score = snap.batteryPct,
+                        label = "Ring %",
+                        accent = if ((snap.batteryPct ?: 100) <= 20) NightSpecPalette.Coral else NightSpecPalette.GrayLightest,
+                        showCrown = false,
+                        onClick = onOpenSettings,
+                    )
+                }
+            }
 
         // Low battery card matching `BatteryLowCardLoader` when <= 25%
         if (snap.batteryPct != null && snap.batteryPct <= 25) {
@@ -171,36 +233,6 @@ fun NightSpecTodayScreen(
             )
         }
 
-        // Quick Pillar Shortcuts Row
-        item(key = "pillar_shortcut_chips") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ShortcutScoreChip(
-                    title = "Readiness",
-                    score = snap.readiness.score,
-                    tier = snap.readiness.tier,
-                    onClick = { onOpenPillar(NightSpecPillar.READINESS, snap.selectedDay) },
-                    modifier = Modifier.weight(1f),
-                )
-                ShortcutScoreChip(
-                    title = "Sleep",
-                    score = snap.sleep.score,
-                    tier = snap.sleep.tier,
-                    onClick = { onOpenPillar(NightSpecPillar.SLEEP, snap.selectedDay) },
-                    modifier = Modifier.weight(1f),
-                )
-                ShortcutScoreChip(
-                    title = "Activity",
-                    score = snap.activity.score,
-                    tier = snap.activity.tier,
-                    onClick = { onOpenPillar(NightSpecPillar.ACTIVITY, snap.selectedDay) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-
         // Daily Pillar Snapshot Cards
         item(key = "readiness_snapshot") {
             PillarSnapshotCard(
@@ -235,31 +267,39 @@ fun NightSpecTodayScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .nightSpecCard()
-                    .clickable { onOpenPillar(NightSpecPillar.ACTIVITY, snap.selectedDay) },
+                    .nightSpecCard(onClick = { onOpenPillar(NightSpecPillar.ACTIVITY, snap.selectedDay) }),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Activity",
-                            fontFamily = Obs.prose,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = NightSpecPalette.CoolOffWhite,
-                        )
-                        Text(
-                            text = snap.activity.headline,
-                            fontFamily = Obs.mono,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = NightSpecPalette.tierAccent(snap.activity.tier),
-                            style = TABULAR,
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "Activity",
+                                fontFamily = Obs.serif,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = NightSpecPalette.CoolOffWhite,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = snap.activity.headline,
+                                fontFamily = Obs.mono,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = NightSpecPalette.tierAccent(snap.activity.tier),
+                                style = TABULAR,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                     NightSpecProvenancePill(
                         label = snap.activityDetail.stepsHonestyBadge,
@@ -276,19 +316,22 @@ fun NightSpecTodayScreen(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     MetricReadoutMini(
                         label = "Active burn",
                         value = snap.activityDetail.activeKcal?.let { "${it.roundToInt()} kcal" } ?: "n/a",
+                        modifier = Modifier.weight(1f),
                     )
                     MetricReadoutMini(
                         label = "Med + high",
                         value = "${snap.activityDetail.mediumMin + snap.activityDetail.highMin} min",
+                        modifier = Modifier.weight(1f),
                     )
                     MetricReadoutMini(
                         label = "Distance",
                         value = Units.fmtMiles(snap.activityDetail.distanceM),
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
@@ -304,16 +347,21 @@ fun NightSpecTodayScreen(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Top,
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         Text(
                             text = "Daytime Heart Rate & Stress",
-                            fontFamily = Obs.prose,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontFamily = Obs.serif,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Medium,
                             color = NightSpecPalette.CoolOffWhite,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         val latestStr = snap.daytimeHr.latestBpm?.let {
                             val clock = snap.daytimeHr.latestClockLabel?.let { c -> " at $c" } ?: ""
@@ -322,9 +370,11 @@ fun NightSpecTodayScreen(
                         Text(
                             text = "$latestStr · Restorative ${snap.daytimeHr.restorativeMin}m",
                             fontFamily = Obs.mono,
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             color = NightSpecPalette.LightBlue,
                             style = TABULAR,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
 
@@ -335,13 +385,15 @@ fun NightSpecTodayScreen(
                                 text = "↗ History",
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(NightSpecPalette.GrayDark)
-                                    .border(BorderStroke(1.dp, NightSpecPalette.GrayMedium), RoundedCornerShape(8.dp))
+                                    .background(NightSpecPalette.NightSpecSurfaceElevated)
+                                    .border(BorderStroke(0.5.dp, NightSpecPalette.NightSpecHairline), RoundedCornerShape(8.dp))
                                     .clickable { activeModalSeries = rhrSeries }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    .padding(horizontal = 9.dp, vertical = 5.dp),
                                 fontFamily = Obs.mono,
                                 fontSize = 10.sp,
                                 color = NightSpecPalette.LightBlue,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }
@@ -358,7 +410,7 @@ fun NightSpecTodayScreen(
             }
         }
 
-        // Daily Timeline Events Card
+        // Connected vertical Timeline rail matching Oura 4
         if (snap.timelineEvents.isNotEmpty()) {
             item(key = "daily_timeline_card") {
                 Column(
@@ -369,32 +421,47 @@ fun NightSpecTodayScreen(
                 ) {
                     Text(
                         text = "Timeline",
-                        fontFamily = Obs.prose,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontFamily = Obs.serif,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Medium,
                         color = NightSpecPalette.CoolOffWhite,
                     )
-                    for (ev in snap.timelineEvents) {
+                    snap.timelineEvents.forEachIndexed { idx, ev ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalAlignment = Alignment.Top,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Text(
                                 text = ev.clockHm,
                                 fontFamily = Obs.mono,
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = NightSpecPalette.LightBlue,
                                 style = TABULAR,
-                                modifier = Modifier.width(46.dp),
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.width(50.dp).padding(top = 2.dp),
                             )
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .background(NightSpecPalette.BlueMediumBedtime, CircleShape),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 5.dp)
+                                        .size(8.dp)
+                                        .background(NightSpecPalette.LightBlue, CircleShape),
+                                )
+                                if (idx < snap.timelineEvents.lastIndex) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(1.dp)
+                                            .height(34.dp)
+                                            .background(NightSpecPalette.NightSpecHairline),
+                                    )
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f).padding(bottom = if (idx < snap.timelineEvents.lastIndex) 8.dp else 0.dp),
+                            ) {
                                 Text(
                                     text = ev.title,
                                     fontFamily = Obs.prose,
@@ -413,6 +480,35 @@ fun NightSpecTodayScreen(
                     }
                 }
             }
+        }
+        } // end LazyColumn
+
+        // Floating `+` quick action FAB matching Oura 4
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 18.dp, bottom = 18.dp)
+                .size(50.dp)
+                .clip(CircleShape)
+                .background(NightSpecPalette.CoolOffWhite)
+                .clickable(role = Role.Button) {
+                    val s = summary
+                    if (s != null) {
+                        activeModalSeries = SummaryAllTimeSeries.forTrend(s, TrendMetric.RESTING_HR)
+                    } else {
+                        onOpenSettings()
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "+",
+                fontFamily = Obs.prose,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Light,
+                color = NightSpecPalette.NightSpecBackdropTop,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 
@@ -434,20 +530,19 @@ private fun InsightsPagedDeck(
 
     val pagerState = rememberPagerState(pageCount = { pages.size })
     val scope = rememberCoroutineScope()
-    val outerShape = RoundedCornerShape(14.dp)
+    val outerShape = RoundedCornerShape(18.dp)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(outerShape)
-            .background(NightSpecPalette.CanvasBlack)
-            .border(BorderStroke(1.dp, NightSpecPalette.GrayMedium), outerShape),
+            .background(NightSpecPalette.NightSpecSurfaceSlate)
+            .border(BorderStroke(0.5.dp, NightSpecPalette.NightSpecHairline), outerShape),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(NightSpecPalette.GrayDarkest)
-                .background(NightSpecPalette.insightsHeroScrimBrush())
+                .background(NightSpecPalette.NightSpecSurfaceElevated)
                 .padding(top = 14.dp, start = 16.dp, end = 16.dp, bottom = 10.dp),
         ) {
             HorizontalPager(
@@ -471,8 +566,8 @@ private fun InsightsPagedDeck(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -481,26 +576,32 @@ private fun InsightsPagedDeck(
                                 fontSize = 10.sp,
                                 letterSpacing = 1.sp,
                                 color = NightSpecPalette.LightBlue,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = page.title,
-                                fontFamily = Obs.prose,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontFamily = Obs.serif,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Medium,
                                 color = NightSpecPalette.CoolOffWhite,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Text(
                             text = "↗ All time",
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(NightSpecPalette.GrayDark)
-                                .border(BorderStroke(1.dp, NightSpecPalette.GrayMedium), RoundedCornerShape(8.dp))
+                                .background(NightSpecPalette.NightSpecSurfaceSlate)
+                                .border(BorderStroke(0.5.dp, NightSpecPalette.NightSpecHairline), RoundedCornerShape(8.dp))
                                 .clickable { onInspectDeckPage(page) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
                             fontFamily = Obs.mono,
                             fontSize = 10.sp,
                             color = NightSpecPalette.LightBlue,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
 
@@ -591,49 +692,6 @@ private fun InsightsPagedDeck(
 }
 
 @Composable
-private fun ShortcutScoreChip(
-    title: String,
-    score: Int?,
-    tier: NightSpecScoreTier,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val valid = NightSpecScoreTier.sanitizeScore1To100(score)
-    val accent = NightSpecPalette.tierAccent(tier)
-    Column(
-        modifier = modifier
-            .nightSpecCard(padding = 12.dp, radius = 12.dp)
-            .clickable(onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(
-            text = title.uppercase(Locale.US),
-            fontFamily = Obs.mono,
-            fontSize = 9.sp,
-            letterSpacing = 0.8.sp,
-            color = NightSpecPalette.GrayLightest,
-            maxLines = 1,
-        )
-        Text(
-            text = valid?.toString() ?: "Cal",
-            fontFamily = Obs.mono,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (valid != null) NightSpecPalette.WarmOffWhite else NightSpecPalette.GrayLightest,
-            style = TABULAR,
-        )
-        Text(
-            text = tier.label,
-            fontFamily = Obs.prose,
-            fontSize = 11.sp,
-            color = accent,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
 private fun PillarSnapshotCard(
     model: NightSpecPillarModel,
     historyLabel: String,
@@ -643,22 +701,26 @@ private fun PillarSnapshotCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .nightSpecCard()
-            .clickable(onClick = onOpenDetail),
+            .nightSpecCard(onClick = onOpenDetail),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
                     text = model.pillar.title,
-                    fontFamily = Obs.prose,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontFamily = Obs.serif,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Medium,
                     color = NightSpecPalette.CoolOffWhite,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = model.headline,
@@ -667,19 +729,23 @@ private fun PillarSnapshotCard(
                     fontWeight = FontWeight.SemiBold,
                     color = NightSpecPalette.tierAccent(model.tier),
                     style = TABULAR,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Text(
                 text = historyLabel,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .background(NightSpecPalette.GrayDark)
-                    .border(BorderStroke(1.dp, NightSpecPalette.GrayMedium), RoundedCornerShape(8.dp))
+                    .background(NightSpecPalette.NightSpecSurfaceElevated)
+                    .border(BorderStroke(0.5.dp, NightSpecPalette.NightSpecHairline), RoundedCornerShape(8.dp))
                     .clickable(onClick = onOpenHistory)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = 9.dp, vertical = 5.dp),
                 fontFamily = Obs.mono,
                 fontSize = 10.sp,
                 color = NightSpecPalette.LightBlue,
+                maxLines = 1,
+                softWrap = false,
             )
         }
 
@@ -705,14 +771,21 @@ private fun PillarSnapshotCard(
 internal fun MetricReadoutMini(
     label: String,
     value: String,
+    modifier: Modifier = Modifier,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
         Text(
             text = label.uppercase(Locale.US),
             fontFamily = Obs.mono,
             fontSize = 9.sp,
-            letterSpacing = 0.7.sp,
+            letterSpacing = 0.6.sp,
             color = NightSpecPalette.GrayLightest,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = value,
@@ -721,6 +794,8 @@ internal fun MetricReadoutMini(
             fontWeight = FontWeight.SemiBold,
             color = NightSpecPalette.WarmOffWhite,
             style = TABULAR,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

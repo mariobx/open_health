@@ -278,9 +278,12 @@ enum Command {
         /// Open in native embedded desktop window (no browser required).
         #[arg(long)]
         gui: bool,
-        /// Timezone offset (hours from UTC) for displayed times.
-        #[arg(long, default_value_t = local_tz_offset_hours(), value_parser = parse_tz_offset, allow_hyphen_values = true)]
-        tz_offset: f64,
+        /// IANA timezone name (e.g. `America/New_York`) for DST-aware day bucketing.
+        #[arg(long, env = "OURA_TZ", value_name = "IANA")]
+        tz: Option<String>,
+        /// Fixed timezone offset (hours from UTC) for legacy callers.
+        #[arg(long, value_parser = parse_tz_offset, allow_hyphen_values = true)]
+        tz_offset: Option<f64>,
         /// Sex for the cardiovascular-age model: M | F | O.
         #[arg(long, default_value = "M")]
         sex: String,
@@ -312,9 +315,15 @@ enum Command {
         /// on `POST /mcp` and `GET /healthz`. Omit for stdio JSON-RPC 2.0 transport.
         #[arg(long, value_name = "HOST:PORT")]
         http: Option<String>,
-        /// Timezone offset (hours from UTC) for day bucketing and wall-clock labels.
-        #[arg(long, default_value_t = local_tz_offset_hours(), value_parser = parse_tz_offset, allow_hyphen_values = true)]
-        tz_offset: f64,
+        /// Allow unauthenticated HTTP MCP binding on non-loopback interfaces (unsafe dev only).
+        #[arg(long, default_value_t = false)]
+        insecure_no_auth: bool,
+        /// IANA timezone name (e.g. `America/New_York`) for DST-aware day bucketing.
+        #[arg(long, env = "OURA_TZ", value_name = "IANA")]
+        tz: Option<String>,
+        /// Fixed timezone offset (hours from UTC) for legacy callers.
+        #[arg(long, value_parser = parse_tz_offset, allow_hyphen_values = true)]
+        tz_offset: Option<f64>,
         /// Path to `widgets_catalog.json` (default `/var/lib/openhealth/widgets_catalog.json`).
         #[arg(long, env = "OURA_WIDGETS_CATALOG", value_name = "FILE")]
         widgets_catalog: Option<PathBuf>,
@@ -334,9 +343,12 @@ enum Command {
         /// Local HTTP port.
         #[arg(long, default_value_t = 8090)]
         port: u16,
-        /// Timezone offset (hours from UTC) for displayed times.
-        #[arg(long, default_value_t = local_tz_offset_hours(), value_parser = parse_tz_offset, allow_hyphen_values = true)]
-        tz_offset: f64,
+        /// IANA timezone name (e.g. `America/New_York`) for DST-aware day bucketing.
+        #[arg(long, env = "OURA_TZ", value_name = "IANA")]
+        tz: Option<String>,
+        /// Fixed timezone offset (hours from UTC) for legacy callers.
+        #[arg(long, value_parser = parse_tz_offset, allow_hyphen_values = true)]
+        tz_offset: Option<f64>,
         /// Sex for the cardiovascular-age model: M | F | O.
         #[arg(long, default_value = "M")]
         sex: String,
@@ -433,14 +445,25 @@ fn generate_key() -> Result<[u8; 16]> {
     Ok(key)
 }
 
-/// Persist a key as hex with owner-only permissions.
+    /// Persist a key as hex with owner-only permissions created atomically as 0600.
 fn save_key(path: &Path, key: &[u8; 16]) -> Result<()> {
-    std::fs::write(path, format!("{}\n", hex::encode(key)))
+    use std::io::Write;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts
+        .open(path)
+        .with_context(|| format!("opening key file {}", path.display()))?;
+    file.write_all(format!("{}\n", hex::encode(key)).as_bytes())
         .with_context(|| format!("writing key file {}", path.display()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
     }
     Ok(())
 }
@@ -578,19 +601,23 @@ async fn main() -> Result<()> {
         Command::FeatureStatus => cmd_feature_status(&cli, &key).await,
         Command::Mcp {
             http,
+            insecure_no_auth,
+            tz,
             tz_offset,
             widgets_catalog,
             papers_dir,
             dna_files,
             dna_catalog,
         } => {
-            let cfg = mcp::McpConfig::resolve(
+            let tz_spec = oura_summary::TimeZoneSpec::parse(tz.as_deref(), *tz_offset)?;
+            let cfg = mcp::McpConfig::resolve_with_tz(
                 cli.db.clone(),
-                *tz_offset,
+                tz_spec,
                 widgets_catalog.clone(),
                 papers_dir.clone(),
                 dna_files.clone(),
                 dna_catalog.clone(),
+                *insecure_no_auth,
             );
             match http {
                 Some(addr) => mcp::serve_http(addr, cfg).await,
@@ -604,6 +631,7 @@ async fn main() -> Result<()> {
             bind,
             allowed_host,
             gui,
+            tz,
             tz_offset,
             sex,
             age,
@@ -612,6 +640,7 @@ async fn main() -> Result<()> {
             dna_files,
             blood_files,
         } => {
+            let tz_spec = oura_summary::TimeZoneSpec::parse(tz.as_deref(), *tz_offset)?;
             let seed = dashboard::Demographics {
                 sex: sex.chars().next().unwrap_or('M').to_ascii_uppercase(),
                 age: *age,
@@ -640,7 +669,7 @@ async fn main() -> Result<()> {
                 bind_port,
                 extra_hosts,
                 cli.db.clone(),
-                *tz_offset,
+                tz_spec,
                 cli.name.clone(),
                 cli.key_file.clone(),
                 seed,
@@ -688,12 +717,13 @@ async fn main() -> Result<()> {
             blood::set_files_dir(blood_files.clone());
 
             let bind_port = find_available_port(*port);
+            let tz_spec = oura_summary::TimeZoneSpec::parse(None, Some(*tz_offset))?;
             let server = dashboard::serve(
                 "127.0.0.1".to_string(),
                 bind_port,
                 Vec::new(),
                 cli.db.clone(),
-                *tz_offset,
+                tz_spec,
                 cli.name.clone(),
                 cli.key_file.clone(),
                 seed,
@@ -1773,7 +1803,7 @@ mod tests {
         for hours in [5.5, 5.75, -3.5] {
             let cli = Cli::try_parse_from(["oura", "dashboard", "--tz-offset", &hours.to_string()]).unwrap();
             let Command::Dashboard { tz_offset, .. } = cli.command else { panic!("wrong command") };
-            assert_eq!(tz_offset, hours);
+            assert_eq!(tz_offset, Some(hours));
         }
         assert!(Cli::try_parse_from(["oura", "dashboard", "--tz-offset", "NaN"]).is_err());
     }

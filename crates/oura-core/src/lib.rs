@@ -44,6 +44,380 @@ pub fn summary_json(db_path: String, tz_offset: i64) -> String {
     }
 }
 
+/// DST-aware full dashboard summary using an IANA timezone name (e.g. `"America/New_York"`).
+#[uniffi::export]
+pub fn summary_json_tz(db_path: String, tz_iana: String) -> String {
+    let spec = match oura_summary::TimeZoneSpec::parse(Some(&tz_iana), None) {
+        Ok(s) => s,
+        Err(_) => oura_summary::TimeZoneSpec::utc(),
+    };
+    match oura_summary::build_summary_with_tz(
+        std::path::Path::new(&db_path),
+        &spec,
+        &oura_summary::NoModelRunner,
+    ) {
+        Ok(v) => v.to_string(),
+        Err(e) => json!({ "error": e.to_string() }).to_string(),
+    }
+}
+
+/// DST-aware multi-resolution heart-rate bins (`minutes` must divide 60; `days == 0` = all history).
+#[uniffi::export]
+pub fn hourly_hr_json_tz(db_path: String, tz_iana: String, minutes: u32, days: u32) -> String {
+    let spec = match oura_summary::TimeZoneSpec::parse(Some(&tz_iana), None) {
+        Ok(s) => s,
+        Err(_) => oura_summary::TimeZoneSpec::utc(),
+    };
+    let res = if minutes == 60 {
+        oura_summary::hourly_hr::hourly_hr_with_tz(std::path::Path::new(&db_path), &spec, days)
+    } else {
+        oura_summary::hourly_hr::hr_bins_with_tz(std::path::Path::new(&db_path), &spec, days, minutes)
+    };
+    match res {
+        Ok(v) => v.to_string(),
+        Err(e) => json!({ "error": e.to_string() }).to_string(),
+    }
+}
+
+/// Multi-resolution lossless biometric series query over `[start_unix, end_unix]`.
+/// Pass `start_unix = 0` / `end_unix = 0` for default range; `resolution` in `auto|raw|1m|5m|15m|1h|1d`.
+#[uniffi::export]
+pub fn biometrics_range_json(
+    db_path: String,
+    tz_iana: String,
+    start_unix: i64,
+    end_unix: i64,
+    metrics_csv: String,
+    resolution: String,
+    max_points: u32,
+) -> String {
+    let tz = match oura_summary::TimeZoneSpec::parse(Some(&tz_iana), None) {
+        Ok(s) => s,
+        Err(_) => oura_summary::TimeZoneSpec::utc(),
+    };
+    let metrics: Vec<String> = metrics_csv
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let req = oura_summary::biometrics::BiometricsRequest {
+        start_unix: (start_unix > 0).then_some(start_unix),
+        end_unix: (end_unix > 0).then_some(end_unix),
+        tz,
+        metrics,
+        resolution: oura_summary::biometrics::Resolution::parse(&resolution),
+        max_points: max_points.clamp(100, 4000) as usize,
+    };
+    match oura_summary::biometrics::query_range(std::path::Path::new(&db_path), &req) {
+        Ok(v) => v.to_string(),
+        Err(e) => json!({ "error": e.to_string() }).to_string(),
+    }
+}
+
+/// Catalog of raw event counts, native cadences, and earliest/latest timestamps in `db_path`.
+#[uniffi::export]
+pub fn biometrics_catalog_json(db_path: String, tz_iana: String) -> String {
+    let tz = match oura_summary::TimeZoneSpec::parse(Some(&tz_iana), None) {
+        Ok(s) => s,
+        Err(_) => oura_summary::TimeZoneSpec::utc(),
+    };
+    match oura_summary::biometrics::catalog(std::path::Path::new(&db_path), &tz) {
+        Ok(v) => v.to_string(),
+        Err(e) => json!({ "error": e.to_string() }).to_string(),
+    }
+}
+
+/// Export an incremental delta batch of raw events after `(after_captured_unix, after_id)`.
+#[uniffi::export]
+pub fn export_events_delta_json(
+    db_path: String,
+    after_captured_unix: i64,
+    after_id: i64,
+    limit: u32,
+) -> String {
+    match export_events_delta_inner(&db_path, after_captured_unix, after_id, limit) {
+        Ok(v) => v.to_string(),
+        Err(e) => json!({ "ok": false, "error": e }).to_string(),
+    }
+}
+
+fn export_events_delta_inner(
+    db_path: &str,
+    after_captured_unix: i64,
+    after_id: i64,
+    limit: u32,
+) -> Result<serde_json::Value, String> {
+    let conn = rusqlite::Connection::open_with_flags(
+        db_path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+    )
+    .map_err(|e| e.to_string())?;
+    conn.execute_batch("PRAGMA query_only = ON; PRAGMA trusted_schema = OFF;")
+        .map_err(|e| e.to_string())?;
+    let cap = limit.clamp(1, 2500) as i64;
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, serial, tag, name, ring_timestamp, body, decoded_json, captured_unix \
+             FROM events \
+             WHERE (captured_unix > ?1) OR (captured_unix = ?1 AND id > ?2) \
+             ORDER BY captured_unix ASC, id ASC LIMIT ?3",
+        )
+        .map_err(|e| e.to_string())?;
+    let mut events = Vec::new();
+    let mut last_cu = after_captured_unix;
+    let mut last_id = after_id;
+    let rows = stmt
+        .query_map(rusqlite::params![after_captured_unix, after_id, cap], |r| {
+            let id: i64 = r.get(0)?;
+            let body: Vec<u8> = r.get(5)?;
+            let cu: i64 = r.get(7)?;
+            Ok((
+                id,
+                cu,
+                json!({
+                    "id": id,
+                    "serial": r.get::<_, String>(1)?,
+                    "tag": r.get::<_, i64>(2)?,
+                    "name": r.get::<_, String>(3)?,
+                    "ring_timestamp": r.get::<_, i64>(4)?,
+                    "body_hex": encode_hex(&body),
+                    "decoded_json": r.get::<_, Option<String>>(6)?,
+                    "captured_unix": cu,
+                }),
+            ))
+        })
+        .map_err(|e| e.to_string())?;
+    for row in rows {
+        let (id, cu, obj) = row.map_err(|e| e.to_string())?;
+        last_cu = cu;
+        last_id = id;
+        events.push(obj);
+    }
+    let has_more = events.len() as i64 == cap;
+
+    let mut anchors = Vec::new();
+    if let Ok(mut astmt) = conn.prepare(
+        "SELECT serial, ring_timestamp, unix_time, captured_unix \
+         FROM phone_anchors WHERE captured_unix >= ?1 ORDER BY captured_unix ASC, id ASC LIMIT 5000",
+    ) {
+        if let Ok(iter) = astmt.query_map([after_captured_unix.saturating_sub(3600)], |r| {
+            Ok(json!({
+                "serial": r.get::<_, String>(0)?,
+                "ring_timestamp": r.get::<_, i64>(1)?,
+                "unix_time": r.get::<_, i64>(2)?,
+                "captured_unix": r.get::<_, i64>(3)?,
+            }))
+        }) {
+            for a in iter.flatten() {
+                anchors.push(a);
+            }
+        }
+    }
+
+    let mut devices = Vec::new();
+    if let Ok(mut dstmt) = conn.prepare(
+        "SELECT serial, hardware_id, firmware, api_version, mac, updated_unix FROM device",
+    ) {
+        if let Ok(iter) = dstmt.query_map([], |r| {
+            Ok(json!({
+                "serial": r.get::<_, String>(0)?,
+                "hardware_id": r.get::<_, Option<String>>(1)?,
+                "firmware": r.get::<_, Option<String>>(2)?,
+                "api_version": r.get::<_, Option<String>>(3)?,
+                "mac": r.get::<_, Option<String>>(4)?,
+                "updated_unix": r.get::<_, i64>(5)?,
+            }))
+        }) {
+            for d in iter.flatten() {
+                devices.push(d);
+            }
+        }
+    }
+
+    let mut sync_states = Vec::new();
+    if let Ok(mut sstmt) = conn.prepare("SELECT serial, next_cursor, last_sync_unix FROM sync_state")
+    {
+        if let Ok(iter) = sstmt.query_map([], |r| {
+            Ok(json!({
+                "serial": r.get::<_, String>(0)?,
+                "next_cursor": r.get::<_, i64>(1)?,
+                "last_sync_unix": r.get::<_, i64>(2)?,
+            }))
+        }) {
+            for s in iter.flatten() {
+                sync_states.push(s);
+            }
+        }
+    }
+
+    Ok(json!({
+        "ok": true,
+        "events": events,
+        "phone_anchors": anchors,
+        "devices": devices,
+        "sync_states": sync_states,
+        "next_after_captured_unix": last_cu,
+        "next_after_id": last_id,
+        "has_more": has_more,
+    }))
+}
+
+/// Losslessly merge an incremental delta batch of raw events into `db_path` via `INSERT OR IGNORE`.
+#[uniffi::export]
+pub fn merge_events_delta_json(db_path: String, payload_json: String) -> String {
+    match merge_events_delta_inner(&db_path, &payload_json) {
+        Ok(v) => v.to_string(),
+        Err(e) => json!({ "ok": false, "error": e }).to_string(),
+    }
+}
+
+fn merge_events_delta_inner(db_path: &str, payload_json: &str) -> Result<serde_json::Value, String> {
+    let payload: serde_json::Value =
+        serde_json::from_str(payload_json).map_err(|e| format!("invalid delta JSON: {e}"))?;
+    let _ = oura_store::storage::Store::open(db_path).map_err(|e| e.to_string())?;
+    let mut conn = rusqlite::Connection::open(db_path).map_err(|e| e.to_string())?;
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let mut inserted = 0u64;
+    let mut duplicates = 0u64;
+
+    if let Some(arr) = payload["events"].as_array() {
+        let mut stmt = tx
+            .prepare(
+                "INSERT OR IGNORE INTO events \
+                 (serial, tag, name, ring_timestamp, body, decoded_json, captured_unix) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )
+            .map_err(|e| e.to_string())?;
+        for ev in arr {
+            let (Some(serial), Some(tag), Some(name), Some(ds), Some(body_hex), Some(cu)) = (
+                ev["serial"].as_str(),
+                ev["tag"].as_i64(),
+                ev["name"].as_str(),
+                ev["ring_timestamp"].as_i64(),
+                ev["body_hex"].as_str(),
+                ev["captured_unix"].as_i64(),
+            ) else {
+                continue;
+            };
+            let body = decode_hex(body_hex).map_err(|e| format!("bad body_hex: {e}"))?;
+            let decoded: Option<&str> = ev["decoded_json"].as_str();
+            let changed = stmt
+                .execute(rusqlite::params![serial, tag, name, ds, body, decoded, cu])
+                .map_err(|e| e.to_string())?;
+            if changed > 0 {
+                inserted += 1;
+            } else {
+                duplicates += 1;
+            }
+        }
+    }
+    if let Some(arr) = payload["phone_anchors"].as_array() {
+        let mut stmt = tx
+            .prepare(
+                "INSERT OR IGNORE INTO phone_anchors \
+                 (serial, ring_timestamp, unix_time, captured_unix) VALUES (?1, ?2, ?3, ?4)",
+            )
+            .map_err(|e| e.to_string())?;
+        for a in arr {
+            if let (Some(serial), Some(ds), Some(ut), Some(cu)) = (
+                a["serial"].as_str(),
+                a["ring_timestamp"].as_i64(),
+                a["unix_time"].as_i64(),
+                a["captured_unix"].as_i64(),
+            ) {
+                let _ = stmt.execute(rusqlite::params![serial, ds, ut, cu]);
+            }
+        }
+    }
+    if let Some(arr) = payload["devices"].as_array() {
+        let mut stmt = tx
+            .prepare(
+                "INSERT INTO device (serial, hardware_id, firmware, api_version, mac, updated_unix) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
+                 ON CONFLICT(serial) DO UPDATE SET \
+                   hardware_id=COALESCE(excluded.hardware_id, device.hardware_id), \
+                   firmware=COALESCE(excluded.firmware, device.firmware), \
+                   api_version=COALESCE(excluded.api_version, device.api_version), \
+                   mac=COALESCE(excluded.mac, device.mac), \
+                   updated_unix=MAX(device.updated_unix, excluded.updated_unix)",
+            )
+            .map_err(|e| e.to_string())?;
+        for d in arr {
+            if let (Some(serial), Some(upd)) = (d["serial"].as_str(), d["updated_unix"].as_i64()) {
+                let _ = stmt.execute(rusqlite::params![
+                    serial,
+                    d["hardware_id"].as_str(),
+                    d["firmware"].as_str(),
+                    d["api_version"].as_str(),
+                    d["mac"].as_str(),
+                    upd
+                ]);
+            }
+        }
+    }
+    if let Some(arr) = payload["sync_states"].as_array() {
+        let mut stmt = tx
+            .prepare(
+                "INSERT INTO sync_state (serial, next_cursor, last_sync_unix) VALUES (?1, ?2, ?3) \
+                 ON CONFLICT(serial) DO UPDATE SET \
+                   next_cursor=MAX(sync_state.next_cursor, excluded.next_cursor), \
+                   last_sync_unix=MAX(sync_state.last_sync_unix, excluded.last_sync_unix)",
+            )
+            .map_err(|e| e.to_string())?;
+        for s in arr {
+            if let (Some(serial), Some(cur), Some(ls)) = (
+                s["serial"].as_str(),
+                s["next_cursor"].as_i64(),
+                s["last_sync_unix"].as_i64(),
+            ) {
+                let _ = stmt.execute(rusqlite::params![serial, cur, ls]);
+            }
+        }
+    }
+    let total: i64 = tx
+        .query_row("SELECT COUNT(*) FROM events", [], |r| r.get(0))
+        .unwrap_or(0);
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(json!({
+        "ok": true,
+        "inserted_events": inserted,
+        "duplicate_events": duplicates,
+        "total_events": total,
+    }))
+}
+
+fn encode_hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        s.push(HEX[(b >> 4) as usize] as char);
+        s.push(HEX[(b & 0xf) as usize] as char);
+    }
+    s
+}
+
+fn decode_hex(s: &str) -> Result<Vec<u8>, &'static str> {
+    let b = s.as_bytes();
+    if b.len() % 2 != 0 {
+        return Err("odd hex length");
+    }
+    let val = |c: u8| -> Option<u8> {
+        match c {
+            b'0'..=b'9' => Some(c - b'0'),
+            b'a'..=b'f' => Some(c - b'a' + 10),
+            b'A'..=b'F' => Some(c - b'A' + 10),
+            _ => None,
+        }
+    };
+    let mut out = Vec::with_capacity(b.len() / 2);
+    for pair in b.chunks_exact(2) {
+        let hi = val(pair[0]).ok_or("invalid hex char")?;
+        let lo = val(pair[1]).ok_or("invalid hex char")?;
+        out.push((hi << 4) | lo);
+    }
+    Ok(out)
+}
+
 /// Hourly heart-rate bars for the HR detail screen — one bar per local-clock
 /// hour, `{low, high, mean, count}`, plus the newest quality-gated
 /// reading as `latest`.
@@ -116,6 +490,8 @@ fn raw_events(db_path: &str, name_filter: &str, limit: u32) -> Result<serde_json
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
     )
     .map_err(|e| e.to_string())?;
+    conn.execute_batch("PRAGMA query_only = ON; PRAGMA trusted_schema = OFF;")
+        .map_err(|e| e.to_string())?;
 
     let mut counts = Vec::new();
     {

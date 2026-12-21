@@ -423,7 +423,15 @@ impl RingClock {
         events: &[(i64, u8, String, i64)],
         tz_offset_hours: f64,
     ) -> HistoryStats {
-        let tz_s = (tz_offset_hours * 3600.0).round() as i64;
+        let spec = crate::TimeZoneSpec::from(tz_offset_hours);
+        self.trusted_history_stats_tz(events, &spec)
+    }
+
+    pub fn trusted_history_stats_tz(
+        &self,
+        events: &[(i64, u8, String, i64)],
+        tz: &crate::TimeZoneSpec,
+    ) -> HistoryStats {
         let mut dated_unix: Vec<f64> = Vec::new();
         let mut days = std::collections::BTreeSet::new();
 
@@ -433,7 +441,8 @@ impl RingClock {
                 continue;
             }
             dated_unix.push(r.unix);
-            days.insert((r.unix as i64 + tz_s).div_euclid(86_400));
+            let u = r.unix.round() as i64;
+            days.insert((u + tz.offset_seconds_at(u)).div_euclid(86_400));
         }
 
         if dated_unix.is_empty() {

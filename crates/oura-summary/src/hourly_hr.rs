@@ -112,8 +112,13 @@ impl Bar {
 /// `low`/`high` are the 5th/95th percentiles — the band the hour actually lived in.
 /// This is [`hr_bins`] at 60 minutes under the `hours` key the iOS app reads.
 pub fn hourly_hr(db: &Path, tz: impl Into<crate::OffsetHours>, days: u32) -> Result<Value> {
-    let tz = tz.into().0;
-    let mut v = hr_bins(db, tz, days, 60)?;
+    let spec = crate::TimeZoneSpec::from(tz.into());
+    hourly_hr_with_tz(db, &spec, days)
+}
+
+/// DST-aware [`hourly_hr`] taking an explicit [`crate::TimeZoneSpec`].
+pub fn hourly_hr_with_tz(db: &Path, tz: &crate::TimeZoneSpec, days: u32) -> Result<Value> {
+    let mut v = hr_bins_with_tz(db, tz, days, 60)?;
     let bins = v
         .as_object_mut()
         .and_then(|o| o.remove("bins"))
@@ -122,13 +127,6 @@ pub fn hourly_hr(db: &Path, tz: impl Into<crate::OffsetHours>, days: u32) -> Res
     Ok(v)
 }
 
-/// Heart-rate bars per local-clock slot of `minutes`, oldest first, under `bins`.
-///
-/// `minutes` must divide 60, so slots line up with the hour on the wearer's clock.
-/// Rows are the hourly rows plus `minute` (the slot's start within its hour). Finer
-/// slots hold fewer values, and at night the only source is `hrv_event`'s 5-minute
-/// averages — three per quarter hour — so each row splits `count` into `beats` and
-/// `averages` for the chart to say what a bar is made of.
 pub fn hr_bins(
     db: &Path,
     tz: impl Into<crate::OffsetHours>,
@@ -136,16 +134,28 @@ pub fn hr_bins(
     minutes: u32,
 ) -> Result<Value> {
     let tz = tz.into().0;
+    anyhow::ensure!(tz.is_finite() && (-24.0..=24.0).contains(&tz), "invalid UTC offset");
+    let spec = crate::TimeZoneSpec::from_offset_hours(tz)?;
+    hr_bins_with_tz(db, &spec, days, minutes)
+}
+
+/// DST-aware heart-rate bars per local-clock slot of `minutes`, oldest first, under `bins`.
+pub fn hr_bins_with_tz(
+    db: &Path,
+    tz: &crate::TimeZoneSpec,
+    days: u32,
+    minutes: u32,
+) -> Result<Value> {
+    let tz_hours = tz.current_offset_hours();
     if minutes == 0 || 60 % minutes != 0 {
         anyhow::bail!("bin size must divide an hour, got {minutes} minutes");
     }
-    anyhow::ensure!(tz.is_finite() && (-24.0..=24.0).contains(&tz), "invalid UTC offset");
     let span = minutes as i64 * 60;
     let store = Store::open_read_only(db).context("opening DB")?;
     let events = store.decoded_events().context("reading events")?;
     if events.is_empty() {
         return Ok(
-            json!({ "tz_offset": tz, "minutes": minutes, "bins": [], "latest": Value::Null }),
+            json!({ "tz_offset": tz_hours, "tz_name": tz.name(), "minutes": minutes, "bins": [], "latest": Value::Null }),
         );
     }
     let clock = RingClock::from_events(&events);
@@ -178,7 +188,7 @@ pub fn hr_bins(
                 continue;
             }
             let at = resolved.unix;
-            let bar = bins.entry(bucket_start(at, tz, span)).or_default();
+            let bar = bins.entry(bucket_start_tz(at, tz, span)).or_default();
             bar.add(bpm);
             if is_avg {
                 bar.averages += 1;
@@ -199,12 +209,13 @@ pub fn hr_bins(
     let out: Vec<Value> = bins
         .iter()
         .map(|(start, bar)| {
-            let (ymd, hour) = local_ymd_hour(*start, tz);
+            let off = tz.offset_seconds_at(*start);
+            let (ymd, hour) = local_ymd_hour_tz(*start, tz);
             json!({
                 "unix": start,
                 "ymd": ymd,
                 "hour": hour,
-                "minute": (start + crate::offset_seconds(tz)).rem_euclid(HOUR) / 60,
+                "minute": (start + off).rem_euclid(HOUR) / 60,
                 "low": bar.percentile(5.0),
                 "high": bar.percentile(95.0),
                 "median": bar.percentile(50.0),
@@ -218,29 +229,22 @@ pub fn hr_bins(
         .collect();
 
     Ok(json!({
-        "tz_offset": tz,
+        "tz_offset": tz_hours,
+        "tz_name": tz.name(),
         "minutes": minutes,
         "bins": out,
         "latest": latest.map(|(at, bpm)| json!({ "bpm": bpm, "unix": at.round() as i64 })),
     }))
 }
 
-/// UTC start of the local-clock slot of `span` seconds (a divisor of an hour) a
-/// sample falls in. Bucketing in local time is what makes "3 am" mean 3 am on the
-/// wearer's wall clock; the key stays UTC so the chart's x-axis needs no second
-/// conversion.
-fn bucket_start(unix: f64, tz: impl Into<crate::OffsetHours>, span: i64) -> i64 {
-    let tz = tz.into().0;
-    let local = unix + (crate::offset_seconds(tz)) as f64;
-    (local / span as f64).floor() as i64 * span - crate::offset_seconds(tz)
+fn bucket_start_tz(unix: f64, tz: &crate::TimeZoneSpec, span: i64) -> i64 {
+    let off = tz.offset_seconds_at(unix.round() as i64);
+    let local = unix + off as f64;
+    (local / span as f64).floor() as i64 * span - off
 }
 
-/// `(YYYY-MM-DD, hour)` of a bucket start, in the wearer's local clock. Civil-date
-/// arithmetic from days-since-epoch (Howard Hinnant's algorithm) — no chrono in the
-/// dependency set, including fractional-hour offsets.
-fn local_ymd_hour(bucket_start_unix: i64, tz: impl Into<crate::OffsetHours>) -> (String, i64) {
-    let tz = tz.into().0;
-    let local = bucket_start_unix + crate::offset_seconds(tz);
+fn local_ymd_hour_tz(bucket_start_unix: i64, tz: &crate::TimeZoneSpec) -> (String, i64) {
+    let local = bucket_start_unix + tz.offset_seconds_at(bucket_start_unix);
     let days = local.div_euclid(86_400);
     let hour = local.rem_euclid(86_400) / HOUR;
     let z = days + 719_468;
@@ -254,6 +258,21 @@ fn local_ymd_hour(bucket_start_unix: i64, tz: impl Into<crate::OffsetHours>) -> 
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = if m <= 2 { y + 1 } else { y };
     (format!("{y:04}-{m:02}-{d:02}"), hour)
+}
+
+/// UTC start of the local-clock slot of `span` seconds (a divisor of an hour) a
+/// sample falls in.
+#[cfg(test)]
+fn bucket_start(unix: f64, tz: impl Into<crate::OffsetHours>, span: i64) -> i64 {
+    let spec = crate::TimeZoneSpec::from(tz.into());
+    bucket_start_tz(unix, &spec, span)
+}
+
+/// `(YYYY-MM-DD, hour)` of a bucket start, in the wearer's local clock.
+#[cfg(test)]
+fn local_ymd_hour(bucket_start_unix: i64, tz: impl Into<crate::OffsetHours>) -> (String, i64) {
+    let spec = crate::TimeZoneSpec::from(tz.into());
+    local_ymd_hour_tz(bucket_start_unix, &spec)
 }
 
 #[cfg(test)]

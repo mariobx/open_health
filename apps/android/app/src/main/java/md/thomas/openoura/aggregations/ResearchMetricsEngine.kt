@@ -64,7 +64,8 @@ private const val TAG_TEMP_EVENT = 0x46         // 70 — continuous thermistor 
 private const val TAG_MOTION_EVENT = 0x47       // 71 — motion telemetry
 private const val TAG_IBI_EVENT = 0x60          // 96 — legacy/IR IBI packet
 private const val TAG_DEBUG_DATA = 0x61         // 97 — battery % + voltage mV telemetry
-private const val TAG_SLEEP_TEMP_EVENT = 0x69   // 105 — calibrated nocturnal skin temp
+private const val TAG_SLEEP_TEMP_EVENT = 0x75   // 117 — calibrated nocturnal skin temp
+private const val TAG_SLEEP_TEMP_EVENT_LEGACY = 0x69 // 105 — legacy/sleep skin temp
 private const val TAG_GREEN_IBI_QUALITY = 0x80  // 128 — Ring 4/5 green PPG IBI + HR + quality
 
 private fun extractDoubles(json: JsonObject, vararg keys: String): List<Double> {
@@ -127,7 +128,7 @@ fun extractRawTelemetry(events: List<EventStore.Ev>): RawRingTelemetry {
                 }
             }
 
-            TAG_SLEEP_TEMP_EVENT -> {
+            TAG_SLEEP_TEMP_EVENT, TAG_SLEEP_TEMP_EVENT_LEGACY -> {
                 val readings = extractDoubles(json, "temps_c", "temp_c", "temp", "temperature")
                 readings.forEachIndexed { i, c ->
                     if (c in MIN_PHYSIO_TEMP_C..MAX_PHYSIO_TEMP_C) {

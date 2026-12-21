@@ -64,6 +64,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -239,9 +240,12 @@ fun CitationPdfHost(
 ) {
     val scope = rememberCoroutineScope()
     var modalState by remember { mutableStateOf<ActivePaperModal?>(null) }
+    var activeLoadJob by remember { mutableStateOf<Job?>(null) }
 
     val opener: (Context, CitationRef) -> Unit = remember(scope) {
         { ctx, ref ->
+            activeLoadJob?.cancel()
+            activeLoadJob = null
             if (ref.kind == CitationSourceKind.WIKIPEDIA) {
                 openExternalHttpsUrl(ctx, ref.url)
             } else {
@@ -251,7 +255,7 @@ fun CitationPdfHost(
                 } else {
                     modalState = ActivePaperModal.Loading(ref)
                     val appCtx = ctx.applicationContext
-                    scope.launch {
+                    activeLoadJob = scope.launch {
                         val resolved = try {
                             withContext(Dispatchers.IO) {
                                 PdfPaperCache.resolveOrDownloadPdf(appCtx, ref)
@@ -261,6 +265,7 @@ fun CitationPdfHost(
                         } catch (_: Throwable) {
                             null
                         }
+                        if (modalState != ActivePaperModal.Loading(ref)) return@launch
                         if (resolved != null) {
                             modalState = ActivePaperModal.Ready(ref, resolved)
                         } else {
@@ -281,10 +286,16 @@ fun CitationPdfHost(
             is ActivePaperModal.Loading -> PdfLoadingDialog(
                 ref = active.ref,
                 onOpenExternal = { ctx ->
+                    activeLoadJob?.cancel()
+                    activeLoadJob = null
                     modalState = null
                     openExternalHttpsUrl(ctx, active.ref.url)
                 },
-                onDismiss = { modalState = null },
+                onDismiss = {
+                    activeLoadJob?.cancel()
+                    activeLoadJob = null
+                    modalState = null
+                },
             )
             is ActivePaperModal.Ready -> PdfPaperViewerDialog(
                 ref = active.ref,
@@ -368,38 +379,60 @@ private fun PdfLoadingDialog(
     }
 }
 
+private const val MAX_CACHED_PDF_PAGES = 4
+
 private class SafePdfSession(
     val pfd: ParcelFileDescriptor,
     val renderer: PdfRenderer,
+    val pageCount: Int,
+    val pageAspects: List<Float>,
 ) {
     val mutex = Mutex()
-    val pageCount: Int = renderer.pageCount
-    val pageAspects: List<Float> = List(pageCount) { idx ->
-        renderer.openPage(idx).use { page ->
-            val w = max(1, page.width)
-            val h = max(1, page.height)
-            w.toFloat() / h.toFloat()
-        }
-    }
 
-    suspend fun renderPageBitmap(pageIndex: Int, targetWidthPx: Int): Bitmap? = mutex.withLock {
-        if (pageIndex !in 0 until pageCount) return@withLock null
+    suspend fun renderPageBitmap(pageIndex: Int, targetWidthPx: Int): Bitmap? =
         withContext(Dispatchers.IO) {
-            renderer.openPage(pageIndex).use { page ->
-                val aspect = max(1, page.height).toFloat() / max(1, page.width).toFloat()
-                val widthPx = targetWidthPx.coerceIn(480, 2800)
-                val heightPx = max(1, (widthPx * aspect).roundToInt()).coerceAtMost(4096)
-                val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
-                bitmap.eraseColor(AndroidColor.WHITE)
-                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                bitmap
+            mutex.withLock {
+                if (pageIndex !in 0 until pageCount) return@withLock null
+                renderer.openPage(pageIndex).use { page ->
+                    val aspect = max(1, page.height).toFloat() / max(1, page.width).toFloat()
+                    val widthPx = targetWidthPx.coerceIn(480, 2800)
+                    val heightPx = max(1, (widthPx * aspect).roundToInt()).coerceAtMost(4096)
+                    val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+                    bitmap.eraseColor(AndroidColor.WHITE)
+                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    bitmap
+                }
+            }
+        }
+
+    suspend fun closeAsync() {
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                runCatching { renderer.close() }
+                runCatching { pfd.close() }
             }
         }
     }
 
-    fun close() {
-        runCatching { renderer.close() }
-        runCatching { pfd.close() }
+    companion object {
+        suspend fun open(pdfFile: File): SafePdfSession = withContext(Dispatchers.IO) {
+            val pfd = ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY)
+            try {
+                val renderer = PdfRenderer(pfd)
+                val count = renderer.pageCount
+                val aspects = List(count) { idx ->
+                    renderer.openPage(idx).use { page ->
+                        val w = max(1, page.width)
+                        val h = max(1, page.height)
+                        w.toFloat() / h.toFloat()
+                    }
+                }
+                SafePdfSession(pfd, renderer, count, aspects)
+            } catch (t: Throwable) {
+                runCatching { pfd.close() }
+                throw t
+            }
+        }
     }
 }
 
@@ -423,6 +456,22 @@ fun PdfPaperViewerDialog(
     var session by remember(pdfFile.absolutePath) { mutableStateOf<SafePdfSession?>(null) }
     var loadError by remember(pdfFile.absolutePath) { mutableStateOf<String?>(null) }
     val pageBitmaps = remember(pdfFile.absolutePath) { mutableStateMapOf<Int, Bitmap>() }
+    val lruOrder = remember(pdfFile.absolutePath) { ArrayDeque<Int>() }
+
+    fun putLruBitmap(pageIndex: Int, bitmap: Bitmap) {
+        val prev = pageBitmaps.put(pageIndex, bitmap)
+        if (prev != null && prev !== bitmap && !prev.isRecycled) {
+            prev.recycle()
+        }
+        lruOrder.remove(pageIndex)
+        lruOrder.addLast(pageIndex)
+        while (lruOrder.size > MAX_CACHED_PDF_PAGES) {
+            val evicted = lruOrder.removeFirst()
+            pageBitmaps.remove(evicted)?.let { old ->
+                if (!old.isRecycled) old.recycle()
+            }
+        }
+    }
 
     val zoomPresets = remember { listOf(1f, 1.75f, 2.5f) }
     var zoomScale by remember(pdfFile.absolutePath) { mutableFloatStateOf(1f) }
@@ -433,15 +482,12 @@ fun PdfPaperViewerDialog(
         derivedStateOf { listState.firstVisibleItemIndex }
     }
 
-    DisposableEffect(pdfFile.absolutePath) {
-        val opened = runCatching {
-            val pfd = ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY)
-            val renderer = PdfRenderer(pfd)
-            SafePdfSession(pfd, renderer)
-        }
+    LaunchedEffect(pdfFile.absolutePath) {
+        loadError = null
+        val opened = runCatching { SafePdfSession.open(pdfFile) }
         opened.onSuccess { s ->
             if (s.pageCount <= 0) {
-                s.close()
+                s.closeAsync()
                 loadError = "PDF contains zero pages."
             } else {
                 session = s
@@ -449,11 +495,19 @@ fun PdfPaperViewerDialog(
         }.onFailure { err ->
             loadError = "Could not open PDF (${err.javaClass.simpleName})."
         }
+    }
 
+    DisposableEffect(pdfFile.absolutePath) {
         onDispose {
-            pageBitmaps.clear()
-            session?.close()
+            val active = session
             session = null
+            lruOrder.clear()
+            val bitmapsToRecycle = pageBitmaps.values.toList()
+            pageBitmaps.clear()
+            bitmapsToRecycle.forEach { if (!it.isRecycled) it.recycle() }
+            if (active != null) {
+                scope.launch(Dispatchers.IO) { active.closeAsync() }
+            }
         }
     }
 
@@ -495,6 +549,7 @@ fun PdfPaperViewerDialog(
                             fontWeight = FontWeight.SemiBold,
                             color = colors.link,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = ref.title,
@@ -546,9 +601,10 @@ fun PdfPaperViewerDialog(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(
+                            modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
@@ -567,10 +623,13 @@ fun PdfPaperViewerDialog(
                                 },
                             )
                             Text(
-                                text = "Page $visiblePage of $totalPages",
+                                text = "$visiblePage / $totalPages",
                                 fontFamily = Obs.mono,
                                 fontSize = 11.sp,
                                 color = colors.ink2,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             PdfControlChip(
                                 label = "Next ›",
@@ -720,12 +779,15 @@ fun PdfPaperViewerDialog(
                                 val bitmap = pageBitmaps[pageIndex]
 
                                 LaunchedEffect(pageIndex, targetWidthPx) {
-                                    val existing = pageBitmaps[pageIndex]
+                                    val existing = pageBitmaps[pageIndex]?.takeUnless { it.isRecycled }
                                     if (existing == null || existing.width < targetWidthPx - 120) {
                                         val rendered = activeSession.renderPageBitmap(pageIndex, targetWidthPx)
                                         if (rendered != null) {
-                                            pageBitmaps[pageIndex] = rendered
+                                            putLruBitmap(pageIndex, rendered)
                                         }
+                                    } else {
+                                        lruOrder.remove(pageIndex)
+                                        lruOrder.addLast(pageIndex)
                                     }
                                 }
 

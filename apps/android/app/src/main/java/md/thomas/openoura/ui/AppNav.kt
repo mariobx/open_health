@@ -80,6 +80,7 @@ fun AppNav(
     val context = LocalContext.current
     var activeTab by remember { mutableStateOf(MainTab.DASHBOARD) }
     var nightSpecTab by remember { mutableStateOf(NightSpecTab.TODAY) }
+    var nightSpecSelectedDay by remember { mutableStateOf<String?>(null) }
     var settingsSection by remember { mutableStateOf(SettingsSection.SYNC) }
     var detailStack by remember { mutableStateOf<List<DetailRoute>>(emptyList()) }
     var healthNote by remember { mutableStateOf<String?>(null) }
@@ -417,6 +418,8 @@ fun AppNav(
                                         },
                                         onOpenPillar = { pillar, day -> push(DetailRoute.PillarDetail(pillar, day)) },
                                         onOpenDayReport = { day, sleep -> push(DetailRoute.DayReport(day, sleep)) },
+                                        selectedDayOverride = nightSpecSelectedDay,
+                                        onSelectedDayChange = { nightSpecSelectedDay = it },
                                         modifier = base,
                                     )
 
@@ -431,6 +434,8 @@ fun AppNav(
                                             push(DetailRoute.Settings)
                                         },
                                         onOpenPillar = { pillar, day -> push(DetailRoute.PillarDetail(pillar, day)) },
+                                        selectedDayOverride = nightSpecSelectedDay,
+                                        onSelectedDayChange = { nightSpecSelectedDay = it },
                                         modifier = base,
                                     )
 

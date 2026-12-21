@@ -44,6 +44,8 @@ object AppUpdater {
     private const val TAG = "updater"
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 60_000
+    private const val MAX_VERSION_JSON_BYTES = 64 * 1024
+    private const val MAX_APK_BYTES = 150L * 1024L * 1024L
     private const val AUTH_REJECTED_ERROR =
         "hub rejected login (401): enter hub username and password first"
 
@@ -82,9 +84,14 @@ object AppUpdater {
             val body = conn.inputStream.use { input ->
                 val out = ByteArrayOutputStream()
                 val buf = ByteArray(4096)
+                var total = 0
                 while (true) {
                     val n = input.read(buf)
                     if (n <= 0) break
+                    total += n
+                    if (total > MAX_VERSION_JSON_BYTES) {
+                        return Result.failure(IllegalStateException("version.json exceeds 64 KiB limit"))
+                    }
                     out.write(buf, 0, n)
                 }
                 out.toString(Charsets.UTF_8.name())
@@ -142,9 +149,12 @@ object AppUpdater {
                     while (true) {
                         val n = input.read(buf)
                         if (n <= 0) break
+                        downloaded += n
+                        if (downloaded > MAX_APK_BYTES) {
+                            throw IllegalStateException("APK exceeds 150 MiB limit")
+                        }
                         output.write(buf, 0, n)
                         digest.update(buf, 0, n)
-                        downloaded += n
                         onProgress(downloaded, totalExpected)
                     }
                     output.flush()
@@ -173,12 +183,22 @@ object AppUpdater {
         }
     }
 
-    fun launchInstaller(context: Context, apkFile: File) {
+    fun launchInstaller(context: Context, apkFile: File): Result<Unit> = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            val settingsIntent = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                data = android.net.Uri.parse("package:${context.packageName}")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(settingsIntent)
+            throw IllegalStateException("Enable 'Install unknown apps' for OpenHealth, then tap Install again.")
+        }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
+    }.onFailure { err ->
+        Diagnostics.log(TAG, "could not launch APK installer: ${err.message ?: err.javaClass.simpleName}")
     }
 }
