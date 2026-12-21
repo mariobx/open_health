@@ -769,6 +769,71 @@ async fn handle(
             )
             .await
         }
+        ("GET", "/api/papers") => {
+            let dir = resolve_papers_dir();
+            let v = tokio::task::spawn_blocking(move || read_papers_index_response(&dir))
+                .await
+                .map_err(|e| anyhow!(e))?;
+            json_resp(&mut sock, &v).await
+        }
+        ("GET", p) if p.starts_with("/api/papers/") => {
+            let raw_name = &p["/api/papers/".len()..];
+            let dir = resolve_papers_dir();
+            let cfg = OpenCloudPapersConfig::from_env();
+            let raw_owned = raw_name.to_string();
+            let outcome = tokio::task::spawn_blocking(move || {
+                fetch_or_read_paper(&dir, &raw_owned, cfg.as_ref())
+            })
+            .await
+            .map_err(|e| anyhow!(e))?;
+            match outcome {
+                PaperOutcome::Pdf(bytes) => {
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/pdf\r\nCache-Control: private, max-age=86400\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        bytes.len()
+                    );
+                    sock.write_all(head.as_bytes()).await?;
+                    sock.write_all(&bytes).await?;
+                    Ok(())
+                }
+                PaperOutcome::BadRequest(msg) => {
+                    write_resp(
+                        &mut sock,
+                        "400 Bad Request",
+                        "application/json",
+                        serde_json::to_vec(&json!({"error": msg}))?.as_slice(),
+                    )
+                    .await
+                }
+                PaperOutcome::Forbidden(msg) => {
+                    write_resp(
+                        &mut sock,
+                        "403 Forbidden",
+                        "application/json",
+                        serde_json::to_vec(&json!({"error": msg}))?.as_slice(),
+                    )
+                    .await
+                }
+                PaperOutcome::NotFound(msg) => {
+                    write_resp(
+                        &mut sock,
+                        "404 Not Found",
+                        "application/json",
+                        serde_json::to_vec(&json!({"error": msg}))?.as_slice(),
+                    )
+                    .await
+                }
+                PaperOutcome::UpstreamError(msg) => {
+                    write_resp(
+                        &mut sock,
+                        "502 Bad Gateway",
+                        "application/json",
+                        serde_json::to_vec(&json!({"error": msg}))?.as_slice(),
+                    )
+                    .await
+                }
+            }
+        }
         ("GET", "/api/blood/report") => {
             let v = tokio::task::spawn_blocking(crate::blood::report)
                 .await
@@ -1620,6 +1685,323 @@ fn run_feature(
     Err(anyhow!("{last}"))
 }
 
+// ── read-only research papers cache & OpenCloud proxy (/api/papers) ──────────
+
+pub(crate) const DEFAULT_PAPERS_DIR: &str = "/var/lib/openhealth/papers-cache";
+const MAX_PAPER_PDF_BYTES: u64 = 64 * 1024 * 1024;
+
+#[derive(Clone, Debug)]
+pub(crate) struct OpenCloudPapersConfig {
+    pub base_url: String,
+    pub user: Option<String>,
+    pub token: Option<String>,
+}
+
+impl OpenCloudPapersConfig {
+    pub fn from_env() -> Option<Self> {
+        let base_url = std::env::var("OPENCLOUD_PAPERS_BASE_URL").ok()?;
+        let trimmed = base_url.trim().trim_end_matches('/').to_string();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let user = std::env::var("OPENCLOUD_PAPERS_USER")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let token = std::env::var("OPENCLOUD_PAPERS_TOKEN")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        Some(Self {
+            base_url: trimmed,
+            user,
+            token,
+        })
+    }
+}
+
+pub(crate) fn resolve_papers_dir_override(override_dir: Option<&Path>) -> PathBuf {
+    if let Some(dir) = override_dir {
+        if !dir.as_os_str().is_empty() {
+            return dir.to_path_buf();
+        }
+    }
+    if let Some(env_val) = std::env::var_os("OURA_PAPERS_DIR") {
+        let s = env_val.to_string_lossy();
+        if !s.trim().is_empty() {
+            return PathBuf::from(s.trim());
+        }
+    }
+    let default_sys = PathBuf::from(DEFAULT_PAPERS_DIR);
+    if default_sys.exists() {
+        return default_sys;
+    }
+    let rel = PathBuf::from("papers-cache");
+    if rel.exists() {
+        return rel;
+    }
+    if let Some(root) = repo_root() {
+        let repo_rel = root.join("papers-cache");
+        if repo_rel.exists() {
+            return repo_rel;
+        }
+    }
+    default_sys
+}
+
+pub(crate) fn resolve_papers_dir() -> PathBuf {
+    resolve_papers_dir_override(None)
+}
+
+/// Strictly validate a paper filename against `[A-Za-z0-9._-]+.pdf` (no `/`, `\`,
+/// `..`, `%`, leading `.`, or null bytes).
+pub(crate) fn validate_paper_filename(raw: &str) -> std::result::Result<&str, &'static str> {
+    if raw.is_empty() || raw.len() > 240 {
+        return Err("invalid paper filename length");
+    }
+    if raw.starts_with('.')
+        || raw.contains("..")
+        || raw.contains('/')
+        || raw.contains('\\')
+        || raw.contains('%')
+        || raw.contains('\0')
+    {
+        return Err("path traversal or special characters forbidden");
+    }
+    if !raw.ends_with(".pdf") || raw.len() <= 4 {
+        return Err("paper filename must end with .pdf");
+    }
+    if !raw
+        .as_bytes()
+        .iter()
+        .all(|b| matches!(b, b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b'-'))
+    {
+        return Err("paper filename must match [A-Za-z0-9._-]+.pdf");
+    }
+    Ok(raw)
+}
+
+/// Extract all paper entries from an `index.json` document regardless of whether it
+/// wraps them in `{"papers": [...]}` / `{"papers": {...}}` or is a top-level array.
+pub(crate) fn extract_papers_from_index(index: &Value) -> Vec<Value> {
+    if let Some(papers) = index.get("papers") {
+        if let Some(arr) = papers.as_array() {
+            return arr.clone();
+        }
+        if let Some(obj) = papers.as_object() {
+            return obj
+                .iter()
+                .map(|(k, v)| {
+                    if let Value::Object(mut m) = v.clone() {
+                        m.entry("citation_key".to_string())
+                            .or_insert_with(|| json!(k));
+                        Value::Object(m)
+                    } else {
+                        v.clone()
+                    }
+                })
+                .collect();
+        }
+    }
+    if let Some(arr) = index.as_array() {
+        return arr.clone();
+    }
+    Vec::new()
+}
+
+/// Extract the canonical PDF basename from a paper entry in `index.json`.
+pub(crate) fn paper_entry_filename(entry: &Value) -> Option<String> {
+    if let Some(s) = entry.as_str() {
+        return validate_paper_filename(s).ok().map(str::to_string);
+    }
+    for key in ["filename", "file", "local_filename", "pdf_filename", "pdf"] {
+        if let Some(s) = entry.get(key).and_then(Value::as_str) {
+            let trimmed = s.trim();
+            if validate_paper_filename(trimmed).is_ok() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    for key in ["opencloud_path", "path", "local_path"] {
+        if let Some(s) = entry.get(key).and_then(Value::as_str) {
+            if let Some(base) = s.rsplit('/').next() {
+                let trimmed = base.trim();
+                if validate_paper_filename(trimmed).is_ok() {
+                    return Some(trimmed.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+pub(crate) fn is_filename_in_papers_index(index: &Value, filename: &str) -> bool {
+    extract_papers_from_index(index)
+        .iter()
+        .filter_map(paper_entry_filename)
+        .any(|f| f == filename)
+}
+
+pub(crate) fn read_papers_index_response(papers_dir: &Path) -> Value {
+    let index_path = papers_dir.join("index.json");
+    let Ok(bytes) = std::fs::read(&index_path) else {
+        return json!({ "papers": [], "available": false });
+    };
+    match serde_json::from_slice::<Value>(&bytes) {
+        Ok(mut v) => {
+            if let Some(obj) = v.as_object_mut() {
+                obj.entry("available".to_string())
+                    .or_insert_with(|| json!(true));
+            }
+            v
+        }
+        Err(_) => json!({ "papers": [], "available": false }),
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum PaperOutcome {
+    Pdf(Vec<u8>),
+    BadRequest(String),
+    Forbidden(String),
+    NotFound(String),
+    UpstreamError(String),
+}
+
+fn base64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((triple >> 6) & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(triple & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+pub(crate) fn fetch_or_read_paper(
+    papers_dir: &Path,
+    raw_filename: &str,
+    opencloud: Option<&OpenCloudPapersConfig>,
+) -> PaperOutcome {
+    let filename = match validate_paper_filename(raw_filename) {
+        Ok(f) => f,
+        Err(reason) => return PaperOutcome::BadRequest(reason.to_string()),
+    };
+
+    // Enforce strict index.json allowlist whenever index.json is present.
+    let index_path = papers_dir.join("index.json");
+    if index_path.exists() {
+        let index_bytes = match std::fs::read(&index_path) {
+            Ok(b) => b,
+            Err(_) => {
+                return PaperOutcome::Forbidden("papers index unreadable".to_string());
+            }
+        };
+        let index_val = match serde_json::from_slice::<Value>(&index_bytes) {
+            Ok(v) => v,
+            Err(_) => {
+                return PaperOutcome::Forbidden("papers index malformed".to_string());
+            }
+        };
+        if !is_filename_in_papers_index(&index_val, filename) {
+            return PaperOutcome::Forbidden(format!("{filename} is not listed in papers index"));
+        }
+    }
+
+    let local_path = papers_dir.join(filename);
+    if let Ok(meta) = std::fs::symlink_metadata(&local_path) {
+        if meta.file_type().is_symlink() {
+            return PaperOutcome::Forbidden("symlinks are not permitted in papers cache".to_string());
+        }
+        if meta.is_file() {
+            if let Ok(bytes) = std::fs::read(&local_path) {
+                if bytes.starts_with(b"%PDF-") {
+                    return PaperOutcome::Pdf(bytes);
+                }
+            }
+        }
+    }
+
+    let Some(cfg) = opencloud else {
+        return PaperOutcome::NotFound(format!("{filename} is not cached locally"));
+    };
+
+    let url = format!("{}/{}", cfg.base_url.trim_end_matches('/'), filename);
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(15))
+        .timeout_read(Duration::from_secs(60))
+        .build();
+    let mut req = agent.get(&url);
+    if cfg.user.is_some() || cfg.token.is_some() {
+        let u = cfg.user.as_deref().unwrap_or("");
+        let t = cfg.token.as_deref().unwrap_or("");
+        let encoded = base64_encode(format!("{u}:{t}").as_bytes());
+        req = req.set("Authorization", &format!("Basic {encoded}"));
+    }
+
+    let resp = match req.call() {
+        Ok(r) => r,
+        Err(ureq::Error::Status(404, _)) => {
+            return PaperOutcome::NotFound(format!("{filename} not found upstream"));
+        }
+        Err(ureq::Error::Status(code, _)) => {
+            return PaperOutcome::UpstreamError(format!(
+                "upstream papers storage returned HTTP {code}"
+            ));
+        }
+        Err(_) => {
+            return PaperOutcome::UpstreamError("could not reach upstream papers storage".to_string());
+        }
+    };
+
+    let mut bytes = Vec::new();
+    {
+        use std::io::Read;
+        let mut reader = resp.into_reader().take(MAX_PAPER_PDF_BYTES + 1);
+        if reader.read_to_end(&mut bytes).is_err() {
+            return PaperOutcome::UpstreamError("failed reading upstream PDF body".to_string());
+        }
+    }
+    if bytes.len() as u64 > MAX_PAPER_PDF_BYTES {
+        return PaperOutcome::UpstreamError("upstream PDF exceeds size limit".to_string());
+    }
+    if !bytes.starts_with(b"%PDF-") {
+        return PaperOutcome::UpstreamError(
+            "upstream response did not begin with %PDF- magic header".to_string(),
+        );
+    }
+
+    // Best-effort atomic cache write into <papers_dir>/<filename>.
+    if std::fs::create_dir_all(papers_dir).is_ok() {
+        let nanos = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp_path = papers_dir.join(format!(".tmp-{}-{nanos}.part", std::process::id()));
+        if std::fs::write(&tmp_path, &bytes).is_ok()
+            && std::fs::rename(&tmp_path, &local_path).is_err()
+        {
+            let _ = std::fs::remove_file(&tmp_path);
+        }
+    }
+
+    PaperOutcome::Pdf(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1775,5 +2157,166 @@ mod tests {
         // Failed and Success never retry.
         assert!(!should_retry(SyncFailure::Failed, 0));
         assert!(!should_retry(SyncFailure::Success, 0));
+    }
+
+    #[test]
+    fn papers_route_blocks_traversal_non_pdf_and_unindexed_filenames() {
+        let dir = std::env::temp_dir().join(format!("oura-papers-sec-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // Missing index.json returns {"papers": [], "available": false}.
+        assert_eq!(
+            read_papers_index_response(&dir),
+            json!({ "papers": [], "available": false })
+        );
+
+        // Write an index.json listing only Ohayon_2017.pdf, and put BOTH Ohayon_2017.pdf
+        // and Unindexed_2020.pdf on disk (plus a fake sibling secret file).
+        std::fs::write(
+            dir.join("index.json"),
+            serde_json::to_vec(&json!({
+                "papers": [
+                    {
+                        "citation_key": "Ohayon 2017",
+                        "filename": "Ohayon_2017.pdf",
+                        "title": "National Sleep Foundation sleep quality recommendations"
+                    }
+                ]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let valid_pdf = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n";
+        std::fs::write(dir.join("Ohayon_2017.pdf"), valid_pdf).unwrap();
+        std::fs::write(dir.join("Unindexed_2020.pdf"), valid_pdf).unwrap();
+        std::fs::write(dir.parent().unwrap().join("oura.key"), b"00112233445566778899aabbccddeeff").ok();
+
+        // Traversal, percent-encoded traversal, subdirectories, hidden files, and non-PDFs -> 400 BadRequest.
+        for bad in [
+            "../oura.key",
+            "../oura.pdf",
+            "%2e%2e%2foura.key",
+            "%2e%2e%2fOhayon_2017.pdf",
+            "sub/Ohayon_2017.pdf",
+            "sub\\Ohayon_2017.pdf",
+            ".hidden.pdf",
+            "oura.key",
+            "index.json",
+            "Ohayon..2017.pdf",
+            "Ohayon_2017.pdf%00.txt",
+            "",
+            ".pdf",
+        ] {
+            let res = fetch_or_read_paper(&dir, bad, None);
+            assert!(
+                matches!(res, PaperOutcome::BadRequest(_)),
+                "expected 400 BadRequest for {bad:?}, got {res:?}"
+            );
+        }
+
+        // Valid PDF basename that is NOT in index.json -> 403 Forbidden (even if file exists on disk!).
+        let unindexed = fetch_or_read_paper(&dir, "Unindexed_2020.pdf", None);
+        assert!(
+            matches!(unindexed, PaperOutcome::Forbidden(_)),
+            "expected 403 Forbidden for unindexed file, got {unindexed:?}"
+        );
+
+        // Indexed and cached valid PDF -> 200 Pdf.
+        match fetch_or_read_paper(&dir, "Ohayon_2017.pdf", None) {
+            PaperOutcome::Pdf(bytes) => assert_eq!(bytes, valid_pdf),
+            other => panic!("expected Pdf bytes, got {other:?}"),
+        }
+
+        let idx_resp = read_papers_index_response(&dir);
+        assert_eq!(idx_resp["available"], true);
+        assert_eq!(idx_resp["papers"].as_array().unwrap().len(), 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn papers_route_fetches_from_opencloud_verifies_pdf_magic_and_caches_atomically() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let dir = std::env::temp_dir().join(format!("oura-papers-oc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        std::fs::write(
+            dir.join("index.json"),
+            serde_json::to_vec(&json!({
+                "papers": [
+                    { "citation_key": "Boulos 2019", "filename": "Boulos_2019.pdf" },
+                    { "citation_key": "HtmlPaywall 2020", "filename": "HtmlPaywall_2020.pdf" }
+                ]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let expected_auth = format!("Basic {}", base64_encode(b"reader:test-token-value"));
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 2048];
+                let n = stream.read(&mut buf).unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]);
+                assert!(
+                    req.lines()
+                        .any(|l| l.eq_ignore_ascii_case(&format!("Authorization: {expected_auth}"))),
+                    "missing Basic Auth header in request"
+                );
+                if req.starts_with("GET /papers/Boulos_2019.pdf ") {
+                    let body = b"%PDF-1.7\n%cached-from-opencloud\n%%EOF\n";
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/pdf\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    stream.write_all(resp.as_bytes()).unwrap();
+                    stream.write_all(body).unwrap();
+                } else {
+                    let body = b"<html><body>login wall</body></html>";
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    stream.write_all(resp.as_bytes()).unwrap();
+                    stream.write_all(body).unwrap();
+                }
+            }
+        });
+
+        let cfg = OpenCloudPapersConfig {
+            base_url: format!("http://{addr}/papers"),
+            user: Some("reader".to_string()),
+            token: Some("test-token-value".to_string()),
+        };
+
+        // 1) Valid PDF upstream -> verified, atomically cached, and returned.
+        match fetch_or_read_paper(&dir, "Boulos_2019.pdf", Some(&cfg)) {
+            PaperOutcome::Pdf(bytes) => {
+                assert!(bytes.starts_with(b"%PDF-1.7"));
+                assert!(dir.join("Boulos_2019.pdf").is_file(), "must be cached on disk");
+            }
+            other => panic!("expected Pdf, got {other:?}"),
+        }
+
+        // 2) HTML body masquerading as 200 OK -> rejected by %PDF- check and NOT cached!
+        match fetch_or_read_paper(&dir, "HtmlPaywall_2020.pdf", Some(&cfg)) {
+            PaperOutcome::UpstreamError(_) => {
+                assert!(
+                    !dir.join("HtmlPaywall_2020.pdf").exists(),
+                    "non-PDF payload must never be written to papers cache"
+                );
+            }
+            other => panic!("expected UpstreamError for HTML response, got {other:?}"),
+        }
+
+        server.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
