@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.DomainCard
 import md.thomas.openoura.cards.core.StatRow
+import md.thomas.openoura.cards.core.WidgetMetadataBatchC
 import md.thomas.openoura.dna.DnaPanelsEngine
 import md.thomas.openoura.ui.Obs
 import kotlin.math.max
@@ -57,16 +58,20 @@ fun DnaSynergyCardView(
     modifier: Modifier = Modifier,
 ) {
     val model = remember(dnaSuite, ctx.summary) { computeDnaRingSynergy(dnaSuite, ctx.summary) }
+    val allTimeSeries = remember(ctx.summary, dnaSuite) {
+        WidgetMetadataBatchC.buildDnaRingSynergyInspector(ctx, dnaSuite)
+    }
     var expandedTrackId by remember { mutableStateOf<String?>(null) }
 
     DomainCard(
         title = "DNA vs Ring Synergy",
-        question = "How closely do your daily ring habits and vitals match your genetic tendencies?",
+        question = "How closely do your live ring habits and recovery match your genetic tendencies?",
         state = model.state,
         source = "DnaSuiteSnapshot (sleep, athletic, neuro, cardio) paired with summary (nights, fitness.vo2max, cardio.vascularAge, vitals, activityDaily).",
-        method = "Maps genetic scores and alleles onto five 0% to 100% spectrum tracks (Chronotype, Sleep Need, Aerobic Potential, Stress & HRV, Vascular Age) beside your observed ring medians. Tracks within 22 percentage points count as aligned; tracks without ring history yet wait gracefully without blocking Day 1 DNA insight.",
+        method = "Places your genetic tendencies on five 0% to 100% tracks (Chronotype, Sleep Need, Aerobic Potential, Stress & HRV, and Vascular Age) right next to your observed ring medians. Tracks within 22 percentage points count as aligned; tracks without ring history wait cleanly without blocking Day 1 DNA insight.",
         citation = "Jones et al. 2019 · Dashti 2019 · Gonzales 2023 · Feng 2023",
         headline = model.headline,
+        allTimeSeries = allTimeSeries,
         modifier = modifier,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

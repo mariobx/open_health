@@ -410,18 +410,18 @@ private fun buildStressHrvTrack(
 
     val (alignment, score) = scoreAlignment(dnaPos, ringPos)
     val insight = when (alignment) {
-        SynergyAlignment.ALIGNED -> "Your overnight vagal tone aligns with your stress clearance genetics."
-        SynergyAlignment.SHIFTED -> "Your resting HRV sits moderately off from your genetic reactivity tilt."
-        SynergyAlignment.DIVERGENT -> "Your measured HRV resilience differs clearly from your COMT baseline, which points to daily habits or acute stress load."
-        SynergyAlignment.WAITING_RING -> "Stress genetics are loaded. Collect $SYNERGY_HRV_MIN_NIGHTS nights of HRV to map your autonomic baseline."
-        SynergyAlignment.WAITING_DNA -> "No COMT or stress neurotransmitter variants were called."
+        SynergyAlignment.ALIGNED -> "Your overnight HRV recovery lines up with your stress clearance genetics."
+        SynergyAlignment.SHIFTED -> "Your resting HRV sits moderately offset from your genetic reactivity lean."
+        SynergyAlignment.DIVERGENT -> "Your measured HRV recovery differs clearly from your COMT baseline, pointing to daily sleep, training, or stress load."
+        SynergyAlignment.WAITING_RING -> "Stress genetics are loaded. Collect $SYNERGY_HRV_MIN_NIGHTS nights of HRV to compare against your resting baseline."
+        SynergyAlignment.WAITING_DNA -> "No COMT or stress signaling variants were called."
     }
 
     return DnaSynergyTrack(
         id = "stress_hrv",
         title = "Stress & HRV",
         leftPole = "High Reactivity",
-        rightPole = "Steady Vagal Tone",
+        rightPole = "Steady HRV",
         dnaPosition = dnaPos,
         ringPosition = ringPos,
         dnaValueLabel = dnaLabel,

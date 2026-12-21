@@ -7,6 +7,7 @@ import md.thomas.openoura.cards.core.CardContext
 import md.thomas.openoura.cards.core.DataDomain
 import md.thomas.openoura.cards.core.DomainCardEntry
 import md.thomas.openoura.cards.core.DomainScreen
+import md.thomas.openoura.cards.core.WidgetMetadataBatchC
 
 private val LINKS_SECTIONS = listOf("Overview", "Drivers", "Experiments", "Dynamics")
 
@@ -14,46 +15,85 @@ private val LINKS_SECTIONS = listOf("Overview", "Drivers", "Experiments", "Dynam
 fun buildLinksCardEntries(ctx: CardContext): List<DomainCardEntry> = listOf(
     // Overview
     DomainCardEntry("links_strongest", "Overview") {
-        StrongestLinksCard(remember(ctx.summary) { buildStrongestLinks(ctx.summary) })
+        StrongestLinksCard(
+            result = remember(ctx.summary) { buildStrongestLinks(ctx.summary) },
+            allTimeSeries = remember(ctx.summary) { WidgetMetadataBatchC.buildInspectorSeries("links:links_strongest", ctx) },
+        )
     },
     DomainCardEntry("links_matrix", "Overview") {
-        CorrelationMatrixCard(remember(ctx.summary) { buildCorrelationMatrix(ctx.summary) })
+        CorrelationMatrixCard(
+            result = remember(ctx.summary) { buildCorrelationMatrix(ctx.summary) },
+            allTimeSeries = remember(ctx.summary) { WidgetMetadataBatchC.buildInspectorSeries("links:links_matrix", ctx) },
+        )
     },
     // Drivers
     DomainCardEntry("links_activity_recovery", "Drivers") {
-        ActivityRecoveryCard(remember(ctx.summary) { buildActivityToRecovery(ctx.summary) })
+        ActivityRecoveryCard(
+            result = remember(ctx.summary) { buildActivityToRecovery(ctx.summary) },
+            allTimeSeries = remember(ctx.summary) { WidgetMetadataBatchC.buildInspectorSeries("links:links_activity_recovery", ctx) },
+        )
     },
     DomainCardEntry("links_activity_sleep", "Drivers") {
-        ActivitySleepCard(remember(ctx.summary) { buildActivityToSleep(ctx.summary) })
+        ActivitySleepCard(
+            result = remember(ctx.summary) { buildActivityToSleep(ctx.summary) },
+            allTimeSeries = remember(ctx.summary) { WidgetMetadataBatchC.buildInspectorSeries("links:links_activity_sleep", ctx) },
+        )
     },
     DomainCardEntry("links_bedtime_recovery", "Drivers") {
-        BedtimeRecoveryCard(remember(ctx.summary) { buildBedtimeToRecovery(ctx.summary) })
+        BedtimeRecoveryCard(
+            result = remember(ctx.summary) { buildBedtimeToRecovery(ctx.summary) },
+            allTimeSeries = remember(ctx.summary) { WidgetMetadataBatchC.buildInspectorSeries("links:links_bedtime_recovery", ctx) },
+        )
     },
     DomainCardEntry("links_sleep_next_activity", "Drivers") {
-        SleepNextActivityCard(remember(ctx.summary) { buildSleepToNextActivity(ctx.summary) })
+        SleepNextActivityCard(
+            result = remember(ctx.summary) { buildSleepToNextActivity(ctx.summary) },
+            allTimeSeries = remember(ctx.summary) { WidgetMetadataBatchC.buildInspectorSeries("links:links_sleep_next_activity", ctx) },
+        )
     },
     DomainCardEntry("links_thermal_cardiac", "Drivers") {
-        ThermalCardiacCard(remember(ctx.summary) { buildThermalCardiacCoupling(ctx.summary) })
+        ThermalCardiacCard(
+            result = remember(ctx.summary) { buildThermalCardiacCoupling(ctx.summary) },
+            allTimeSeries = remember(ctx.summary) { WidgetMetadataBatchC.buildInspectorSeries("links:links_thermal_cardiac", ctx) },
+        )
     },
-    // Experiments (N-of-1)
+    // Experiments (N of 1)
     DomainCardEntry("links_exp_activity", "Experiments") {
-        ActivityExperimentCard(remember(ctx.summary) { buildActivityRecoveryExperiment(ctx.summary) })
+        ActivityExperimentCard(
+            result = remember(ctx.summary) { buildActivityRecoveryExperiment(ctx.summary) },
+            allTimeSeries = remember(ctx.summary) { WidgetMetadataBatchC.buildInspectorSeries("links:links_exp_activity", ctx) },
+        )
     },
     DomainCardEntry("links_exp_bedtime", "Experiments") {
-        BedtimeExperimentCard(remember(ctx.summary) { buildBedtimeRecoveryExperiment(ctx.summary) })
+        BedtimeExperimentCard(
+            result = remember(ctx.summary) { buildBedtimeRecoveryExperiment(ctx.summary) },
+            allTimeSeries = remember(ctx.summary) { WidgetMetadataBatchC.buildInspectorSeries("links:links_exp_bedtime", ctx) },
+        )
     },
     DomainCardEntry("links_exp_sleep_threshold", "Experiments") {
-        SleepThresholdExperimentCard(remember(ctx.summary) { buildSleepThresholdExperiment(ctx.summary) })
+        SleepThresholdExperimentCard(
+            result = remember(ctx.summary) { buildSleepThresholdExperiment(ctx.summary) },
+            allTimeSeries = remember(ctx.summary) { WidgetMetadataBatchC.buildInspectorSeries("links:links_exp_sleep_threshold", ctx) },
+        )
     },
-    // Dynamics (Day-1 Intraday + Temporal Lags)
+    // Dynamics (Day 1 Intraday + Temporal Lags)
     DomainCardEntry("links_live_hr_motion", "Dynamics") {
-        LiveHrMotionCard(remember(ctx) { buildLiveHrMotionCoupling(ctx) })
+        LiveHrMotionCard(
+            result = remember(ctx) { buildLiveHrMotionCoupling(ctx) },
+            allTimeSeries = remember(ctx) { WidgetMetadataBatchC.buildInspectorSeries("links:links_live_hr_motion", ctx) },
+        )
     },
     DomainCardEntry("links_live_hr_temp", "Dynamics") {
-        LiveHrTempCard(remember(ctx) { buildLiveHrTempCoupling(ctx) })
+        LiveHrTempCard(
+            result = remember(ctx) { buildLiveHrTempCoupling(ctx) },
+            allTimeSeries = remember(ctx) { WidgetMetadataBatchC.buildInspectorSeries("links:links_live_hr_temp", ctx) },
+        )
     },
     DomainCardEntry("links_lag_explorer", "Dynamics") {
-        LagExplorerCard(remember(ctx.summary) { buildLagExplorer(ctx.summary) })
+        LagExplorerCard(
+            result = remember(ctx.summary) { buildLagExplorer(ctx.summary) },
+            allTimeSeries = remember(ctx.summary) { WidgetMetadataBatchC.buildInspectorSeries("links:links_lag_explorer", ctx) },
+        )
     },
 ) + buildExtraLinksCards(ctx)
 

@@ -1,5 +1,6 @@
 package md.thomas.openoura.trends
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,12 +23,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -38,14 +40,21 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import md.thomas.openoura.cards.core.AllTimeGraphDialog
+import md.thomas.openoura.cards.core.AllTimeSeriesData
 import md.thomas.openoura.data.NightRow
 import md.thomas.openoura.ui.EmptyNote
 import md.thomas.openoura.ui.Obs
@@ -59,7 +68,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Maps the decoupled 4-state [Assessment] scale to Quiet Ink semantic tones. */
+/** Maps the 4-state [Assessment] scale to Quiet Ink semantic tones. */
 fun assessmentColor(assessment: Assessment, colors: ObsColors): Color = when (assessment) {
     Assessment.OPTIMAL -> colors.good
     Assessment.PAY_ATTENTION -> colors.bad
@@ -77,6 +86,7 @@ private data class ChartDomain(
 private fun computeChartDomain(
     days: List<BaselinePoint>,
     showDeviationMode: Boolean,
+    periodMean: Double?,
 ): ChartDomain {
     val samples = ArrayList<Double>()
     var hasObservedPlot = false
@@ -107,6 +117,9 @@ private fun computeChartDomain(
         return ChartDomain(0.0, 1.0, 0.5, hasAnyPlottedValue = false)
     }
 
+    if (periodMean != null && periodMean.isFinite()) {
+        samples.add(periodMean)
+    }
     if (showDeviationMode) {
         samples.add(0.0)
     }
@@ -130,36 +143,61 @@ private fun computeChartDomain(
 }
 
 /**
- * Quiet Ink 10-layer evidence-bounded trend chart (Section 20.10):
+ * Quiet Ink multi-layer evidence-bounded trend chart:
  * 1. Persistent plot background (`colors.paper`) with crisp hairline border.
- * 2. Light horizontal guide lines (`colors.rule`) with US-unit numeric Y-axis ticks.
- * 3. Low-opacity `P25–P75` personal reference band split across missing-day gaps.
- * 4. Restrained dashed prior rolling baseline line split across missing-day gaps.
- * 5. Gap-preserving Catmull–Rom cubic Bézier curves via [buildCubicBezierSegments] +
- *    [splitContiguousRuns] using [normalizeY].
- * 6. Crisp solid circles for measured/observed days distinct from the geometric guide curve.
- * 7. Missing-date gap shading so absences stay visually honest (never fabricated as zero).
- * 8. Discovery markers (`↑` / `↓`) colored strictly by independent [Assessment].
- * 9. Interactive tap/drag scrubber showing date, raw US value, baseline median, signed deviation,
- *    `robust_z`, and prior sample count (`n`).
- * 10. Footer row showing resolved `[startDate → endDate]`, `observed/eligible days (coverage %)`,
- *     and observed-day mean.
+ * 2. Light horizontal guide lines (`colors.rule`) with US unit numeric Y-axis ticks.
+ * 3. Low-opacity P25 to P75 personal reference band split across missing day gaps.
+ * 4. Restrained dashed prior rolling baseline line split across missing day gaps.
+ * 5. Prominent period Average line with an inline numeric `"Avg ..."` pill badge.
+ * 6. Gap-preserving Catmull-Rom cubic Bezier curves.
+ * 7. Crisp solid circles for recorded days distinct from the smooth guide curve.
+ * 8. Missing date gap shading so absences stay visually honest (never fabricated as zero).
+ * 9. Discovery markers (`↑` / `↓`) colored by independent [Assessment].
+ * 10. Interactive tap/drag scrubber with haptic ticks, delta vs Avg and baseline, and optional
+ *     1-tap full-screen All-Time Graph modal expansion via [allTimeSeries].
  */
 @Composable
 fun LayeredTrendChart(
     bundle: TrendBundle,
     bezierIntensity: Float = 0.25f,
     showDeviationMode: Boolean = false,
+    allTimeSeries: AllTimeSeriesData? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = Obs.colors
+    val isRingDark = Obs.isRingDark
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val textMeasurer = rememberTextMeasurer()
     val days = bundle.baselinePoints
+    var allTimeOpen by remember { mutableStateOf(false) }
+
     val discoveryByDay = remember(bundle.discoveries) {
         bundle.discoveries.associateBy { it.day }
     }
-    val domain = remember(days, showDeviationMode) {
-        computeChartDomain(days, showDeviationMode)
+
+    val periodMean = remember(days, bundle.coverage.observedDayMean, showDeviationMode) {
+        if (showDeviationMode) {
+            val devs = days.mapNotNull { bp ->
+                val obs = bp.observed
+                val med = bp.baselineMedian
+                if (obs != null && med != null && obs.isFinite() && med.isFinite()) obs - med else null
+            }
+            if (devs.isNotEmpty()) devs.average().takeIf { it.isFinite() } else null
+        } else {
+            bundle.coverage.observedDayMean?.takeIf { it.isFinite() }
+        }
+    }
+
+    val avgBadgeText = remember(periodMean, bundle.metric, showDeviationMode) {
+        periodMean?.let { m ->
+            if (showDeviationMode) "Avg ${bundle.metric.formatSignedDelta(m)}"
+            else "Avg ${bundle.metric.formatValue(m)}"
+        }
+    }
+
+    val domain = remember(days, showDeviationMode, periodMean) {
+        computeChartDomain(days, showDeviationMode, periodMean)
     }
 
     val lastPlottedIndex = remember(days, showDeviationMode) {
@@ -178,54 +216,69 @@ fun LayeredTrendChart(
     ) {
         mutableStateOf<Int?>(null)
     }
-    var canvasWidthPx by remember { mutableFloatStateOf(0f) }
+
+    val latestDaysCount by rememberUpdatedState(days.size)
+    val latestSelectedIdx by rememberUpdatedState(selectedIndex)
 
     val inspectedIndex = selectedIndex ?: lastPlottedIndex.takeIf { it >= 0 }
     val inspectedDay = inspectedIndex?.let { days.getOrNull(it) }
+
+    val avgLabelStyle = remember(colors.chart) {
+        TextStyle(
+            fontFamily = Obs.mono,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.chart,
+            fontFeatureSettings = "tnum",
+        )
+    }
 
     Column(
         modifier = modifier.fillMaxWidth().obsCard(padding = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // ── Layer 9: Interactive Scrubber Readout Header ─────────────────────────────────────
+        // ── Interactive Scrubber Readout Header + Avg Badge + All-Time Expand ────────────────
         ScrubberReadout(
             metric = bundle.metric,
             day = inspectedDay,
             discovery = inspectedDay?.let { discoveryByDay[it.date] },
+            periodMean = periodMean,
+            avgBadgeText = avgBadgeText,
             isPinned = selectedIndex != null,
             showDeviationMode = showDeviationMode,
+            hasAllTime = allTimeSeries != null,
+            onOpenAllTime = { allTimeOpen = true },
             onClearPin = { selectedIndex = null },
         )
 
         if (!domain.hasAnyPlottedValue) {
             EmptyNote(
                 text = if (showDeviationMode) {
-                    "Not enough prior history yet to compute signed deviations against your rolling baseline (needs at least 5 prior days)."
+                    "Needs at least 5 prior recorded days before offsets against your rolling 14 day baseline can be drawn."
                 } else {
-                    "No valid ${bundle.metric.title.lowercase()} observations recorded in ${bundle.window.startDate} → ${bundle.window.endDate}."
+                    "No ${bundle.metric.title.lowercase()} readings recorded between ${bundle.window.startDate} and ${bundle.window.endDate}."
                 },
                 modifier = Modifier.padding(vertical = 24.dp),
             )
         } else {
-            // ── Layers 1–8: Axis + 10-Layer Compose Canvas ───────────────────────────────────
             val leftInsetPx = with(density) { 8.dp.toPx() }
             val topInsetPx = with(density) { 18.dp.toPx() }
             val bottomInsetPx = with(density) { 10.dp.toPx() }
 
-            fun resolveScrubIndex(xPx: Float): Int {
-                if (days.size <= 1 || canvasWidthPx <= 0f) return 0
-                val rightPx = max(leftInsetPx + 1f, canvasWidthPx - leftInsetPx)
+            fun resolveScrubIndex(xPx: Float, widthPx: Float): Int {
+                val count = latestDaysCount
+                if (count <= 1 || widthPx <= 0f) return 0
+                val rightPx = max(leftInsetPx + 1f, widthPx - leftInsetPx)
                 val plotW = max(1f, rightPx - leftInsetPx)
-                return (((xPx - leftInsetPx) / plotW) * (days.size - 1))
+                return (((xPx - leftInsetPx) / plotW) * (count - 1))
                     .roundToInt()
-                    .coerceIn(0, days.size - 1)
+                    .coerceIn(0, count - 1)
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Layer 2 numeric Y-axis labels aligned with plot top / mid / bottom.
                 Column(
                     modifier = Modifier
                         .width(50.dp)
@@ -251,19 +304,31 @@ fun LayeredTrendChart(
                     modifier = Modifier
                         .weight(1f)
                         .height(196.dp)
-                        .onSizeChanged { canvasWidthPx = it.width.toFloat() }
-                        .pointerInput(days.size, canvasWidthPx) {
+                        .pointerInput(days.size) {
                             detectTapGestures(onTap = { offset ->
-                                selectedIndex = resolveScrubIndex(offset.x)
+                                val next = resolveScrubIndex(offset.x, size.width.toFloat())
+                                if (next != latestSelectedIdx) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                selectedIndex = if (latestSelectedIdx == next) null else next
                             })
                         }
-                        .pointerInput(days.size, canvasWidthPx) {
+                        .pointerInput(days.size) {
                             detectHorizontalDragGestures(
                                 onDragStart = { offset ->
-                                    selectedIndex = resolveScrubIndex(offset.x)
+                                    val next = resolveScrubIndex(offset.x, size.width.toFloat())
+                                    if (next != latestSelectedIdx) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    selectedIndex = next
                                 },
                                 onHorizontalDrag = { change, _ ->
-                                    selectedIndex = resolveScrubIndex(change.position.x)
+                                    change.consume()
+                                    val next = resolveScrubIndex(change.position.x, size.width.toFloat())
+                                    if (next != latestSelectedIdx) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        selectedIndex = next
+                                    }
                                 },
                             )
                         },
@@ -307,9 +372,7 @@ fun LayeredTrendChart(
                         style = Stroke(width = 0.75.dp.toPx()),
                     )
 
-                    // ── Layer 7 (underlay): Missing-date gap shading ─────────────────────────
-                    // Drawn beneath guide lines and series so missing spans remain visually
-                    // legible as honest absences without obscuring measured ink.
+                    // ── Layer 8 (underlay): Missing-date gap shading ─────────────────────────
                     val stepPx = if (totalDays > 1) plotW / (totalDays - 1).toFloat() else plotW
                     var gapStart: Int? = null
                     for (i in 0..days.size) {
@@ -366,7 +429,7 @@ fun LayeredTrendChart(
                         )
                     }
 
-                    // ── Layer 3: Low-opacity P25–P75 personal reference band (gap-split) ─────
+                    // ── Layer 3: Low-opacity P25 to P75 personal reference band (gap-split) ──
                     val datedBandEntries = days.mapIndexedNotNull { idx, bp ->
                         if (plottedValueOf(bp) == null) return@mapIndexedNotNull null
                         val lo = bp.lowerBand ?: return@mapIndexedNotNull null
@@ -421,7 +484,7 @@ fun LayeredTrendChart(
                         bp.date to Pair(idx, base)
                     }
                     val baseRuns = splitContiguousRuns(datedBaselineEntries, maxGapDays = 1L)
-                    val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+                    val dashEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
                     for (run in baseRuns) {
                         if (run.size >= 2) {
                             val path = Path().apply {
@@ -434,9 +497,9 @@ fun LayeredTrendChart(
                             }
                             drawPath(
                                 path = path,
-                                color = colors.ink2.copy(alpha = 0.55f),
+                                color = colors.ink2.copy(alpha = 0.45f),
                                 style = Stroke(
-                                    width = 1.1.dp.toPx(),
+                                    width = 1.dp.toPx(),
                                     cap = StrokeCap.Round,
                                     pathEffect = dashEffect,
                                 ),
@@ -446,15 +509,28 @@ fun LayeredTrendChart(
                             val cx = xForIndex(item.first)
                             val cy = yForValue(item.second)
                             drawLine(
-                                color = colors.ink2.copy(alpha = 0.55f),
+                                color = colors.ink2.copy(alpha = 0.45f),
                                 start = Offset(cx - 4.dp.toPx(), cy),
                                 end = Offset(cx + 4.dp.toPx(), cy),
-                                strokeWidth = 1.1.dp.toPx(),
+                                strokeWidth = 1.dp.toPx(),
                             )
                         }
                     }
 
-                    // ── Layer 5: Gap-preserving Catmull–Rom cubic Bézier curves ──────────────
+                    // ── Layer 5: Prominent Period Average Line across the window ─────────────
+                    val avgY = periodMean?.let(::yForValue)
+                    if (avgY != null) {
+                        drawLine(
+                            color = colors.chart.copy(alpha = if (isRingDark) 0.90f else 0.82f),
+                            start = Offset(left, avgY),
+                            end = Offset(right, avgY),
+                            strokeWidth = 1.35.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 6f), 0f),
+                        )
+                    }
+
+                    // ── Layer 6: Gap-preserving Catmull-Rom cubic Bezier curves ──────────────
                     val datedCoords = days.mapIndexedNotNull { idx, bp ->
                         val v = plottedValueOf(bp) ?: return@mapIndexedNotNull null
                         bp.date to Point2D(xForIndex(idx), yForValue(v))
@@ -491,9 +567,9 @@ fun LayeredTrendChart(
                                 )
                                 drawPath(
                                     path = curvePath,
-                                    color = colors.ink.copy(alpha = 0.85f),
+                                    color = colors.ink.copy(alpha = 0.88f),
                                     style = Stroke(
-                                        width = 1.5.dp.toPx(),
+                                        width = 1.65.dp.toPx(),
                                         cap = StrokeCap.Round,
                                         join = StrokeJoin.Round,
                                     ),
@@ -502,19 +578,28 @@ fun LayeredTrendChart(
                         }
                     }
 
-                    // ── Layer 9 (crosshair): Vertical scrub hairline on inspected day ────────
+                    // ── Layer 10 (crosshair): Crisp vertical & horizontal scrub hairlines ────
                     selectedIndex?.let { selIdx ->
                         val sx = xForIndex(selIdx)
                         drawLine(
-                            color = colors.ink2.copy(alpha = 0.45f),
+                            color = colors.chart.copy(alpha = if (isRingDark) 0.72f else 0.62f),
                             start = Offset(sx, top),
                             end = Offset(sx, bottom),
-                            strokeWidth = 0.9.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f)),
+                            strokeWidth = 1.15.dp.toPx(),
                         )
+                        days.getOrNull(selIdx)?.let(::plottedValueOf)?.let { sv ->
+                            val sy = yForValue(sv)
+                            drawLine(
+                                color = colors.chart.copy(alpha = 0.35f),
+                                start = Offset(left, sy),
+                                end = Offset(sx, sy),
+                                strokeWidth = 0.85.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f)),
+                            )
+                        }
                     }
 
-                    // ── Layer 6: Crisp solid circles for measured/observed days ──────────────
+                    // ── Layer 7: Crisp solid circles for recorded days ───────────────────────
                     days.forEachIndexed { idx, bp ->
                         val v = plottedValueOf(bp) ?: return@forEachIndexed
                         val center = Offset(xForIndex(idx), yForValue(v))
@@ -524,19 +609,26 @@ fun LayeredTrendChart(
 
                         val dotColor = when {
                             marker != null -> assessmentColor(marker.assessment, colors)
-                            isSelected || isLatest -> colors.ink
+                            isSelected -> colors.chart
+                            isLatest -> colors.ink
                             else -> colors.ink.copy(alpha = 0.82f)
                         }
                         val dotRadius = when {
-                            isSelected -> 4.8.dp.toPx()
+                            isSelected -> 5.2.dp.toPx()
                             isLatest -> 4.2.dp.toPx()
                             else -> 3.2.dp.toPx()
                         }
 
-                        // Paper halo keeps observations crisp above the geometric guide line.
+                        if (isSelected) {
+                            drawCircle(
+                                color = dotColor.copy(alpha = 0.24f),
+                                radius = dotRadius + 5.5.dp.toPx(),
+                                center = center,
+                            )
+                        }
                         drawCircle(
                             color = colors.paper,
-                            radius = dotRadius + 1.2.dp.toPx(),
+                            radius = dotRadius + 1.4.dp.toPx(),
                             center = center,
                         )
                         drawCircle(
@@ -544,8 +636,15 @@ fun LayeredTrendChart(
                             radius = dotRadius,
                             center = center,
                         )
+                        if (isSelected) {
+                            drawCircle(
+                                color = colors.paper,
+                                radius = 1.8.dp.toPx(),
+                                center = center,
+                            )
+                        }
 
-                        // ── Layer 8: Discovery markers (↑ / ↓) colored by Assessment ─────────
+                        // ── Layer 9: Discovery markers (↑ / ↓) colored by Assessment ─────────
                         if (marker != null) {
                             val badgeY = max(7.dp.toPx(), center.y - 11.dp.toPx())
                             drawDiscoveryArrow(
@@ -555,11 +654,47 @@ fun LayeredTrendChart(
                             )
                         }
                     }
+
+                    // ── Inline Numeric "Avg ..." Pill Badge on Canvas ────────────────────────
+                    if (avgY != null && avgBadgeText != null) {
+                        val layout = textMeasurer.measure(text = avgBadgeText, style = avgLabelStyle)
+                        val padH = 5.dp.toPx()
+                        val padV = 2.dp.toPx()
+                        val pillW = layout.size.width + padH * 2f
+                        val pillH = layout.size.height + padV * 2f
+                        val activeIdx = selectedIndex ?: lastPlottedIndex
+                        val scrubInRightSide = totalDays > 1 && activeIdx >= (totalDays * 0.62f).toInt()
+                        val pillX = if (scrubInRightSide) {
+                            left + 4.dp.toPx()
+                        } else {
+                            max(left + 4.dp.toPx(), right - pillW - 4.dp.toPx())
+                        }
+                        val pillY = (avgY - pillH - 2.dp.toPx()).coerceIn(2.dp.toPx(), max(2.dp.toPx(), size.height - pillH - 2.dp.toPx()))
+                        val pillCorner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+
+                        drawRoundRect(
+                            color = colors.paper.copy(alpha = 0.94f),
+                            topLeft = Offset(pillX, pillY),
+                            size = Size(pillW, pillH),
+                            cornerRadius = pillCorner,
+                        )
+                        drawRoundRect(
+                            color = colors.chart.copy(alpha = 0.60f),
+                            topLeft = Offset(pillX, pillY),
+                            size = Size(pillW, pillH),
+                            cornerRadius = pillCorner,
+                            style = Stroke(width = 0.85.dp.toPx()),
+                        )
+                        drawText(
+                            textLayoutResult = layout,
+                            topLeft = Offset(pillX + padH, pillY + padV),
+                        )
+                    }
                 }
             }
         }
 
-        // ── Layer 10: Footer row (resolved dates, coverage ratio, observed-day mean) ─────────
+        // ── Footer row (resolved dates, coverage ratio, prominent Avg stat) ──────────────────
         val cov = bundle.coverage
         val covPct = (cov.coverageRatio * 100.0).roundToInt()
         Row(
@@ -568,7 +703,7 @@ fun LayeredTrendChart(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "${bundle.window.startDate} → ${bundle.window.endDate}",
+                text = "${bundle.window.startDate} to ${bundle.window.endDate}",
                 fontFamily = Obs.mono,
                 fontSize = 10.sp,
                 color = colors.muted,
@@ -576,15 +711,23 @@ fun LayeredTrendChart(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "${cov.observedDays}/${cov.eligibleDays}d ($covPct%) · obs mean ${bundle.metric.formatValue(cov.observedDayMean)}",
+                text = "${cov.observedDays}/${cov.eligibleDays}d ($covPct%) · Avg ${bundle.metric.formatValue(cov.observedDayMean)}",
                 fontFamily = Obs.mono,
                 fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
                 color = colors.ink2,
                 textAlign = TextAlign.End,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+
+    if (allTimeOpen && allTimeSeries != null) {
+        AllTimeGraphDialog(
+            data = allTimeSeries,
+            onDismiss = { allTimeOpen = false },
+        )
     }
 }
 
@@ -646,15 +789,30 @@ private fun ScrubberReadout(
     metric: TrendMetric,
     day: BaselinePoint?,
     discovery: TrendDiscoveryMarker?,
+    periodMean: Double?,
+    avgBadgeText: String?,
     isPinned: Boolean,
     showDeviationMode: Boolean,
+    hasAllTime: Boolean,
+    onOpenAllTime: () -> Unit,
     onClearPin: () -> Unit,
 ) {
     val colors = Obs.colors
+    val isRingDark = Obs.isRingDark
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.rule.copy(alpha = 0.22f), RoundedCornerShape(6.dp))
+            .background(
+                if (isRingDark) colors.surfaceElevated else colors.rule.copy(alpha = 0.22f),
+                RoundedCornerShape(6.dp),
+            )
+            .border(
+                BorderStroke(
+                    0.75.dp,
+                    if (isPinned) colors.chart.copy(alpha = 0.55f) else colors.rule.copy(alpha = 0.55f),
+                ),
+                RoundedCornerShape(6.dp),
+            )
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -665,15 +823,32 @@ private fun ScrubberReadout(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 Text(
-                    text = day?.date?.toString() ?: "—",
+                    text = day?.date?.toString() ?: "n/a",
                     fontFamily = Obs.mono,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                     color = colors.ink,
                 )
+                if (avgBadgeText != null) {
+                    val badgeShape = RoundedCornerShape(4.dp)
+                    Text(
+                        text = avgBadgeText,
+                        modifier = Modifier
+                            .clip(badgeShape)
+                            .background(colors.chart.copy(alpha = 0.14f))
+                            .border(BorderStroke(0.75.dp, colors.chart.copy(alpha = 0.45f)), badgeShape)
+                            .padding(horizontal = 6.dp, vertical = 1.5.dp),
+                        fontFamily = Obs.mono,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.chart,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
                 if (discovery != null) {
                     val accent = assessmentColor(discovery.assessment, colors)
                     Text(
@@ -685,21 +860,45 @@ private fun ScrubberReadout(
                     )
                 }
             }
-            if (isPinned) {
-                Text(
-                    text = "reset",
-                    modifier = Modifier.clickable(onClick = onClearPin),
-                    fontFamily = Obs.mono,
-                    fontSize = 10.sp,
-                    color = colors.link,
-                )
-            } else {
-                Text(
-                    text = if (showDeviationMode) "deviation · tap/drag" else "latest · tap/drag",
-                    fontFamily = Obs.mono,
-                    fontSize = 9.sp,
-                    color = colors.muted,
-                )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (isPinned) {
+                    Text(
+                        text = "reset",
+                        modifier = Modifier.clickable(onClick = onClearPin),
+                        fontFamily = Obs.mono,
+                        fontSize = 10.sp,
+                        color = colors.link,
+                    )
+                } else {
+                    Text(
+                        text = if (showDeviationMode) "offset · drag" else "drag to scrub",
+                        fontFamily = Obs.mono,
+                        fontSize = 9.sp,
+                        color = colors.muted,
+                    )
+                }
+                if (hasAllTime) {
+                    val pillShape = RoundedCornerShape(5.dp)
+                    Text(
+                        text = "↗ All time",
+                        modifier = Modifier
+                            .clip(pillShape)
+                            .background(colors.paper)
+                            .border(BorderStroke(0.8.dp, colors.rule), pillShape)
+                            .clickable(role = Role.Button, onClick = onOpenAllTime)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        fontFamily = Obs.mono,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.link,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
 
@@ -712,20 +911,21 @@ private fun ScrubberReadout(
             )
         } else if (day.observed == null) {
             Text(
-                text = "Missing day: no reading recorded (prior n = ${day.sampleCount})",
+                text = "Missing day: no reading recorded (prior days n = ${day.sampleCount})",
                 fontFamily = Obs.mono,
                 fontSize = 11.sp,
                 color = colors.muted,
             )
         } else {
             val deviation = if (day.baselineMedian != null) day.observed - day.baselineMedian else null
+            val vsAvg = if (!showDeviationMode && periodMean != null) day.observed - periodMean else null
             val zLabel = when {
                 day.zeroSpread -> "no spread"
                 day.robustZ != null -> {
                     val sign = if (day.robustZ >= 0.0) "+" else ""
                     "$sign${"%.2f".format(day.robustZ)}z"
                 }
-                else -> "—"
+                else -> "n/a"
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -739,15 +939,31 @@ private fun ScrubberReadout(
                     fontWeight = FontWeight.Medium,
                     color = colors.ink,
                 )
+                val rightSummary = buildString {
+                    if (vsAvg != null) {
+                        append("vs Avg ")
+                        append(metric.formatSignedDelta(vsAvg))
+                        append(" · ")
+                    }
+                    append("14d base ")
+                    append(metric.formatValue(day.baselineMedian))
+                    if (deviation != null) {
+                        append(" (")
+                        append(metric.formatSignedDelta(deviation))
+                        append(")")
+                    }
+                }
                 Text(
-                    text = "base ${metric.formatValue(day.baselineMedian)} · Δ ${metric.formatSignedDelta(deviation)}",
+                    text = rightSummary,
                     fontFamily = Obs.mono,
                     fontSize = 10.sp,
                     color = colors.ink2,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Text(
-                text = "MAD z: $zLabel · prior days n = ${day.sampleCount}",
+                text = "Shift z: $zLabel · prior 14d sample n = ${day.sampleCount}",
                 fontFamily = Obs.mono,
                 fontSize = 10.sp,
                 color = colors.muted,
@@ -758,7 +974,7 @@ private fun ScrubberReadout(
 
 /**
  * Compact Quiet Ink provenance legend distinguishing stored measurements, locally derived
- * analytics, and geometric guide curves (Section 21.7).
+ * analytics, and geometric guide curves.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -797,7 +1013,7 @@ fun ProvenanceLegend(
             }
         }
         Text(
-            text = "Solid dots are recorded days. The dashed baseline and P25 to P75 band use only prior days, and the smooth curve is a visual guide only.",
+            text = "Solid dots are recorded days. The long dashed Avg line marks the window average, the faint dashed line and P25 to P75 band use only prior 14 days, and missing days stay blank.",
             fontFamily = Obs.prose,
             fontSize = 11.sp,
             color = colors.muted,
@@ -856,16 +1072,19 @@ private fun ProvenanceGlyph(provenance: DataProvenance) {
 
 /**
  * Visual strip inspecting individual sleep sessions assigned to a single wake date [day]
- * alongside the currently active [SleepDailyReducer] policy (Section 21.2).
+ * alongside the currently active [SleepDailyReducer] policy. Tappable when [allTimeSeries]
+ * is provided to expand into full-screen sleep history.
  */
 @Composable
 fun SleepSessionsBarView(
     nights: List<NightRow>,
     day: LocalDate,
     reducer: SleepDailyReducer,
+    allTimeSeries: AllTimeSeriesData? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = Obs.colors
+    var allTimeOpen by remember { mutableStateOf(false) }
     val daySessions = remember(nights, day) {
         nights
             .filter { (wakeDayForNight(it) ?: parseStoredLocalDay(it.ymd)) == day }
@@ -873,7 +1092,12 @@ fun SleepSessionsBarView(
     }
 
     Column(
-        modifier = modifier.fillMaxWidth().obsCard(padding = 12.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .obsCard(padding = 12.dp)
+            .let { base ->
+                if (allTimeSeries != null) base.clickable { allTimeOpen = true } else base
+            },
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
@@ -882,12 +1106,26 @@ fun SleepSessionsBarView(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ObsTag("sleep sessions · $day")
-            Text(
-                text = reducer.label,
-                fontFamily = Obs.mono,
-                fontSize = 10.sp,
-                color = colors.ink2,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = reducer.label,
+                    fontFamily = Obs.mono,
+                    fontSize = 10.sp,
+                    color = colors.ink2,
+                )
+                if (allTimeSeries != null) {
+                    Text(
+                        text = "↗ All time",
+                        fontFamily = Obs.mono,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.link,
+                    )
+                }
+            }
         }
 
         if (daySessions.isEmpty()) {
@@ -897,7 +1135,6 @@ fun SleepSessionsBarView(
             val totalRaw = durations.sum()
             val maxDur = durations.maxOrNull() ?: 0.0
 
-            // Proportional horizontal session strip.
             Canvas(Modifier.fillMaxWidth().height(14.dp)) {
                 if (totalRaw <= 0.0) {
                     drawRect(colors.rule, size = size)
@@ -973,5 +1210,12 @@ fun SleepSessionsBarView(
                 }
             }
         }
+    }
+
+    if (allTimeOpen && allTimeSeries != null) {
+        AllTimeGraphDialog(
+            data = allTimeSeries,
+            onDismiss = { allTimeOpen = false },
+        )
     }
 }

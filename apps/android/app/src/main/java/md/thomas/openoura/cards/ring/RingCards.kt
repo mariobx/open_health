@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import md.thomas.openoura.aggregations.BatteryDrainChart
 import md.thomas.openoura.aggregations.SensorStreamBars
+import md.thomas.openoura.cards.core.AllTimeSeriesData
 import md.thomas.openoura.cards.core.DomainCard
 import md.thomas.openoura.cards.core.StatRow
 import md.thomas.openoura.ui.Obs
@@ -48,17 +49,21 @@ private fun signedFmt(v: Double?, decimals: Int = 1): String {
 // ── Section: Power ────────────────────────────────────────────────────────────────────────────
 
 @Composable
-fun BatteryDrainDomainCard(model: RingBatteryDrainModel) {
+fun BatteryDrainDomainCard(
+    model: RingBatteryDrainModel,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     val b = model.forecast
     DomainCard(
         title = "Battery Drain",
-        question = "How fast is the ring battery draining, and how long will it last?",
+        question = "How fast is your ring battery draining, and roughly how many hours remain?",
         state = model.state,
         source = "Battery telemetry packets (tag 97, subtype 0x24: battery_pct, voltage_mv).",
-        method = "Finds the latest steady drain stretch after any charge jump above 2%, then estimates drain in percent per day once readings span at least 1 hour and drop at least 1%.",
+        method = "Finds the latest uninterrupted battery drop after any charge jump over 2%, then projects daily drain and remaining hours once readings span at least 1 hour and drop at least 1%.",
         citation = "Plett 2015",
         headline = model.headline,
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             BatteryDrainChart(battery = b)
@@ -76,7 +81,10 @@ fun BatteryDrainDomainCard(model: RingBatteryDrainModel) {
 }
 
 @Composable
-fun ChargeCyclesDomainCard(summary: ChargeCyclesSummary) {
+fun ChargeCyclesDomainCard(
+    summary: ChargeCyclesSummary,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     val headline = if (summary.sessionCount > 0) {
         "${"%.2f".format(summary.equivalentFullCycles)} EFC"
@@ -85,12 +93,13 @@ fun ChargeCyclesDomainCard(summary: ChargeCyclesSummary) {
     }
     DomainCard(
         title = "Charge Cycles",
-        question = "How often do you charge the ring, and how much battery is added?",
+        question = "How often do you charge the ring, and how many full cycles have accumulated?",
         state = summary.state,
         source = "Battery telemetry packets (tag 97, subtype 0x24: battery_pct, voltage_mv).",
-        method = "Counts charge sessions where battery climbs at least 3%, sums total charge added divided by 100 as equivalent full cycles (EFC), averages session length when samples are within 3 hours, and tracks time since your last charge.",
+        method = "Counts charge sessions where battery climbs at least 3%, divides total percentage added by 100 as equivalent full cycles (EFC), averages charge time when readings sit within 3 hours, and tracks hours since your last charge.",
         citation = "Plett 2015",
         headline = headline,
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             ChargeSessionsChart(summary = summary)
@@ -115,16 +124,20 @@ fun ChargeCyclesDomainCard(summary: ChargeCyclesSummary) {
 }
 
 @Composable
-fun BatteryVoltageDomainCard(summary: BatteryVoltageSummary) {
+fun BatteryVoltageDomainCard(
+    summary: BatteryVoltageSummary,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     DomainCard(
         title = "Battery Voltage",
-        question = "How does cell voltage track charge level and low voltage margin?",
+        question = "How much electrical cushion sits above the 3400 mV Bluetooth cutoff floor?",
         state = summary.state,
         source = "Battery telemetry packets (tag 97, subtype 0x24: battery_pct and voltage_mv in 2500 to 4600 mV).",
-        method = "Plots cell voltage against charge level in 10% buckets, shows margin above the 3400 mV radio brownout floor, and fits a voltage slope once readings cover at least a 5% charge span.",
+        method = "Plots raw lithium cell millivolts across 10% charge buckets, reports cushion above the 3400 mV radio brownout floor, and fits a voltage slope once readings cover at least a 5% charge span.",
         citation = "Plett 2015",
         headline = summary.latestVoltageMv?.let { "$it mV" },
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             BatteryVoltageChart(summary = summary)
@@ -155,15 +168,19 @@ fun BatteryVoltageDomainCard(summary: BatteryVoltageSummary) {
 // ── Section: Sensors ──────────────────────────────────────────────────────────────────────────
 
 @Composable
-fun SensorStreamsDomainCard(summary: RingSensorStreamSummary) {
+fun SensorStreamsDomainCard(
+    summary: RingSensorStreamSummary,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     DomainCard(
         title = "Sensor Streams",
-        question = "Which ring sensor streams are recording and in what share?",
+        question = "Which ring hardware streams are logging packets and in what share?",
         state = summary.state,
         source = "Synced event summary counts with raw EventStore tag mapping (tags 65 to 139).",
-        method = "Groups synced ring packets by sensor type, calculates each stream's share of total volume, and sorts from highest to lowest packet count.",
+        method = "Groups synced ring packets by sensor family, computes each stream's percentage share of total stored packets, and sorts from highest to lowest volume.",
         headline = if (summary.distinctStreams > 0) "${summary.distinctStreams} streams" else null,
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SensorStreamBars(breakdown = summary.breakdown)
@@ -188,7 +205,10 @@ fun SensorStreamsDomainCard(summary: RingSensorStreamSummary) {
 }
 
 @Composable
-fun PpgSignalQualityDomainCard(summary: PpgSignalQualitySummary) {
+fun PpgSignalQualityDomainCard(
+    summary: PpgSignalQualitySummary,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     val gradeTone = when (summary.fitGrade) {
         "clean fit" -> colors.good
@@ -197,12 +217,13 @@ fun PpgSignalQualityDomainCard(summary: PpgSignalQualitySummary) {
     }
     DomainCard(
         title = "PPG Signal Quality",
-        question = "How clean is the optical pulse signal, and how much is motion noise?",
+        question = "What share of your optical pulse beats pass quality checks without motion noise?",
         state = summary.state,
         source = "green_ibi_quality_event (tag 128: quality and ibi_ms arrays).",
-        method = "Checks every optical beat against the firmware quality flag (quality = 1), valid beat bounds (300 to 2000 ms), and sudden jumps over 30% between consecutive beats. Tracks sensor cleanliness only, separate from heart rate or HRV.",
+        method = "Checks every optical beat against the ring firmware quality flag (quality = 1), normal beat spacing (300 to 2000 ms), and sudden >30% jumps between back to back beats. Measures optical fit cleanliness only.",
         citation = "Orphanidou 2015 · Lipponen 2019",
         headline = summary.cleanYieldPct?.let { "${fmt(it, 0)}% clean" },
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             summary.fitGrade?.let { grade ->
@@ -234,17 +255,21 @@ fun PpgSignalQualityDomainCard(summary: PpgSignalQualitySummary) {
 }
 
 @Composable
-fun FeatureSessionsDomainCard(summary: FeatureSessionsSummary) {
+fun FeatureSessionsDomainCard(
+    summary: FeatureSessionsSummary,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     val headline = summary.normalCompletionPct?.let { "${fmt(it, 0)}% ok" }
         ?: if (summary.totalEvents > 0) "${summary.totalEvents} ev" else null
     DomainCard(
         title = "Feature Sessions",
-        question = "Which background ring tasks ran, and how did each session end?",
+        question = "Which background sensing jobs ran on the ring, and how cleanly did they finish?",
         state = summary.state,
         source = "feature_session (tag 108: feature_id, session_status, status_name, value).",
-        method = "Tallies background ring tasks by feature ID and exit status, grouping runs into starts, clean finishes, interruptions (motion, charger, off finger, low battery), and errors.",
+        method = "Tallies background ring tasks by feature ID and exit code, grouping runs into starts, clean finishes, interruptions (hand motion, charger, off finger, low battery), and errors.",
         headline = headline,
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             FeatureSessionsChart(summary = summary)
@@ -276,18 +301,22 @@ fun FeatureSessionsDomainCard(summary: FeatureSessionsSummary) {
 // ── Section: Coverage ─────────────────────────────────────────────────────────────────────────
 
 @Composable
-fun WearStateDomainCard(summary: WearStateTimelineSummary) {
+fun WearStateDomainCard(
+    summary: WearStateTimelineSummary,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     val headline = summary.wearPctOfObserved?.let { "${fmt(it, 0)}% worn" }
         ?: summary.latestPhase?.label
     DomainCard(
         title = "Wear & Ring State",
-        question = "When was the ring worn, off your finger, or on the charger?",
+        question = "When was the ring on your finger, off your finger, or sitting on the charger?",
         state = summary.state,
         source = "wear_event (tag 83) and state_change (tag 69) aligned via RingClock.",
-        method = "Places wear and charger state changes on local clock time, totals time worn, off finger, and charging, and checks daily wear against the 10 hour valid wear day cutoff.",
+        method = "Places wear and charger transitions on local clock time, sums worn, off finger, and charging minutes, and checks daily wear against the 10 hour valid tracking day mark.",
         citation = "Troiano 2008 · Migueles 2017",
         headline = headline,
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             WearTimelineChart(summary = summary)
@@ -331,16 +360,20 @@ fun WearStateDomainCard(summary: WearStateTimelineSummary) {
 }
 
 @Composable
-fun HourlyCoverageDomainCard(summary: HourlyCoverageSummary) {
+fun HourlyCoverageDomainCard(
+    summary: HourlyCoverageSummary,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     DomainCard(
         title = "Hourly Coverage",
-        question = "Which hours across recent days have steady data vs recording gaps?",
+        question = "Which clock hours across recent days logged steady sensor packets versus blank gaps?",
         state = summary.state,
         source = "All RingClock dated events in local EventStore.",
-        method = "Counts dated ring events by local day and clock hour (00 to 23) across up to 14 recent days, reporting active hours, recording gaps, and your longest continuous streak.",
+        method = "Counts dated ring events by local day and clock hour (00 to 23) across up to 14 recent days, reporting active hours, recording gaps, and your longest unbroken streak.",
         citation = "Choi 2011 · Migueles 2017",
         headline = "${summary.activeHoursTotal}h active",
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             HourlyCoverageHeatmapChart(summary = summary)
@@ -363,15 +396,19 @@ fun HourlyCoverageDomainCard(summary: HourlyCoverageSummary) {
 }
 
 @Composable
-fun StorageInventoryDomainCard(summary: StorageInventorySummary) {
+fun StorageInventoryDomainCard(
+    summary: StorageInventorySummary,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     DomainCard(
         title = "Storage Inventory",
-        question = "How much local ring history is stored on this phone?",
+        question = "How many total ring packets, decoded events, and days of history are saved on this phone?",
         state = summary.state,
-        source = "Local EventStore database, sync summary counts, and recorded nights.",
-        method = "Counts raw and decoded events in the local SQLite database along with recorded days, completed nights, total time span, and average packet rate.",
+        source = "Local EventStore SQLite database, sync summary counts, and recorded nights.",
+        method = "Counts raw and decoded events in your phone's local SQLite archive along with recorded days, completed nights, date span, and average packet ingest rate.",
         headline = "${fmtCompactLong(summary.totalEvents)} ev",
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             summary.decodedPct?.let { pct ->
@@ -411,7 +448,10 @@ fun StorageInventoryDomainCard(summary: StorageInventorySummary) {
 // ── Section: System ───────────────────────────────────────────────────────────────────────────
 
 @Composable
-fun BleSyncCadenceDomainCard(summary: BleSyncCadenceSummary) {
+fun BleSyncCadenceDomainCard(
+    summary: BleSyncCadenceSummary,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     val freshnessTone = when (summary.freshnessState) {
         "fresh" -> colors.good
@@ -420,11 +460,12 @@ fun BleSyncCadenceDomainCard(summary: BleSyncCadenceSummary) {
     }
     DomainCard(
         title = "BLE Sync Cadence",
-        question = "How often does the ring sync over Bluetooth, and how fresh is your data?",
+        question = "How often does your ring sync over Bluetooth, and how many minutes old is your data?",
         state = summary.state,
         source = "ble_connection (tag 91), time_sync (tag 66), and latest sync timestamp.",
-        method = "Groups Bluetooth connections and time syncs within 5 minutes into single sync sessions, computes the typical gap between syncs, and tracks time since your last sync.",
+        method = "Groups Bluetooth connections and time syncs within 5 minutes into single sync sessions, computes the median gap between syncs, and tracks elapsed time since your latest sync.",
         headline = summary.minutesSinceLastSync?.let { "${formatCompactDurationMin(it)} ago" },
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             summary.freshnessState?.let { stateLabel ->
@@ -453,7 +494,10 @@ fun BleSyncCadenceDomainCard(summary: BleSyncCadenceSummary) {
 }
 
 @Composable
-fun RtcClockHealthDomainCard(summary: RtcClockHealthSummary) {
+fun RtcClockHealthDomainCard(
+    summary: RtcClockHealthSummary,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     val statusTone = when (summary.status) {
         "healthy", "single anchor" -> colors.good
@@ -468,12 +512,13 @@ fun RtcClockHealthDomainCard(summary: RtcClockHealthSummary) {
     }
     DomainCard(
         title = "RTC Clock Health",
-        question = "How accurately is the ring's internal clock keeping wall time?",
+        question = "How closely does the ring's internal quartz timer match wall clock time?",
         state = summary.state,
         source = "rtc_beacon (tag 133), time_sync (tag 66), ring_start (tag 65), and RingClock.",
-        method = "Compares the ring's internal decisecond counter (ds / 10) against phone clock time between consecutive anchors in the same boot cycle to estimate crystal drift in ppm and seconds per day. Flags intervals with over 2% disagreement as stalls or jumps, and counts ring boot cycles.",
+        method = "Compares the ring's 0.1 second internal counter (ds / 10) against phone clock seconds between consecutive time anchors in the same boot cycle to measure crystal drift in ppm and seconds per day.",
         citation = "IEEE 1139",
         headline = headline,
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -512,15 +557,19 @@ fun RtcClockHealthDomainCard(summary: RtcClockHealthSummary) {
 }
 
 @Composable
-fun HardwareDiagnosticsDomainCard(summary: HardwareDiagnosticsSummary) {
+fun HardwareDiagnosticsDomainCard(
+    summary: HardwareDiagnosticsSummary,
+    allTimeSeries: AllTimeSeriesData? = null,
+) {
     val colors = Obs.colors
     DomainCard(
         title = "Hardware & Firmware",
-        question = "What firmware, reboot history, and self test packets does the ring report?",
+        question = "What serial, firmware versions, reboot counts, and self test packets does the ring report?",
         state = summary.state,
         source = "Device info, ring_start (tag 65), and self_test_data_event (tag 121).",
-        method = "Reads your ring serial and firmware versions, parses reboot records and reason codes from tag 65, and counts self test diagnostic packets by raw subtype byte without guessing pass or fail.",
+        method = "Reads your ring serial, firmware, bootloader, and API versions, tallies reboot records and reason codes from tag 65, and counts self test diagnostic packets by raw subtype byte without guessing pass or fail.",
         headline = summary.firmwareVersion?.let { "fw $it" } ?: "detected",
+        allTimeSeries = allTimeSeries,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             StatRow(

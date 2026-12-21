@@ -80,6 +80,8 @@ object DnaPanelsEngine {
         val avgScoreCoveragePct: Double?,
         val totalScoreAmbiguous: Int,
         val totalScoreMismatched: Int,
+        val allTraits: List<DnaTraitResult> = emptyList(),
+        val allScores: List<ScoreGaugeItem> = emptyList(),
     )
 
     data class CategoryMatrixRow(
@@ -102,6 +104,7 @@ object DnaPanelsEngine {
         val neutralCount: Int,
         val watchCount: Int,
         val rows: List<CategoryMatrixRow>,
+        val allTraits: List<DnaTraitResult> = emptyList(),
     )
 
     data class ScoreGaugeItem(
@@ -204,6 +207,7 @@ object DnaPanelsEngine {
         val vitaminDScore: ScoreGaugeItem?,
         val caffeineScore: ScoreGaugeItem?,
         val subgroups: List<PanelSubgroup>,
+        val allPanelTraits: List<DnaTraitResult> = emptyList(),
     )
 
     // ── Athletic models ───────────────────────────────────────────────────────
@@ -219,6 +223,7 @@ object DnaPanelsEngine {
         val spectrumLabel: String,
         val tendonWatchCount: Int,
         val subgroups: List<PanelSubgroup>,
+        val allPanelTraits: List<DnaTraitResult> = emptyList(),
     )
 
     // ── Sleep models ──────────────────────────────────────────────────────────
@@ -233,6 +238,7 @@ object DnaPanelsEngine {
         val chronotypePosition: Double?,
         val chronotypeLabel: String,
         val subgroups: List<PanelSubgroup>,
+        val allPanelTraits: List<DnaTraitResult> = emptyList(),
     )
 
     // ── Cardiometabolic models ────────────────────────────────────────────────
@@ -248,6 +254,7 @@ object DnaPanelsEngine {
         val t2dScore: ScoreGaugeItem?,
         val clottingWatchCount: Int,
         val subgroups: List<PanelSubgroup>,
+        val allPanelTraits: List<DnaTraitResult> = emptyList(),
     )
 
     // ── Neuro models ──────────────────────────────────────────────────────────
@@ -274,6 +281,7 @@ object DnaPanelsEngine {
         val goodCount: Int,
         val comt: ComtSynthesis?,
         val subgroups: List<PanelSubgroup>,
+        val allPanelTraits: List<DnaTraitResult> = emptyList(),
     )
 
     // ── Immune & Oxidative models ─────────────────────────────────────────────
@@ -286,6 +294,7 @@ object DnaPanelsEngine {
         val goodCount: Int,
         val oxidativeScore: ScoreGaugeItem?,
         val subgroups: List<PanelSubgroup>,
+        val allPanelTraits: List<DnaTraitResult> = emptyList(),
     )
 
     // ── Sensory & Physical Traits models ──────────────────────────────────────
@@ -315,6 +324,7 @@ object DnaPanelsEngine {
         val bitterTaste: BitterTasteSynthesis?,
         val mc1r: Mc1rSynthesis?,
         val subgroups: List<PanelSubgroup>,
+        val allPanelTraits: List<DnaTraitResult> = emptyList(),
     )
 
     // ── Aggregate bundle for a single report pass ─────────────────────────────
@@ -430,6 +440,8 @@ object DnaPanelsEngine {
             avgScoreCoveragePct = scoresPanel.avgCoveragePct,
             totalScoreAmbiguous = report.scores.sumOf { it.ambiguous.coerceAtLeast(0) },
             totalScoreMismatched = report.scores.sumOf { it.mismatched.coerceAtLeast(0) },
+            allTraits = report.traits,
+            allScores = scoresPanel.allScores,
         )
     }
 
@@ -464,6 +476,7 @@ object DnaPanelsEngine {
             neutralCount = insights.neutralCount,
             watchCount = insights.watchCount,
             rows = rows,
+            allTraits = report.traits,
         )
     }
 
@@ -983,6 +996,7 @@ object DnaPanelsEngine {
             vitaminDScore = findScore(scoresPanel, "vitamin-d-pathway"),
             caffeineScore = findScore(scoresPanel, "caffeine-sensitivity"),
             subgroups = subgroups,
+            allPanelTraits = nutriTraits,
         )
     }
 
@@ -1040,6 +1054,7 @@ object DnaPanelsEngine {
             spectrumLabel = spectrumLabel,
             tendonWatchCount = tendonGroup?.watchCount ?: 0,
             subgroups = subgroups,
+            allPanelTraits = athleticTraits,
         )
     }
 
@@ -1103,6 +1118,7 @@ object DnaPanelsEngine {
             chronotypePosition = chronotypePosition,
             chronotypeLabel = chronotypeLabel,
             subgroups = subgroups,
+            allPanelTraits = sleepTraits,
         )
     }
 
@@ -1171,6 +1187,7 @@ object DnaPanelsEngine {
             t2dScore = findScore(scoresPanel, "t2d-illustrative"),
             clottingWatchCount = clottingGroup?.watchCount ?: 0,
             subgroups = subgroups,
+            allPanelTraits = allCardioTraits,
         )
     }
 
@@ -1235,6 +1252,7 @@ object DnaPanelsEngine {
             goodCount = goodCount,
             comt = comt,
             subgroups = subgroups,
+            allPanelTraits = neuroTraits,
         )
     }
 
@@ -1268,6 +1286,7 @@ object DnaPanelsEngine {
             goodCount = goodCount,
             oxidativeScore = findScore(scoresPanel, "oxidative-recovery"),
             subgroups = subgroups,
+            allPanelTraits = immuneTraits,
         )
     }
 
@@ -1406,6 +1425,7 @@ object DnaPanelsEngine {
             bitterTaste = bitterTaste,
             mc1r = mc1r,
             subgroups = subgroups,
+            allPanelTraits = panelTraits,
         )
     }
 
@@ -1566,7 +1586,7 @@ object DnaPanelsEngine {
     }
 
     fun formatScoreValue(value: Double?): String {
-        if (value == null || !value.isFinite()) return "--"
+        if (value == null || !value.isFinite()) return "-"
         val absVal = abs(value)
         return when {
             absVal >= 100.0 -> "%.1f".format(Locale.US, value)

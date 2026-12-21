@@ -874,15 +874,15 @@ fun <T> splitContiguousRuns(
 enum class RecoveryContributorGroup(val title: String, val subtitle: String) {
     NERVOUS_SYSTEM_RECOVERY(
         title = "Nervous System Recovery",
-        subtitle = "Autonomic signals (HRV, resting heart rate)",
+        subtitle = "Overnight heart recovery signals (HRV and resting heart rate)",
     ),
     SLEEP_RECOVERY(
         title = "Sleep Recovery",
-        subtitle = "Sleep duration, continuity, and time awake after falling asleep",
+        subtitle = "Total sleep hours and middle of the night wake time",
     ),
     BODY_STRAIN_SIGNALS(
         title = "Body Strain Signals",
-        subtitle = "Skin temperature, blood oxygen, and daily activity load",
+        subtitle = "Nightly skin temperature, blood oxygen, and daily movement volume",
     ),
 }
 
@@ -1007,7 +1007,7 @@ enum class TrendMetric(
         group = RecoveryContributorGroup.NERVOUS_SYSTEM_RECOVERY,
         increaseEffect = IncreaseEffect.GOOD,
         provenance = DataProvenance.STORED_DERIVED,
-        caption = "Your nightly average HRV (RMSSD in ms), skipping missing nights.",
+        caption = "Nightly heartbeat bounce (HRV in ms). Higher than your usual 14 day band points to better recovery.",
     ),
     RESTING_HR(
         id = "resting_hr",
@@ -1017,7 +1017,7 @@ enum class TrendMetric(
         group = RecoveryContributorGroup.NERVOUS_SYSTEM_RECOVERY,
         increaseEffect = IncreaseEffect.BAD,
         provenance = DataProvenance.STORED_DERIVED,
-        caption = "Your nightly resting heart rate. Lower readings usually point to better recovery.",
+        caption = "Nightly resting heart rate in bpm. Lower readings than your usual band point to easier recovery.",
     ),
     SLEEP_DURATION(
         id = "sleep_duration",
@@ -1027,7 +1027,7 @@ enum class TrendMetric(
         group = RecoveryContributorGroup.SLEEP_RECOVERY,
         increaseEffect = IncreaseEffect.GOOD,
         provenance = DataProvenance.LOCALLY_DERIVED,
-        caption = "Total sleep hours grouped by wake date.",
+        caption = "Total sleep hours credited to each morning wake date, leaving missing nights blank.",
     ),
     POST_ONSET_AWAKE(
         id = "post_onset_awake_seconds",
@@ -1037,7 +1037,7 @@ enum class TrendMetric(
         group = RecoveryContributorGroup.SLEEP_RECOVERY,
         increaseEffect = IncreaseEffect.BAD,
         provenance = DataProvenance.LOCALLY_DERIVED,
-        caption = "Time spent awake after first falling asleep (WASO).",
+        caption = "Time spent awake during the night after first falling asleep. Lower means steadier sleep.",
     ),
     SKIN_TEMP(
         id = "skin_temp_f",
@@ -1047,7 +1047,7 @@ enum class TrendMetric(
         group = RecoveryContributorGroup.BODY_STRAIN_SIGNALS,
         increaseEffect = IncreaseEffect.BAD,
         provenance = DataProvenance.STORED_DERIVED,
-        caption = "Your nightly average skin temperature in °F.",
+        caption = "Nightly average finger skin temperature in °F compared against your prior 14 day band.",
     ),
     BLOOD_OXYGEN(
         id = "blood_oxygen",
@@ -1057,7 +1057,7 @@ enum class TrendMetric(
         group = RecoveryContributorGroup.BODY_STRAIN_SIGNALS,
         increaseEffect = IncreaseEffect.GOOD,
         provenance = DataProvenance.STORED_DERIVED,
-        caption = "Your nightly average blood oxygen (SpO₂).",
+        caption = "Nightly average blood oxygen level (SpO2 %) measured at your finger.",
     ),
     STEPS(
         id = "steps",
@@ -1067,7 +1067,7 @@ enum class TrendMetric(
         group = RecoveryContributorGroup.BODY_STRAIN_SIGNALS,
         increaseEffect = IncreaseEffect.GOOD,
         provenance = DataProvenance.MEASURED_STORED,
-        caption = "Total steps recorded each calendar day.",
+        caption = "Total steps counted each calendar day against your rolling 14 day normal range.",
     ),
     DISTANCE(
         id = "distance_mi",
@@ -1077,7 +1077,7 @@ enum class TrendMetric(
         group = RecoveryContributorGroup.BODY_STRAIN_SIGNALS,
         increaseEffect = IncreaseEffect.GOOD,
         provenance = DataProvenance.LOCALLY_DERIVED,
-        caption = "Total daily distance in miles.",
+        caption = "Estimated daily walking and running distance in miles.",
     ),
     ACTIVE_CALORIES(
         id = "active_calories",
@@ -1087,38 +1087,38 @@ enum class TrendMetric(
         group = RecoveryContributorGroup.BODY_STRAIN_SIGNALS,
         increaseEffect = IncreaseEffect.GOOD,
         provenance = DataProvenance.LOCALLY_DERIVED,
-        caption = "Daily calories burned through movement.",
+        caption = "Estimated daily calories burned through movement above resting metabolism.",
     );
 
     /** Formats a value already in this metric's display [unit] for readouts. */
     fun formatValue(value: Double?): String {
-        if (value == null || !value.isFinite()) return "—"
+        if (value == null || !value.isFinite()) return "-"
         return when (this) {
             HRV -> "${Math.round(value)} ms"
             RESTING_HR -> "${Math.round(value)} bpm"
             SLEEP_DURATION -> {
-                if (value <= 0.0) "—"
+                if (value <= 0.0) "-"
                 else {
                     val totalMin = Math.round(value * 60.0)
                     "${totalMin / 60L}h ${"%02d".format(totalMin % 60L)}m"
                 }
             }
-            POST_ONSET_AWAKE -> Units.fmtDurationSeconds(value)
+            POST_ONSET_AWAKE -> Units.fmtDurationSeconds(value).replace('\u2014', '-')
             SKIN_TEMP -> "%.1f°F".format(value)
             BLOOD_OXYGEN -> "%.1f%%".format(value)
             STEPS -> if (value >= 10_000.0) "%.1fk".format(value / 1000.0) else "${Math.round(value)}"
             DISTANCE -> "%.1f mi".format(value)
-            ACTIVE_CALORIES -> Units.fmtCal(value)
+            ACTIVE_CALORIES -> Units.fmtCal(value).replace('\u2014', '-')
         }
     }
 
     /** Formats a compact numeric tick label for the chart Y-axis. */
     fun formatAxisTick(value: Double): String {
-        if (!value.isFinite()) return "—"
+        if (!value.isFinite()) return "-"
         return when (this) {
             HRV, RESTING_HR, ACTIVE_CALORIES -> "${Math.round(value)}"
             SLEEP_DURATION -> "%.1fh".format(value)
-            POST_ONSET_AWAKE -> Units.fmtDurationSeconds(value)
+            POST_ONSET_AWAKE -> Units.fmtDurationSeconds(value).replace('\u2014', '-')
             SKIN_TEMP -> "%.1f°F".format(value)
             BLOOD_OXYGEN -> "%.1f%%".format(value)
             STEPS -> if (abs(value) >= 1000.0) "%.1fk".format(value / 1000.0) else "${Math.round(value)}"
@@ -1128,14 +1128,14 @@ enum class TrendMetric(
 
     /** Formats a signed deviation (`observed - baselineMedian`) in this metric's display [unit]. */
     fun formatSignedDelta(delta: Double?): String {
-        if (delta == null || !delta.isFinite()) return "—"
+        if (delta == null || !delta.isFinite()) return "-"
         val sign = if (delta >= 0.0) "+" else "-"
         val mag = abs(delta)
         return when (this) {
             HRV -> "$sign${Math.round(mag)} ms"
             RESTING_HR -> "$sign${Math.round(mag)} bpm"
             SLEEP_DURATION -> "$sign${"%.1f".format(mag)} h"
-            POST_ONSET_AWAKE -> "$sign${Units.fmtDurationSeconds(mag)}"
+            POST_ONSET_AWAKE -> "$sign${Units.fmtDurationSeconds(mag).replace('\u2014', '-')}"
             SKIN_TEMP -> "$sign${"%.1f".format(mag)}°F"
             BLOOD_OXYGEN -> "$sign${"%.1f".format(mag)}%"
             STEPS -> "$sign${Math.round(mag)}"

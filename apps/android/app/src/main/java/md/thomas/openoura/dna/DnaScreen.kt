@@ -50,6 +50,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import md.thomas.openoura.cards.core.CardContext
+import md.thomas.openoura.cards.core.WidgetMetadataBatchC
 import md.thomas.openoura.cards.dna.DnaSynergyCardView
 import md.thomas.openoura.ui.ActionRow
 import md.thomas.openoura.ui.EmptyNote
@@ -670,8 +671,8 @@ private fun SnpLookupCard(
                 val v = result.variant
                 val geno = when {
                     v.noCall -> "no call"
-                    v.alleles.isNotEmpty() -> v.alleles.joinToString("")
-                    else -> "--"
+                    v.alleles.isNotEmpty() -> WidgetMetadataBatchC.sanitizeCopy(v.alleles.joinToString(""))
+                    else -> "no call"
                 }
                 val ann = result.annotation
                 Column(
@@ -706,7 +707,7 @@ private fun SnpLookupCard(
                         }
                         if (!v.ref.isNullOrBlank() || !v.alt.isNullOrBlank()) {
                             if (isNotEmpty()) append(" · ")
-                            append("ref ${v.ref ?: "--"} / alt ${v.alt ?: "--"}")
+                            append("ref ${v.ref ?: "-"} / alt ${v.alt ?: "-"}")
                         }
                     }
                     if (locus.isNotEmpty()) {
@@ -883,11 +884,11 @@ private fun TraitCard(
     val colors = Obs.colors
     val isMatched = DnaPanelsEngine.isMatched(trait)
     val mag = DnaRepository.normalizeMagnitude(trait.interp?.magnitude)
+    val rawGeno = trait.genotype?.trim().orEmpty()
     val genoDisplay = when {
-        !trait.found -> "--"
-        trait.noCall -> "no call"
-        !trait.genotype.isNullOrBlank() -> trait.genotype
-        else -> "--"
+        !trait.found -> "-"
+        trait.noCall || rawGeno.isEmpty() || rawGeno.all { it == '-' } -> "no call"
+        else -> WidgetMetadataBatchC.sanitizeCopy(rawGeno)
     }
 
     val interpNote = trait.interp?.note?.trim()?.takeIf { it.isNotEmpty() }

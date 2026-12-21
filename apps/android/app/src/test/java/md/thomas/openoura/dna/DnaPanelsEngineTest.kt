@@ -817,9 +817,9 @@ class DnaPanelsEngineTest {
         assertNull(DnaPanelsEngine.normalizeDiploidAlleles("ACG"))
         assertNull(DnaPanelsEngine.normalizeDiploidAlleles(null))
 
-        assertEquals("--", DnaPanelsEngine.formatScoreValue(null))
-        assertEquals("--", DnaPanelsEngine.formatScoreValue(Double.NaN))
-        assertEquals("--", DnaPanelsEngine.formatScoreValue(Double.NEGATIVE_INFINITY))
+        assertEquals("-", DnaPanelsEngine.formatScoreValue(null))
+        assertEquals("-", DnaPanelsEngine.formatScoreValue(Double.NaN))
+        assertEquals("-", DnaPanelsEngine.formatScoreValue(Double.NEGATIVE_INFINITY))
         assertEquals("123.5", DnaPanelsEngine.formatScoreValue(123.46))
         assertEquals("12.35", DnaPanelsEngine.formatScoreValue(12.346))
         assertEquals("0.420", DnaPanelsEngine.formatScoreValue(0.42))

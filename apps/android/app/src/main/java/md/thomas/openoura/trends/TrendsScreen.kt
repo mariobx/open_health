@@ -24,9 +24,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import md.thomas.openoura.cards.core.AllTimeGraphDialog
+import md.thomas.openoura.cards.core.WidgetMetadataBatchC
 import md.thomas.openoura.data.Summary
 import md.thomas.openoura.data.VitalKind
 import md.thomas.openoura.ui.EmptyNote
@@ -40,8 +44,8 @@ import md.thomas.openoura.ui.obsCard
 import kotlin.math.roundToInt
 
 /**
- * Full Trends hub in the Quiet Ink idiom backed by the clean-room evidence-bounded
- * [SummaryTrendAdapter] and 10-layer [LayeredTrendChart].
+ * Full Trends hub in the Quiet Ink idiom backed by [SummaryTrendAdapter], [LayeredTrendChart]
+ * with prominent window Average line, and 1-tap [AllTimeGraphDialog] full-history explorer.
  */
 @Composable
 fun TrendsScreen(
@@ -54,6 +58,7 @@ fun TrendsScreen(
     var selectedRange by remember { mutableStateOf(TrendTimeRange.DAYS_30) }
     var showDeviationMode by remember { mutableStateOf(false) }
     var sleepReducer by remember { mutableStateOf(SleepDailyReducer.OVERLAP_MERGED_SUM) }
+    var allTimeOpen by remember { mutableStateOf(false) }
 
     val bundlesByMetric = remember(s, selectedRange, sleepReducer) {
         TrendMetric.entries.associateWith { metric ->
@@ -66,6 +71,9 @@ fun TrendsScreen(
         }
     }
     val bundle = bundlesByMetric.getValue(selectedMetric)
+    val allTimeSeries = remember(s, selectedMetric, sleepReducer) {
+        WidgetMetadataBatchC.buildTrendInspector(s, selectedMetric, sleepReducer)
+    }
     val latestObservedPoint = bundle.points.lastOrNull()
     val latestBaselinePoint = remember(bundle) {
         bundle.baselinePoints.lastOrNull { it.observed != null }
@@ -110,22 +118,61 @@ fun TrendsScreen(
                 }
             }
 
-            // ── 2. Selected Metric Header ────────────────────────────────────────────────────
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                ObsTag(selectedMetric.group.title)
-                Text(
-                    text = selectedMetric.title,
-                    fontFamily = Obs.serif,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.ink,
-                )
-                Text(
-                    text = compactMetricCaption(selectedMetric),
-                    fontFamily = Obs.prose,
-                    fontSize = 13.sp,
-                    color = colors.ink2,
-                )
+            // ── 2. Selected Metric Header + Full-Screen All-Time Inspector Button ────────────
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    ObsTag(selectedMetric.group.title)
+                    Text(
+                        text = selectedMetric.title,
+                        fontFamily = Obs.serif,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.ink,
+                    )
+                    Text(
+                        text = compactMetricCaption(selectedMetric),
+                        fontFamily = Obs.prose,
+                        fontSize = 13.sp,
+                        color = colors.ink2,
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.padding(start = 10.dp),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        text = "Avg ${selectedMetric.formatValue(bundle.coverage.observedDayMean)}",
+                        fontFamily = Obs.mono,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.chart,
+                    )
+                    val pillShape = RoundedCornerShape(6.dp)
+                    Text(
+                        text = "↗ All time",
+                        modifier = Modifier
+                            .clip(pillShape)
+                            .background(colors.paper)
+                            .border(BorderStroke(0.9.dp, colors.rule), pillShape)
+                            .clickable(role = Role.Button) { allTimeOpen = true }
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        fontFamily = Obs.mono,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.link,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
 
             // ── 3. Time Range Selector & Resolved Calendar Boundaries ────────────────────────
@@ -136,7 +183,7 @@ fun TrendsScreen(
                     onSelect = { selectedRange = TrendTimeRange.entries[it] },
                 )
                 Text(
-                    text = "${bundle.window.startDate} → ${bundle.window.endDate} (${bundle.window.inclusiveDays}d)",
+                    text = "${bundle.window.startDate} to ${bundle.window.endDate} (${bundle.window.inclusiveDays}d)",
                     fontFamily = Obs.mono,
                     fontSize = 10.sp,
                     color = colors.muted,
@@ -145,7 +192,7 @@ fun TrendsScreen(
 
             // ── 4. Raw + Reference Band vs Signed Deviation Mode Toggle ──────────────────────
             Segmented(
-                options = listOf("Raw + P25 to P75", "Deviation (v − base)"),
+                options = listOf("Raw + P25 to P75", "Offset vs 14d base"),
                 selectedIndex = if (showDeviationMode) 1 else 0,
                 onSelect = { showDeviationMode = it == 1 },
             )
@@ -156,7 +203,7 @@ fun TrendsScreen(
                     modifier = Modifier.fillMaxWidth().obsCard(padding = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    ObsTag("sleep reducer")
+                    ObsTag("sleep session policy")
                     Segmented(
                         options = SleepDailyReducer.entries.map { it.label },
                         selectedIndex = SleepDailyReducer.entries.indexOf(sleepReducer),
@@ -164,7 +211,6 @@ fun TrendsScreen(
                     )
                 }
 
-                // Highlight the most recent multi-session sleep day in the window (or latest sleep day).
                 val inspectedSleepDay = remember(s, bundle) {
                     val windowDaysDesc = bundle.points.map { it.localDay }.asReversed()
                     windowDaysDesc.firstOrNull { d ->
@@ -176,19 +222,24 @@ fun TrendsScreen(
                         nights = s.nights,
                         day = inspectedSleepDay,
                         reducer = sleepReducer,
+                        allTimeSeries = allTimeSeries,
                     )
                 }
             }
 
-            // ── 6. 10-Layer Evidence-Bounded Trend Chart ─────────────────────────────────────
+            // ── 6. Evidence-Bounded Trend Chart with Average Line & All-Time Zoom ────────────
             LayeredTrendChart(
                 bundle = bundle,
                 showDeviationMode = showDeviationMode,
+                allTimeSeries = allTimeSeries,
             )
 
-            // ── 7. Key Statistics Card ───────────────────────────────────────────────────────
+            // ── 7. Key Statistics Card (Tappable to open Full All-Time Inspector) ────────────
             Column(
-                modifier = Modifier.fillMaxWidth().obsCard(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .obsCard()
+                    .clickable { allTimeOpen = true },
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Rule("window statistics")
@@ -197,40 +248,41 @@ fun TrendsScreen(
                     value = selectedMetric.formatValue(latestObservedPoint?.value),
                 )
                 ObsStat(
-                    label = "mean",
+                    label = "Avg (window)",
                     value = selectedMetric.formatValue(bundle.coverage.observedDayMean),
+                    accent = colors.chart,
                 )
                 ObsStat(
                     label = "prior 14d median",
                     value = selectedMetric.formatValue(latestBaselinePoint?.baselineMedian),
                 )
                 ObsStat(
-                    label = "prior 14d MAD",
+                    label = "typical 14d spread",
                     value = when {
-                        latestBaselinePoint == null || latestBaselinePoint.mad == null -> "—"
-                        latestBaselinePoint.zeroSpread -> "0 (zero spread)"
+                        latestBaselinePoint == null || latestBaselinePoint.mad == null -> "n/a"
+                        latestBaselinePoint.zeroSpread -> "0 (steady)"
                         else -> selectedMetric.formatValue(latestBaselinePoint.mad)
                     },
                 )
                 ObsStat(
-                    label = "MAD z score",
+                    label = "shift vs baseline",
                     value = when {
-                        latestBaselinePoint == null -> "—"
+                        latestBaselinePoint == null -> "n/a"
                         latestBaselinePoint.zeroSpread -> "no spread"
                         latestBaselinePoint.robustZ != null -> {
                             val z = latestBaselinePoint.robustZ
                             val sign = if (z >= 0.0) "+" else ""
-                            "$sign${"%.2f".format(z)} (n = ${latestBaselinePoint.sampleCount})"
+                            "$sign${"%.2f".format(z)}z (n = ${latestBaselinePoint.sampleCount})"
                         }
                         else -> "need 5+ days (have ${latestBaselinePoint.sampleCount})"
                     },
                 )
                 ObsStat(
-                    label = "coverage",
+                    label = "recorded days",
                     value = "${bundle.coverage.observedDays}/${bundle.coverage.eligibleDays} days (${(bundle.coverage.coverageRatio * 100.0).roundToInt()}%)",
                 )
                 Text(
-                    text = "Prior 14d baseline (min 5 days); gaps omitted.",
+                    text = "Prior 14 day baseline needs 5+ prior days; missing days stay blank and never count as zero.",
                     fontFamily = Obs.mono,
                     fontSize = 10.sp,
                     color = colors.muted,
@@ -238,15 +290,18 @@ fun TrendsScreen(
             }
 
             // ── 8. Active Discovery Markers ──────────────────────────────────────────────────
-            Rule("discoveries")
+            Rule("notable shifts")
             if (bundle.discoveries.isEmpty()) {
-                EmptyNote("No notable shifts (|z| ≥ 1.5) in this window.")
+                EmptyNote("No unusual jumps or drops outside your normal 14 day range in this window.")
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     for (marker in bundle.discoveries.asReversed()) {
                         val accent = assessmentColor(marker.assessment, colors)
                         Column(
-                            modifier = Modifier.fillMaxWidth().obsCard(padding = 12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .obsCard(padding = 12.dp)
+                                .clickable { allTimeOpen = true },
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Row(
@@ -294,7 +349,7 @@ fun TrendsScreen(
             // ── 9. Recovery Contributor Groups (Presentation Grouping Only) ──────────────────
             Rule("contributor groups")
             Text(
-                text = "Visual grouping only, not weighted scores.",
+                text = "Grouped by body system for quick switching, not combined into a hidden score.",
                 fontFamily = Obs.prose,
                 fontSize = 12.sp,
                 color = colors.muted,
@@ -311,6 +366,7 @@ fun TrendsScreen(
                             val mb = bundlesByMetric.getValue(m)
                             val isSelected = m == selectedMetric
                             val latestStr = m.formatValue(mb.points.lastOrNull()?.value)
+                            val avgStr = m.formatValue(mb.coverage.observedDayMean)
                             val covStr = "${mb.coverage.observedDays}/${mb.coverage.eligibleDays}d"
                             Row(
                                 modifier = Modifier
@@ -319,7 +375,13 @@ fun TrendsScreen(
                                         if (isSelected) colors.ink.copy(alpha = 0.06f) else colors.paper,
                                         RoundedCornerShape(6.dp),
                                     )
-                                    .clickable { selectedMetric = m }
+                                    .clickable {
+                                        if (isSelected) {
+                                            allTimeOpen = true
+                                        } else {
+                                            selectedMetric = m
+                                        }
+                                    }
                                     .padding(horizontal = 8.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -332,13 +394,20 @@ fun TrendsScreen(
                                 )
                                 Spacer(Modifier.weight(1f))
                                 Text(
+                                    text = "Avg $avgStr",
+                                    fontFamily = Obs.mono,
+                                    fontSize = 10.sp,
+                                    color = colors.muted,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
                                     text = latestStr,
                                     fontFamily = Obs.mono,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = colors.ink,
                                 )
-                                Spacer(Modifier.width(10.dp))
+                                Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = covStr,
                                     fontFamily = Obs.mono,
@@ -362,6 +431,13 @@ fun TrendsScreen(
             )
         }
     }
+
+    if (allTimeOpen) {
+        AllTimeGraphDialog(
+            data = allTimeSeries,
+            onDismiss = { allTimeOpen = false },
+        )
+    }
 }
 
 /**
@@ -382,13 +458,13 @@ fun LayeredVitalTrendView(
 }
 
 private fun compactMetricCaption(metric: TrendMetric): String = when (metric) {
-    TrendMetric.HRV -> "Nightly average HRV (RMSSD)."
-    TrendMetric.RESTING_HR -> "Nightly resting heart rate."
-    TrendMetric.SLEEP_DURATION -> "Daily sleep by wake date."
-    TrendMetric.POST_ONSET_AWAKE -> "Time awake after falling asleep (WASO)."
-    TrendMetric.SKIN_TEMP -> "Nightly skin temperature."
-    TrendMetric.BLOOD_OXYGEN -> "Nightly average blood oxygen (SpO₂)."
-    TrendMetric.STEPS -> "Daily step count."
-    TrendMetric.DISTANCE -> "Daily distance."
-    TrendMetric.ACTIVE_CALORIES -> "Daily active calories."
+    TrendMetric.HRV -> "Nightly heartbeat bounce (HRV in ms). Higher than your 14 day band points to better recovery."
+    TrendMetric.RESTING_HR -> "Nightly resting heart rate in bpm. Lower than your 14 day band points to easier recovery."
+    TrendMetric.SLEEP_DURATION -> "Daily sleep hours grouped by morning wake date."
+    TrendMetric.POST_ONSET_AWAKE -> "Minutes spent awake in the middle of the night after first falling asleep."
+    TrendMetric.SKIN_TEMP -> "Nightly average finger skin temperature in °F."
+    TrendMetric.BLOOD_OXYGEN -> "Nightly average finger blood oxygen percentage (SpO2)."
+    TrendMetric.STEPS -> "Total steps counted each calendar day."
+    TrendMetric.DISTANCE -> "Estimated daily walking and running distance in miles."
+    TrendMetric.ACTIVE_CALORIES -> "Estimated daily calories burned through movement."
 }

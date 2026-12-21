@@ -78,19 +78,19 @@ private fun AxisTick(
 }
 
 internal fun fmtSigned(v: Double?, decimals: Int = 2): String {
-    if (v == null || !v.isFinite()) return "—"
+    if (v == null || !v.isFinite()) return "-"
     val clean = if (abs(v) < 1e-12) 0.0 else v
     val sign = if (clean >= 0.0) "+" else "-"
     return "$sign%.${decimals}f".format(abs(clean))
 }
 
 internal fun fmtCiRange(ci: ConfidenceInterval?, decimals: Int = 2): String {
-    if (ci == null) return "—"
+    if (ci == null) return "-"
     return "[${fmtSigned(ci.low, decimals)}, ${fmtSigned(ci.high, decimals)}]"
 }
 
 internal fun fmtPValue(p: Double?): String {
-    if (p == null || !p.isFinite()) return "—"
+    if (p == null || !p.isFinite()) return "-"
     return when {
         p < 0.001 -> "<.001"
         p < 0.01 -> "%.3f".format(p)
