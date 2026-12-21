@@ -10,7 +10,7 @@ import java.nio.file.StandardCopyOption
 
 enum class AppUiMode(val id: String, val label: String, val subtitle: String) {
     CLASSIC("classic", "Classic", "Quiet Ink paper & modular preset list"),
-    RING_DARK("ring_dark", "Ring Dark", "OLED obsidian cockpit, score rings & interactive graphs"),
+    NIGHT_SPEC("night_spec", "Night Spec", "True monochrome dark shell, Insights deck, Vitals & Trends"),
     ;
 
     companion object {
@@ -23,7 +23,8 @@ enum class AppUiMode(val id: String, val label: String, val subtitle: String) {
 
 /**
  * Local file persistence for the user's interface mode (`ui-mode.json` in `context.filesDir`).
- * Uses synchronized atomic temporary-file replacement and falls back cleanly to [AppUiMode.CLASSIC].
+ * Uses synchronized atomic temporary-file replacement and falls back cleanly to [AppUiMode.CLASSIC],
+ * including when migrating legacy `"ring_dark"` payloads.
  */
 object UiModeStore {
 

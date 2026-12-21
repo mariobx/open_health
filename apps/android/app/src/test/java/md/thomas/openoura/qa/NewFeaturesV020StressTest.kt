@@ -61,7 +61,7 @@ import md.thomas.openoura.qa.AdversarialEnginesStressTest.Companion.assertAllNum
 import md.thomas.openoura.store.AppUiMode
 import md.thomas.openoura.store.UiModeStore
 import md.thomas.openoura.trends.TrendMetric
-import md.thomas.openoura.ui.ringdark.buildRingDarkSnapshot
+import md.thomas.openoura.ui.nightspec.buildNightSpecSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -133,9 +133,9 @@ class NewFeaturesV020StressTest {
     ) {
         val s = ctx.summary
 
-        // Ring Dark OLED snapshot
-        assertAllNumbersFinite(buildRingDarkSnapshot(ctx, selectedDay = selectedDay, nowHour = 9, zone = zone), "ringDark.morning")
-        assertAllNumbersFinite(buildRingDarkSnapshot(ctx, selectedDay = selectedDay, nowHour = 15, zone = zone), "ringDark.afternoon")
+        // Night Spec snapshot
+        assertAllNumbersFinite(buildNightSpecSnapshot(ctx, selectedDay = selectedDay, nowHour = 9, zone = zone), "nightSpec.morning")
+        assertAllNumbersFinite(buildNightSpecSnapshot(ctx, selectedDay = selectedDay, nowHour = 15, zone = zone), "nightSpec.afternoon")
 
         // All-Time Graph Explorer extractors + engine
         for (metric in TrendMetric.entries) {
@@ -288,7 +288,7 @@ class NewFeaturesV020StressTest {
         assertEquals(CardState.Ready, computePolarEnergyRose(ctx, utc).state)
         assertEquals(CardState.Ready, computeIntradayPaceCone(ctx, utc).state)
         assertEquals(CardState.Ready, computeDnaRingSynergy(dna, ctx.summary).state)
-        assertTrue(buildRingDarkSnapshot(ctx, nowHour = 14, zone = utc).hasAnyData)
+        assertTrue(buildNightSpecSnapshot(ctx, nowHour = 14, zone = utc).hasAnyData)
         assertTrue(computeBiometricRadar(ctx.summary).state is CardState.NeedsData)
         assertTrue(computeTrainingQuadrantTrail(ctx.summary).state is CardState.NeedsData)
         assertTrue(computeBedtimeSweetSpot(ctx.summary).state is CardState.NeedsData)
@@ -518,7 +518,8 @@ class NewFeaturesV020StressTest {
         assertEquals(AppUiMode.CLASSIC, AppUiMode.fromId(null))
         assertEquals(AppUiMode.CLASSIC, AppUiMode.fromId(""))
         assertEquals(AppUiMode.CLASSIC, AppUiMode.fromId("unknown_mode"))
-        assertEquals(AppUiMode.RING_DARK, AppUiMode.fromId("  RING_DARK  "))
+        assertEquals(AppUiMode.CLASSIC, AppUiMode.fromId("ring_dark"))
+        assertEquals(AppUiMode.NIGHT_SPEC, AppUiMode.fromId("  NIGHT_SPEC  "))
 
         val tempDir = Files.createTempDirectory("qa-uimode-fuzz").toFile()
         try {
@@ -546,8 +547,8 @@ class NewFeaturesV020StressTest {
             assertEquals(AppUiMode.CLASSIC, UiModeStore.loadFromDir(tempDir))
 
             // Clean save & reload round-trip
-            UiModeStore.saveToDir(tempDir, AppUiMode.RING_DARK)
-            assertEquals(AppUiMode.RING_DARK, UiModeStore.loadFromDir(tempDir))
+            UiModeStore.saveToDir(tempDir, AppUiMode.NIGHT_SPEC)
+            assertEquals(AppUiMode.NIGHT_SPEC, UiModeStore.loadFromDir(tempDir))
             UiModeStore.saveToDir(tempDir, AppUiMode.CLASSIC)
             assertEquals(AppUiMode.CLASSIC, UiModeStore.loadFromDir(tempDir))
         } finally {
@@ -566,7 +567,7 @@ class NewFeaturesV020StressTest {
         ).firstOrNull { it.isDirectory }
             ?: error("Could not locate src/main/java/md/thomas/openoura from ${File("").absolutePath}")
 
-        val scanDirs = listOf(File(mainJavaDir, "cards"), File(mainJavaDir, "ui/ringdark"))
+        val scanDirs = listOf(File(mainJavaDir, "cards"), File(mainJavaDir, "ui/nightspec"))
         val citationRegex = Regex("""citation\s*=\s*"([^"]+)"""")
         val unresolvedReport = ArrayList<String>()
         var checkedCount = 0
@@ -638,13 +639,18 @@ class NewFeaturesV020StressTest {
             "cards/sleep/SleepVisualCards.kt",
             "cards/sleep/SleepVisualEngine.kt",
             "store/UiModeStore.kt",
-            "ui/ringdark/RingDarkCharts.kt",
-            "ui/ringdark/RingDarkMetricsEngine.kt",
-            "ui/ringdark/RingDarkModels.kt",
-            "ui/ringdark/RingDarkMyHealthScreen.kt",
-            "ui/ringdark/RingDarkPillarDetailScreen.kt",
-            "ui/ringdark/RingDarkTodayScreen.kt",
-            "ui/ringdark/RingDarkVitalsScreen.kt",
+            "cards/core/PdfPaperViewer.kt",
+            "cards/core/WidgetGuideRegistry.kt",
+            "ui/nightspec/NightSpecCharts.kt",
+            "ui/nightspec/NightSpecExploreScreen.kt",
+            "ui/nightspec/NightSpecMetricsEngine.kt",
+            "ui/nightspec/NightSpecModels.kt",
+            "ui/nightspec/NightSpecMyHealthScreen.kt",
+            "ui/nightspec/NightSpecPalette.kt",
+            "ui/nightspec/NightSpecPillarDetailScreen.kt",
+            "ui/nightspec/NightSpecTodayScreen.kt",
+            "ui/nightspec/NightSpecVitalsOrderStore.kt",
+            "ui/nightspec/NightSpecVitalsScreen.kt",
             "ui/BottomNavShell.kt",
         )
 
@@ -871,8 +877,8 @@ class NewFeaturesV020StressTest {
             return out
         }
 
-        m("RingDarkMetricsEngine.snapshot") {
-            buildRingDarkSnapshot(ctx, selectedDay = endDate.toString(), nowHour = 14, zone = utc)
+        m("NightSpecMetricsEngine.snapshot") {
+            buildNightSpecSnapshot(ctx, selectedDay = endDate.toString(), nowHour = 14, zone = utc)
         }.also { assertTrue(it.hasAnyData) }
 
         m("SummaryAllTimeSeries (9 trends + eff + br)") {

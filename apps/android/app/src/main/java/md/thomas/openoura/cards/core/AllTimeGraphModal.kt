@@ -1,5 +1,8 @@
 package md.thomas.openoura.cards.core
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -27,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +49,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -69,6 +75,9 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+private val NIGHT_SPEC_AVERAGE_LINE = Color(0xFF727778)
+private const val INITIAL_HISTORY_TABLE_ROWS = 30
+
 enum class AllTimeRange(val label: String, val days: Int?) {
     D7("7D", 7),
     D30("30D", 30),
@@ -89,6 +98,9 @@ data class AllTimeSeriesData(
     val points: List<AllTimePoint>,
     val higherIsBetter: Boolean? = null,
     val accentHex: Long? = null,
+    val showAverageLine: Boolean = true,
+    val detailRows: List<WidgetInspectorRow> = emptyList(),
+    val emptyHint: String? = null,
 )
 
 data class AllTimeWindowStats(
@@ -104,9 +116,17 @@ data class AllTimeWindowStats(
     val totalRecordedDays: Int,
 )
 
+data class AllTimeDeltaReadout(
+    val deltaAbs: Double,
+    val deltaPct: Double?,
+    val summaryText: String,
+    val shortPctText: String,
+    val direction: Int,
+)
+
 /**
  * Convenience extractors building full all-time [AllTimeSeriesData] directly from [Summary]
- * so Domain cards and Trend widgets can offer 1-tap full-screen 7D / 30D / 90D / 1Y / ALL zoom.
+ * so Domain cards and Trend widgets offer 1-tap full-screen 7D / 30D / 90D / 1Y / ALL zoom.
  */
 object SummaryAllTimeSeries {
 
@@ -184,11 +204,49 @@ object SummaryAllTimeSeries {
             higherIsBetter = false,
         )
     }
+
+    fun deepSleep(summary: Summary): AllTimeSeriesData? {
+        val pts = summary.nightlySeries { n ->
+            val pct = n.deepPct?.takeIf { it.isFinite() && it in 0.0..100.0 } ?: return@nightlySeries null
+            val asleepMin = n.metrics?.asleepMin?.takeIf { it.isFinite() && it > 0.0 }
+                ?: n.inBedH?.takeIf { it.isFinite() && it > 0.0 }?.times(60.0)
+                ?: return@nightlySeries null
+            (asleepMin * (pct / 100.0)).takeIf { it.isFinite() }
+        }.map { dv ->
+            AllTimePoint(day = dv.date, value = dv.value, label = "${dv.value.roundToInt()} min")
+        }
+        if (pts.isEmpty()) return null
+        return AllTimeSeriesData(
+            title = "Deep Sleep All Time",
+            unit = "min",
+            points = pts,
+            higherIsBetter = true,
+        )
+    }
+
+    fun remSleep(summary: Summary): AllTimeSeriesData? {
+        val pts = summary.nightlySeries { n ->
+            val pct = n.remPct?.takeIf { it.isFinite() && it in 0.0..100.0 } ?: return@nightlySeries null
+            val asleepMin = n.metrics?.asleepMin?.takeIf { it.isFinite() && it > 0.0 }
+                ?: n.inBedH?.takeIf { it.isFinite() && it > 0.0 }?.times(60.0)
+                ?: return@nightlySeries null
+            (asleepMin * (pct / 100.0)).takeIf { it.isFinite() }
+        }.map { dv ->
+            AllTimePoint(day = dv.date, value = dv.value, label = "${dv.value.roundToInt()} min")
+        }
+        if (pts.isEmpty()) return null
+        return AllTimeSeriesData(
+            title = "REM Sleep All Time",
+            unit = "min",
+            points = pts,
+            higherIsBetter = true,
+        )
+    }
 }
 
 /**
- * Pure-JVM windowing, percentile summary, and peak-preserving downsampling engine
- * backing the Tap-to-Expand All-Time Graph Explorer.
+ * Pure-JVM windowing, percentile summary, delta vs average, and peak-preserving downsampling engine
+ * backing the Tap-to-Expand All-Time Graph & Full-Data Inspector.
  */
 object AllTimeGraphEngine {
 
@@ -208,7 +266,6 @@ object AllTimeGraphEngine {
         val medianVal = percentile(sortedValues, 0.50)
         val rawMean = sortedValues.sum() / sortedValues.size.toDouble()
         val meanVal = if (rawMean.isFinite()) rawMean else {
-            // Overflow-safe mean for extreme finite magnitudes (e.g. -1e308..+1e308)
             val n = sortedValues.size.toDouble()
             var m = 0.0
             for (v in sortedValues) {
@@ -229,6 +286,41 @@ object AllTimeGraphEngine {
             endDay = visible.last().day,
             totalRecordedDays = totalRecordedDays,
         )
+    }
+
+    /**
+     * Computes finite absolute and percentage delta of [value] relative to window [mean].
+     */
+    fun deltaVsAverage(
+        value: Double,
+        mean: Double,
+        decimals: Int = 1,
+    ): AllTimeDeltaReadout {
+        if (!value.isFinite() || !mean.isFinite()) {
+            return AllTimeDeltaReadout(0.0, null, "At avg", "0.0%", 0)
+        }
+        val rawDiff = value - mean
+        val diff = if (rawDiff.isFinite()) rawDiff else 0.0
+        if (abs(diff) <= 1e-6) {
+            return AllTimeDeltaReadout(0.0, 0.0, "At avg", "0.0%", 0)
+        }
+        val dir = if (diff > 0.0) 1 else -1
+        if (abs(mean) > 1e-6) {
+            val rawPct = (diff / abs(mean)) * 100.0
+            if (rawPct.isFinite()) {
+                if (abs(rawPct) < 0.05) {
+                    return AllTimeDeltaReadout(diff, 0.0, "At avg", "0.0%", 0)
+                }
+                val mag = String.format(Locale.US, "%.1f", abs(rawPct))
+                val summary = if (rawPct > 0.0) "+$mag% above avg" else "-$mag% below avg"
+                val shortPct = if (rawPct > 0.0) "+$mag%" else "-$mag%"
+                return AllTimeDeltaReadout(diff, rawPct, summary, shortPct, dir)
+            }
+        }
+        val magAbs = formatNumber(abs(diff), decimals.coerceAtLeast(1))
+        val summary = if (diff > 0.0) "+$magAbs above avg" else "-$magAbs below avg"
+        val shortAbs = if (diff > 0.0) "+$magAbs" else "-$magAbs"
+        return AllTimeDeltaReadout(diff, null, summary, shortAbs, dir)
     }
 
     /**
@@ -344,8 +436,10 @@ object AllTimeGraphEngine {
 }
 
 /**
- * Full-screen All-Time Graph Explorer modal supporting 7D, 30D, 90D, 1Y, and ALL history,
- * P25 to P75 baseline band, smooth or raw curves, and interactive drag/tap scrubbing.
+ * Full-screen All-Time Graph & Full-Data Inspector modal supporting 7D, 30D, 90D, 1Y, and ALL
+ * history, animated draw-in entry, dashed window Average line, P25 to P75 typical-range band,
+ * live drag/tap scrubbing with `% vs Avg` delta readout, structured [AllTimeSeriesData.detailRows],
+ * and an expandable newest-first Full History Data Table.
  */
 @Composable
 fun AllTimeGraphDialog(
@@ -353,13 +447,14 @@ fun AllTimeGraphDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = Obs.colors
-    val isRingDark = Obs.isRingDark
+    val isNightSpec = Obs.isNightSpec
     val accent = remember(data.accentHex, colors.chart) {
         data.accentHex?.let { Color(it) } ?: colors.chart
     }
 
     var selectedRange by remember(data.title) { mutableStateOf(AllTimeRange.ALL) }
     var smoothCurve by remember { mutableStateOf(true) }
+    var showAllTableRows by remember(selectedRange, data.title) { mutableStateOf(false) }
 
     val fullStats = remember(data.points) { AllTimeGraphEngine.slice(data.points, AllTimeRange.ALL) }
     val windowStats = remember(data.points, selectedRange) { AllTimeGraphEngine.slice(data.points, selectedRange) }
@@ -367,6 +462,19 @@ fun AllTimeGraphDialog(
         windowStats?.let { AllTimeGraphEngine.downsampleForRender(it.visible, maxBuckets = 240) } ?: emptyList()
     }
     var scrubIndex by remember(selectedRange, data.points) { mutableStateOf<Int?>(null) }
+
+    val drawProgress = remember(data.title) { Animatable(0f) }
+    LaunchedEffect(selectedRange, data.title, renderPoints.size) {
+        if (renderPoints.isNotEmpty()) {
+            drawProgress.snapTo(0f)
+            drawProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+            )
+        } else {
+            drawProgress.snapTo(1f)
+        }
+    }
 
     val decimals = remember(windowStats) { inferDisplayDecimals(windowStats) }
     val tabularStyle = remember { TextStyle(fontFeatureSettings = "tnum") }
@@ -396,22 +504,24 @@ fun AllTimeGraphDialog(
                 ) {
                     Text(
                         text = data.title,
-                        fontFamily = Obs.serif,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontFamily = if (isNightSpec) Obs.prose else Obs.serif,
+                        fontSize = 23.sp,
+                        fontWeight = if (isNightSpec) FontWeight.Bold else FontWeight.Medium,
                         color = colors.ink,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    val spanBadge = if (fullStats != null) {
-                        val dayWord = if (fullStats.totalRecordedDays == 1) "day" else "days"
-                        if (fullStats.startDay == fullStats.endDay) {
-                            "${fullStats.startDay} · 1 day stored"
-                        } else {
-                            "${fullStats.startDay} to ${fullStats.endDay} · ${fullStats.totalRecordedDays} $dayWord stored"
+                    val spanBadge = when {
+                        fullStats != null -> {
+                            val dayWord = if (fullStats.totalRecordedDays == 1) "day" else "days"
+                            if (fullStats.startDay == fullStats.endDay) {
+                                "${fullStats.startDay} · 1 day stored"
+                            } else {
+                                "${fullStats.startDay} to ${fullStats.endDay} · ${fullStats.totalRecordedDays} $dayWord stored"
+                            }
                         }
-                    } else {
-                        "No recorded days yet"
+                        data.detailRows.isNotEmpty() -> "${data.detailRows.size} inspector attributes"
+                        else -> "No recorded days yet"
                     }
                     Text(
                         text = spanBadge,
@@ -422,14 +532,14 @@ fun AllTimeGraphDialog(
                     )
                 }
 
-                val closeShape = RoundedCornerShape(if (isRingDark) 10.dp else 6.dp)
+                val closeShape = RoundedCornerShape(if (isNightSpec) 10.dp else 6.dp)
                 Text(
                     text = "Close",
                     modifier = Modifier
                         .clip(closeShape)
-                        .background(if (isRingDark) colors.surfaceElevated else colors.paper)
+                        .background(if (isNightSpec) colors.surfaceElevated else colors.paper)
                         .border(
-                            BorderStroke(1.dp, if (isRingDark) colors.borderGlow else colors.rule),
+                            BorderStroke(1.dp, if (isNightSpec) colors.borderGlow else colors.rule),
                             closeShape,
                         )
                         .clickable(role = Role.Button, onClick = onDismiss)
@@ -443,57 +553,47 @@ fun AllTimeGraphDialog(
                 )
             }
 
-            // Range pills (7D | 30D | 90D | 1Y | ALL) + Smooth / Raw curve toggle.
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                for (range in AllTimeRange.entries) {
-                    val active = range == selectedRange
-                    ExplorerPill(
-                        label = range.label,
-                        active = active,
-                        onClick = {
-                            selectedRange = range
-                            scrubIndex = null
-                        },
-                    )
-                }
-                Spacer(Modifier.size(6.dp))
-                ExplorerPill(
-                    label = if (smoothCurve) "Smooth" else "Raw",
-                    active = false,
-                    accentBorder = isRingDark,
-                    onClick = { smoothCurve = !smoothCurve },
-                )
-            }
-
-            if (windowStats == null || renderPoints.isEmpty()) {
-                Column(
+            if (fullStats != null) {
+                // Range pills (7D | 30D | 90D | 1Y | ALL) + Smooth / Raw curve toggle.
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .obsCard(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "No history available for this metric yet.",
-                        fontFamily = Obs.prose,
-                        fontSize = 14.sp,
-                        color = colors.ink2,
-                    )
-                    Text(
-                        text = "Sync your ring to build your local history.",
-                        fontFamily = Obs.prose,
-                        fontSize = 12.sp,
-                        color = colors.muted,
+                    for (range in AllTimeRange.entries) {
+                        val active = range == selectedRange
+                        ExplorerPill(
+                            label = range.label,
+                            active = active,
+                            onClick = {
+                                selectedRange = range
+                                scrubIndex = null
+                            },
+                        )
+                    }
+                    Spacer(Modifier.size(6.dp))
+                    ExplorerPill(
+                        label = if (smoothCurve) "Smooth" else "Raw",
+                        active = false,
+                        accentBorder = isNightSpec,
+                        onClick = { smoothCurve = !smoothCurve },
                     )
                 }
-            } else {
+            }
+
+            if (windowStats != null && renderPoints.isNotEmpty()) {
                 val activePoint = scrubIndex?.let { renderPoints.getOrNull(it) } ?: renderPoints.last()
                 val isScrubbing = scrubIndex != null
+                val activeDelta = remember(activePoint, windowStats.mean, decimals) {
+                    AllTimeGraphEngine.deltaVsAverage(activePoint.value, windowStats.mean, decimals)
+                }
+                val deltaColor = when {
+                    activeDelta.direction == 0 || data.higherIsBetter == null -> colors.muted
+                    (activeDelta.direction > 0) == data.higherIsBetter -> colors.good
+                    else -> colors.bad
+                }
 
                 // Interactive chart card.
                 Column(
@@ -502,64 +602,89 @@ fun AllTimeGraphDialog(
                         .obsCard(padding = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    // Floating tabular readout strip above the Canvas.
-                    Row(
+                    // Floating live readout header showing Date, Value, and Delta vs Window Average.
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(if (isRingDark) 10.dp else 6.dp))
-                            .background(if (isRingDark) colors.surfaceElevated else colors.ink.copy(alpha = 0.04f))
+                            .clip(RoundedCornerShape(if (isNightSpec) 10.dp else 6.dp))
+                            .background(if (isNightSpec) colors.surfaceElevated else colors.ink.copy(alpha = 0.04f))
                             .border(
                                 BorderStroke(
                                     0.75.dp,
-                                    if (isScrubbing) accent.copy(alpha = 0.55f) else colors.rule,
+                                    if (isScrubbing) accent.copy(alpha = 0.65f) else colors.rule,
                                 ),
-                                RoundedCornerShape(if (isRingDark) 10.dp else 6.dp),
+                                RoundedCornerShape(if (isNightSpec) 10.dp else 6.dp),
                             )
                             .padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .background(accent, CircleShape),
-                            )
-                            val primaryReadout = buildString {
-                                append(activePoint.day)
-                                append(" · ")
-                                append(formatValueWithUnit(activePoint.value, data.unit, decimals))
-                                activePoint.label?.takeIf { it.isNotBlank() }?.let { note ->
-                                    append(" · ")
-                                    append(note)
-                                }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .background(accent, CircleShape),
+                                )
+                                Text(
+                                    text = "${activePoint.day} · ${formatValueWithUnit(activePoint.value, data.unit, decimals)}",
+                                    fontFamily = Obs.mono,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.ink,
+                                    style = tabularStyle,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                             Text(
-                                text = primaryReadout,
+                                text = if (isScrubbing) "Scrubbing" else "Drag or tap chart",
                                 fontFamily = Obs.mono,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.ink,
-                                style = tabularStyle,
+                                fontSize = 10.sp,
+                                color = if (isScrubbing) accent else colors.muted,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                softWrap = false,
                             )
                         }
-                        Text(
-                            text = if (isScrubbing) "Selected" else "Drag to scrub",
-                            fontFamily = Obs.mono,
-                            fontSize = 10.sp,
-                            color = if (isScrubbing) accent else colors.muted,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = activeDelta.summaryText,
+                                fontFamily = Obs.mono,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = deltaColor,
+                                style = tabularStyle,
+                                maxLines = 1,
+                            )
+                            val extraNote = activePoint.label?.takeIf {
+                                it.isNotBlank() && it != formatValueWithUnit(activePoint.value, data.unit, decimals)
+                            }
+                            if (extraNote != null) {
+                                Text(
+                                    text = extraNote,
+                                    fontFamily = Obs.mono,
+                                    fontSize = 10.sp,
+                                    color = colors.muted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
 
-                    // Band legend + Y scale header.
+                    // Band legend + Average pill tag + Y scale header.
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -574,21 +699,44 @@ fun AllTimeGraphDialog(
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(width = 12.dp, height = 6.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(accent.copy(alpha = if (isRingDark) 0.24f else 0.18f)),
-                            )
-                            Text(
-                                text = "P25 to P75 (${formatNumber(windowStats.p25, decimals)} to ${formatNumber(windowStats.p75, decimals)})",
-                                fontFamily = Obs.mono,
-                                fontSize = 10.sp,
-                                color = colors.muted,
-                                style = tabularStyle,
-                            )
+                            if (data.showAverageLine) {
+                                val avgColor = if (isNightSpec) NIGHT_SPEC_AVERAGE_LINE else colors.ink2
+                                val avgShape = RoundedCornerShape(5.dp)
+                                Text(
+                                    text = "Avg ${formatValueWithUnit(windowStats.mean, data.unit, decimals)}",
+                                    modifier = Modifier
+                                        .clip(avgShape)
+                                        .background(avgColor.copy(alpha = if (isNightSpec) 0.24f else 0.12f))
+                                        .border(BorderStroke(0.75.dp, avgColor.copy(alpha = 0.65f)), avgShape)
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    fontFamily = Obs.mono,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isNightSpec) colors.ink else colors.ink2,
+                                    style = tabularStyle,
+                                    maxLines = 1,
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 10.dp, height = 6.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(accent.copy(alpha = if (isNightSpec) 0.24f else 0.18f)),
+                                )
+                                Text(
+                                    text = "P25 to P75 (${formatNumber(windowStats.p25, decimals)} to ${formatNumber(windowStats.p75, decimals)})",
+                                    fontFamily = Obs.mono,
+                                    fontSize = 10.sp,
+                                    color = colors.muted,
+                                    style = tabularStyle,
+                                )
+                            }
                         }
                     }
 
@@ -597,6 +745,8 @@ fun AllTimeGraphDialog(
                         stats = windowStats,
                         accent = accent,
                         smoothCurve = smoothCurve,
+                        showAverageLine = data.showAverageLine,
+                        drawProgress = drawProgress.value,
                         scrubIndex = scrubIndex,
                         onScrubIndexChange = { scrubIndex = it },
                         modifier = Modifier
@@ -633,7 +783,7 @@ fun AllTimeGraphDialog(
                     }
                 }
 
-                // Bottom 4-stat summary row: Min, Avg, Median, Max.
+                // 4-stat summary row: Min, Avg, Median, Max.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -671,6 +821,208 @@ fun AllTimeGraphDialog(
                 }
             }
 
+            // Structured Full-Data Inspector rows (for DNA panels, Ring telemetry, Profile, or extra card metrics).
+            if (data.detailRows.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .obsCard(padding = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "FULL DATA INSPECTOR",
+                        fontFamily = Obs.mono,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.sp,
+                        color = colors.muted,
+                    )
+                    data.detailRows.forEachIndexed { idx, row ->
+                        if (idx > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(0.5.dp)
+                                    .background(colors.rule.copy(alpha = 0.6f)),
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = row.label,
+                                    fontFamily = Obs.mono,
+                                    fontSize = 12.sp,
+                                    color = colors.ink2,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = row.value,
+                                    fontFamily = Obs.mono,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.ink,
+                                    style = tabularStyle,
+                                )
+                            }
+                            row.detail?.takeIf { it.isNotBlank() }?.let { detail ->
+                                Text(
+                                    text = detail,
+                                    fontFamily = Obs.prose,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    color = colors.muted,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Empty state when neither time-series points nor inspector detailRows exist.
+            if ((windowStats == null || renderPoints.isEmpty()) && data.detailRows.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .obsCard(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = data.emptyHint ?: "No history available for this metric yet.",
+                        fontFamily = Obs.prose,
+                        fontSize = 14.sp,
+                        color = colors.ink2,
+                    )
+                    Text(
+                        text = "Sync your ring to build your local history.",
+                        fontFamily = Obs.prose,
+                        fontSize = 12.sp,
+                        color = colors.muted,
+                    )
+                }
+            }
+
+            // Newest-first Full History Data Table below the chart.
+            if (windowStats != null && windowStats.visible.isNotEmpty()) {
+                val newestFirst = remember(windowStats.visible) { windowStats.visible.asReversed() }
+                val totalRows = newestFirst.size
+                val shownRows = if (showAllTableRows || totalRows <= INITIAL_HISTORY_TABLE_ROWS) {
+                    newestFirst
+                } else {
+                    newestFirst.take(INITIAL_HISTORY_TABLE_ROWS)
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .obsCard(padding = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "RECORDED HISTORY ($totalRows)",
+                            fontFamily = Obs.mono,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 1.sp,
+                            color = colors.muted,
+                        )
+                        Text(
+                            text = "Newest first · Tap row to inspect",
+                            fontFamily = Obs.mono,
+                            fontSize = 10.sp,
+                            color = colors.muted,
+                        )
+                    }
+
+                    for (pt in shownRows) {
+                        val delta = AllTimeGraphEngine.deltaVsAverage(pt.value, windowStats.mean, decimals)
+                        val rowDeltaColor = when {
+                            delta.direction == 0 || data.higherIsBetter == null -> colors.muted
+                            (delta.direction > 0) == data.higherIsBetter -> colors.good
+                            else -> colors.bad
+                        }
+                        val matchingRenderIdx = renderPoints.indexOfFirst { it.day == pt.day }
+                        val isRowSelected = scrubIndex != null && scrubIndex == matchingRenderIdx
+                        val rowShape = RoundedCornerShape(6.dp)
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(rowShape)
+                                .background(
+                                    if (isRowSelected) accent.copy(alpha = if (isNightSpec) 0.18f else 0.10f)
+                                    else Color.Transparent
+                                )
+                                .clickable {
+                                    if (matchingRenderIdx >= 0) {
+                                        scrubIndex = matchingRenderIdx
+                                    }
+                                }
+                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = pt.day,
+                                fontFamily = Obs.mono,
+                                fontSize = 12.sp,
+                                color = if (isRowSelected) colors.ink else colors.ink2,
+                                style = tabularStyle,
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = formatValueWithUnit(pt.value, data.unit, decimals),
+                                    fontFamily = Obs.mono,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.ink,
+                                    style = tabularStyle,
+                                )
+                                Text(
+                                    text = delta.shortPctText,
+                                    fontFamily = Obs.mono,
+                                    fontSize = 11.sp,
+                                    color = rowDeltaColor,
+                                    style = tabularStyle,
+                                )
+                            }
+                        }
+                    }
+
+                    if (totalRows > INITIAL_HISTORY_TABLE_ROWS) {
+                        val toggleShape = RoundedCornerShape(if (isNightSpec) 8.dp else 6.dp)
+                        Text(
+                            text = if (showAllTableRows) {
+                                "Show latest $INITIAL_HISTORY_TABLE_ROWS rows"
+                            } else {
+                                "Show all $totalRows recorded rows"
+                            },
+                            modifier = Modifier
+                                .clip(toggleShape)
+                                .border(BorderStroke(1.dp, colors.rule), toggleShape)
+                                .clickable(role = Role.Button) { showAllTableRows = !showAllTableRows }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            fontFamily = Obs.mono,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.link,
+                        )
+                    }
+                }
+            }
+
             Text(
                 text = "Showing all locally stored history from your ring database.",
                 fontFamily = Obs.prose,
@@ -688,12 +1040,14 @@ private fun AllTimeInteractiveCanvas(
     stats: AllTimeWindowStats,
     accent: Color,
     smoothCurve: Boolean,
+    showAverageLine: Boolean,
+    drawProgress: Float,
     scrubIndex: Int?,
     onScrubIndexChange: (Int?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = Obs.colors
-    val isRingDark = Obs.isRingDark
+    val isNightSpec = Obs.isNightSpec
     val latestScrubIndex by rememberUpdatedState(scrubIndex)
     val latestOnScrubChange by rememberUpdatedState(onScrubIndexChange)
 
@@ -764,104 +1118,111 @@ private fun AllTimeInteractiveCanvas(
         for (frac in listOf(0f, 0.25f, 0.5f, 0.75f, 1f)) {
             val y = padY + plotH * frac
             drawLine(
-                color = colors.rule.copy(alpha = if (isRingDark) 0.45f else 0.55f),
+                color = colors.rule.copy(alpha = if (isNightSpec) 0.45f else 0.55f),
                 start = Offset(padX, y),
                 end = Offset(size.width - padX, y),
                 strokeWidth = 0.75.dp.toPx(),
             )
         }
 
-        // P25 to P75 baseline band.
+        // P25 to P75 typical-range band.
         val yP75 = yFor(stats.p75)
         val yP25 = yFor(stats.p25)
         val bandTop = minOf(yP75, yP25)
         val bandHeight = max(2.dp.toPx(), abs(yP25 - yP75))
         drawRect(
-            color = accent.copy(alpha = if (isRingDark) 0.14f else 0.10f),
+            color = accent.copy(alpha = if (isNightSpec) 0.15f else 0.10f),
             topLeft = Offset(padX, bandTop),
             size = Size(plotW, bandHeight),
         )
-        val medianY = yFor(stats.median)
-        drawLine(
-            color = accent.copy(alpha = if (isRingDark) 0.45f else 0.35f),
-            start = Offset(padX, medianY),
-            end = Offset(size.width - padX, medianY),
-            strokeWidth = 0.9.dp.toPx(),
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
-        )
+
+        // Prominent dashed Average line (#727778 in Night Spec, semantic rule/ink in Classic).
+        if (showAverageLine && stats.mean.isFinite()) {
+            val meanY = yFor(stats.mean)
+            val avgLineColor = if (isNightSpec) NIGHT_SPEC_AVERAGE_LINE else colors.ink2.copy(alpha = 0.65f)
+            drawLine(
+                color = avgLineColor,
+                start = Offset(padX, meanY),
+                end = Offset(size.width - padX, meanY),
+                strokeWidth = 1.4.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f)),
+            )
+        }
 
         val offsets = points.mapIndexed { idx, pt -> Offset(xFor(idx), yFor(pt.value)) }
+        val clipRight = padX + plotW * drawProgress.coerceIn(0f, 1f) + 6.dp.toPx()
 
-        if (offsets.size == 1) {
-            val pt = offsets[0]
-            drawCircle(accent.copy(alpha = 0.24f), radius = 12.dp.toPx(), center = pt)
-            drawCircle(accent, radius = 5.dp.toPx(), center = pt)
-            drawCircle(colors.paper, radius = 2.dp.toPx(), center = pt)
-        } else {
-            val linePath = if (smoothCurve) {
-                monotonePath(offsets)
+        clipRect(left = 0f, top = 0f, right = clipRight.coerceAtMost(size.width), bottom = size.height) {
+            if (offsets.size == 1) {
+                val pt = offsets[0]
+                drawCircle(accent.copy(alpha = 0.24f), radius = 12.dp.toPx(), center = pt)
+                drawCircle(accent, radius = 5.dp.toPx(), center = pt)
+                drawCircle(colors.paper, radius = 2.dp.toPx(), center = pt)
             } else {
-                Path().apply {
-                    moveTo(offsets[0].x, offsets[0].y)
-                    for (i in 1 until offsets.size) {
-                        lineTo(offsets[i].x, offsets[i].y)
+                val linePath = if (smoothCurve) {
+                    monotonePath(offsets)
+                } else {
+                    Path().apply {
+                        moveTo(offsets[0].x, offsets[0].y)
+                        for (i in 1 until offsets.size) {
+                            lineTo(offsets[i].x, offsets[i].y)
+                        }
                     }
                 }
-            }
 
-            val baselineY = padY + plotH
-            val areaPath = Path().apply {
-                addPath(linePath)
-                lineTo(offsets.last().x, baselineY)
-                lineTo(offsets.first().x, baselineY)
-                close()
-            }
+                val baselineY = padY + plotH
+                val areaPath = Path().apply {
+                    addPath(linePath)
+                    lineTo(offsets.last().x, baselineY)
+                    lineTo(offsets.first().x, baselineY)
+                    close()
+                }
 
-            drawPath(
-                path = areaPath,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        accent.copy(alpha = if (isRingDark) 0.28f else 0.16f),
-                        Color.Transparent,
+                drawPath(
+                    path = areaPath,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            accent.copy(alpha = if (isNightSpec) 0.28f else 0.16f),
+                            Color.Transparent,
+                        ),
+                        startY = padY,
+                        endY = baselineY,
                     ),
-                    startY = padY,
-                    endY = baselineY,
-                ),
-            )
+                )
 
-            if (isRingDark) {
+                if (isNightSpec) {
+                    drawPath(
+                        path = linePath,
+                        color = accent.copy(alpha = 0.22f),
+                        style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                }
+
                 drawPath(
                     path = linePath,
-                    color = accent.copy(alpha = 0.22f),
-                    style = Stroke(width = 5.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    color = accent,
+                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
-            }
 
-            drawPath(
-                path = linePath,
-                color = accent,
-                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
-
-            // Draw individual points softly when the series is sparse enough to see each day.
-            if (offsets.size <= 35) {
-                for (pt in offsets) {
-                    drawCircle(accent.copy(alpha = 0.85f), radius = 2.2.dp.toPx(), center = pt)
+                if (offsets.size <= 35) {
+                    for (pt in offsets) {
+                        drawCircle(accent.copy(alpha = 0.88f), radius = 2.3.dp.toPx(), center = pt)
+                    }
                 }
             }
         }
 
-        // Scrubber vertical hairline + glowing selection dot.
+        // Scrubber vertical crosshair + glowing selection dot.
         val highlightIndex = scrubIndex?.coerceIn(0, offsets.lastIndex)
         if (highlightIndex != null) {
             val pt = offsets[highlightIndex]
             drawLine(
-                color = colors.ink.copy(alpha = if (isRingDark) 0.65f else 0.55f),
+                color = colors.ink.copy(alpha = if (isNightSpec) 0.72f else 0.55f),
                 start = Offset(pt.x, padY),
                 end = Offset(pt.x, padY + plotH),
-                strokeWidth = 1.dp.toPx(),
+                strokeWidth = 1.1.dp.toPx(),
             )
-            drawCircle(accent.copy(alpha = 0.28f), radius = 10.dp.toPx(), center = pt)
+            drawCircle(accent.copy(alpha = 0.30f), radius = 11.dp.toPx(), center = pt)
             drawCircle(accent, radius = 4.5.dp.toPx(), center = pt)
             drawCircle(colors.paper, radius = 2.dp.toPx(), center = pt)
         }
@@ -876,16 +1237,16 @@ private fun ExplorerPill(
     accentBorder: Boolean = false,
 ) {
     val colors = Obs.colors
-    val isRingDark = Obs.isRingDark
-    val shape = RoundedCornerShape(if (isRingDark) 10.dp else 6.dp)
+    val isNightSpec = Obs.isNightSpec
+    val shape = RoundedCornerShape(if (isNightSpec) 10.dp else 6.dp)
     val bg = when {
-        active && isRingDark -> colors.accentAction
+        active && isNightSpec -> colors.accentAction
         active -> colors.ink
-        isRingDark -> colors.surfaceElevated
+        isNightSpec -> colors.surfaceElevated
         else -> colors.paper
     }
     val borderColor = when {
-        active && isRingDark -> colors.accentAction
+        active && isNightSpec -> colors.accentAction
         active -> colors.ink
         accentBorder -> colors.borderGlow
         else -> colors.rule

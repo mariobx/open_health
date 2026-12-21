@@ -23,9 +23,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -38,34 +40,27 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-// thomas.md Quiet Ink: warm paper, serif titles, sans UI, mono numbers.
-// Color is semantic, not decorative: gray when nothing is going on, green when
-// something is genuinely good, orange/red when there is a problem.
-//
-// Ring Dark extends this system with an obsidian OLED palette, lifted dark surfaces,
-// top-lit sheen borders, and luminous physiological accents switchable at runtime.
+// Quiet Ink (Classic): warm paper, serif titles, sans UI, mono numbers.
+// Night Spec: pure #000000 monochrome shell, #19191C primary cards, #F6ECE7 warm off-white
+// text, #9FA7B8 muted labels, and #6FCBFF light-blue physiological accents.
 
 @Immutable
 data class ObsColors(
-    // Paper / ink — same values as thomas.md.
     val paper: Color,
     val ink: Color,
     val ink2: Color,
     val muted: Color,
     val link: Color,
     val rule: Color,
-    // Diagrams sit in the same ink family. Status uses the investing-post green/orange.
     val chart: Color,
     val good: Color,
     val bad: Color,
     val alert: Color,
-    // Sleep stages keep distinct hues (deep / light / REM / wake). Other charts
-    // stay gray unless a value is actually good or a problem.
     val deep: Color,
     val light: Color,
     val rem: Color,
     val wake: Color,
-    // Ring Dark surface and semantic accent extensions (defaulted for Classic compatibility).
+    // Night Spec surface and accent extensions (defaulted for Classic compatibility).
     val surface: Color = paper,
     val surfaceElevated: Color = paper,
     val navGlass: Color = paper,
@@ -138,34 +133,34 @@ private val DarkColors = ObsColors(
     wake = Color(0xFFEDA100),
 )
 
-private val RingDarkColors = ObsColors(
-    paper = Color(0xFF080B12),
-    ink = Color(0xFFF3F6FC),
-    ink2 = Color(0xFFBAC4D8),
-    muted = Color(0xFF7E8BA3),
-    link = Color(0xFF7DB2FF),
-    rule = Color(0xFF222C40),
-    chart = Color(0xFF60A5FA),
-    good = Color(0xFF34D399),
-    bad = Color(0xFFF59E0B),
-    alert = Color(0xFFF43F5E),
-    deep = Color(0xFF4F7DF3),
-    light = Color(0xFF82B8FF),
-    rem = Color(0xFF2DD4BF),
-    wake = Color(0xFFFBBF24),
-    surface = Color(0xFF111622),
-    surfaceElevated = Color(0xFF161D2C),
-    navGlass = Color(0xFF0B101B),
-    accentSleep = Color(0xFF6FA8FF),
-    accentReadiness = Color(0xFF34D399),
-    accentActivity = Color(0xFFFB923C),
-    accentStress = Color(0xFFF472B6),
-    accentRestorative = Color(0xFFA78BFA),
-    accentAction = Color(0xFF4B8BFF),
-    heroTop = Color(0xFF0F182D),
-    heroBottom = Color(0xFF080B12),
-    borderGlow = Color(0xFF2E3D5C),
-    borderGlowBottom = Color(0xFF192235),
+private val NightSpecObsColors = ObsColors(
+    paper = Color(0xFF000000),
+    ink = Color(0xFFF6ECE7),
+    ink2 = Color(0xFFF2F3F5),
+    muted = Color(0xFF9FA7B8),
+    link = Color(0xFF6FCBFF),
+    rule = Color(0xFF32353B),
+    chart = Color(0xFF6FCBFF),
+    good = Color(0xFF6FCBFF),
+    bad = Color(0xFFEEA62F),
+    alert = Color(0xFFFC6558),
+    deep = Color(0xFF24477B),
+    light = Color(0xFF448DC2),
+    rem = Color(0xFF6FCBFF),
+    wake = Color(0xFFF2F3F5),
+    surface = Color(0xFF19191C),
+    surfaceElevated = Color(0xFF222428),
+    navGlass = Color(0xFF000000),
+    accentSleep = Color(0xFF448DC2),
+    accentReadiness = Color(0xFF6FCBFF),
+    accentActivity = Color(0xFF0EE8EB),
+    accentStress = Color(0xFFEEA62F),
+    accentRestorative = Color(0xFF6FCBFF),
+    accentAction = Color(0xFF6FCBFF),
+    heroTop = Color(0xFF151619),
+    heroBottom = Color(0xFF000000),
+    borderGlow = Color(0xFF32353B),
+    borderGlowBottom = Color(0xFF222428),
 )
 
 val LocalObsColors = staticCompositionLocalOf { LightColors }
@@ -178,17 +173,15 @@ object Obs {
     val uiMode: AppUiMode
         @Composable @ReadOnlyComposable get() = LocalUiMode.current
 
-    val isRingDark: Boolean
-        @Composable @ReadOnlyComposable get() = LocalUiMode.current == AppUiMode.RING_DARK
+    val isNightSpec: Boolean
+        @Composable @ReadOnlyComposable get() = LocalUiMode.current == AppUiMode.NIGHT_SPEC
 
-    // iOS uses New York (system serif) and SF Mono. Android has neither, so we take
-    // the platform's closest equivalents rather than shipping lookalike webfonts.
     val serif = FontFamily.Serif
     val mono = FontFamily.Monospace
     val prose = FontFamily.SansSerif
 
     val cardRadius = 10.dp
-    val ringDarkCardRadius = 16.dp
+    val nightSpecCardRadius = 12.dp
     val cardPadding = 18.dp
 }
 
@@ -199,7 +192,7 @@ fun OpenOuraTheme(
     content: @Composable () -> Unit,
 ) {
     val palette = when {
-        uiMode == AppUiMode.RING_DARK -> RingDarkColors
+        uiMode == AppUiMode.NIGHT_SPEC -> NightSpecObsColors
         dark -> DarkColors
         else -> LightColors
     }
@@ -211,23 +204,19 @@ fun OpenOuraTheme(
 }
 
 /**
- * Shared card frame: Quiet Ink flat paper in Classic mode, and lifted obsidian surface
- * with 16dp corners and a subtle vertical sheen border in Ring Dark mode.
+ * Shared card frame: Quiet Ink flat paper in Classic mode, and #19191C primary surface
+ * with 12dp corners and a #32353B hairline border in Night Spec mode.
  */
 @Composable
 fun Modifier.obsCard(padding: Dp = Obs.cardPadding, radius: Dp = Obs.cardRadius): Modifier {
     val c = Obs.colors
-    val isRingDark = Obs.isRingDark
-    val effectiveRadius = if (isRingDark && radius == Obs.cardRadius) Obs.ringDarkCardRadius else radius
+    val isNightSpec = Obs.isNightSpec
+    val effectiveRadius = if (isNightSpec && radius == Obs.cardRadius) Obs.nightSpecCardRadius else radius
     val shape = RoundedCornerShape(effectiveRadius)
-    return if (isRingDark) {
+    return if (isNightSpec) {
         this
             .background(c.surface, shape)
-            .border(
-                width = 1.dp,
-                brush = Brush.verticalGradient(listOf(c.borderGlow, c.borderGlowBottom)),
-                shape = shape,
-            )
+            .border(BorderStroke(1.dp, c.rule), shape)
             .padding(padding)
     } else {
         this
@@ -237,7 +226,7 @@ fun Modifier.obsCard(padding: Dp = Obs.cardPadding, radius: Dp = Obs.cardRadius)
     }
 }
 
-/** Compact one-tap chip switching between Classic Quiet Ink and Ring Dark OLED modes. */
+/** Compact one-tap chip switching between Classic Quiet Ink and Night Spec modes. */
 @Composable
 fun UiModeToggleChip(
     mode: AppUiMode,
@@ -245,12 +234,12 @@ fun UiModeToggleChip(
     modifier: Modifier = Modifier,
 ) {
     val colors = Obs.colors
-    val isRingDark = mode == AppUiMode.RING_DARK
-    val shape = RoundedCornerShape(if (isRingDark) 16.dp else 6.dp)
-    val bg = if (isRingDark) colors.surfaceElevated else colors.paper
-    val borderColor = if (isRingDark) colors.borderGlow else colors.rule
-    val glyphColor = if (isRingDark) colors.wake else Color(0xFF4B8BFF)
-    val label = if (isRingDark) "Classic" else "Ring"
+    val isNightSpec = mode == AppUiMode.NIGHT_SPEC
+    val shape = RoundedCornerShape(if (isNightSpec) 12.dp else 6.dp)
+    val bg = if (isNightSpec) colors.surfaceElevated else colors.paper
+    val borderColor = if (isNightSpec) colors.rule else colors.rule
+    val glyphColor = if (isNightSpec) Color(0xFFF6ECE7) else Color(0xFF24477B)
+    val label = if (isNightSpec) "Classic" else "Night"
 
     Row(
         modifier = modifier
@@ -265,8 +254,7 @@ fun UiModeToggleChip(
         Canvas(modifier = Modifier.size(11.dp)) {
             val strokePx = 1.35.dp.toPx()
             val c = Offset(size.width / 2f, size.height / 2f)
-            if (isRingDark) {
-                // Minimal sun glyph inviting a switch to Classic mode.
+            if (isNightSpec) {
                 val coreR = size.minDimension * 0.23f
                 drawCircle(glyphColor, radius = coreR, center = c, style = Stroke(strokePx))
                 val innerR = size.minDimension * 0.36f
@@ -284,10 +272,26 @@ fun UiModeToggleChip(
                     )
                 }
             } else {
-                // Glowing ring glyph inviting a switch to Ring Dark OLED mode.
-                val r = size.minDimension * 0.38f
-                drawCircle(glyphColor.copy(alpha = 0.25f), radius = r + strokePx * 0.7f, center = c)
-                drawCircle(glyphColor, radius = r, center = c, style = Stroke(strokePx))
+                val r = size.minDimension * 0.40f
+                val crescent = Path().apply {
+                    arcTo(
+                        rect = Rect(c.x - r, c.y - r, c.x + r, c.y + r),
+                        startAngleDegrees = 285f,
+                        sweepAngleDegrees = -230f,
+                        forceMoveTo = true,
+                    )
+                    cubicTo(
+                        size.width * 0.44f, size.height * 0.62f,
+                        size.width * 0.40f, size.height * 0.38f,
+                        size.width * 0.60f, size.height * 0.13f,
+                    )
+                    close()
+                }
+                drawPath(
+                    path = crescent,
+                    color = glyphColor,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
             }
         }
         Spacer(Modifier.width(5.dp))
@@ -296,7 +300,7 @@ fun UiModeToggleChip(
             fontFamily = Obs.mono,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
-            color = if (isRingDark) colors.ink else colors.ink2,
+            color = if (isNightSpec) colors.ink else colors.ink2,
             maxLines = 1,
             softWrap = false,
         )
