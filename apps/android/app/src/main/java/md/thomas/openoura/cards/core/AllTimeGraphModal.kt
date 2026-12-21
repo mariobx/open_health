@@ -89,6 +89,9 @@ data class AllTimeSeriesData(
     val points: List<AllTimePoint>,
     val higherIsBetter: Boolean? = null,
     val accentHex: Long? = null,
+    val showAverageLine: Boolean = true,
+    val detailRows: List<WidgetInspectorRow> = emptyList(),
+    val emptyHint: String? = null,
 )
 
 data class AllTimeWindowStats(
