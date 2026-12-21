@@ -19,6 +19,7 @@ mod dna;
 mod game;
 #[cfg(feature = "appimage")]
 mod gui;
+mod mcp;
 mod motion_server;
 mod pyrunner;
 mod viz;
@@ -304,6 +305,29 @@ enum Command {
         #[arg(long, value_name = "DIR")]
         blood_files: Option<PathBuf>,
     },
+    /// Serve the strictly read-only `openhealth-mcp` Model Context Protocol (MCP)
+    /// server over stdio (default) or Streamable HTTP (`--http <host:port>`).
+    Mcp {
+        /// Optional `<host:port>` (e.g. `10.8.219.30:8091`) to serve Streamable HTTP
+        /// on `POST /mcp` and `GET /healthz`. Omit for stdio JSON-RPC 2.0 transport.
+        #[arg(long, value_name = "HOST:PORT")]
+        http: Option<String>,
+        /// Timezone offset (hours from UTC) for day bucketing and wall-clock labels.
+        #[arg(long, default_value_t = local_tz_offset_hours(), value_parser = parse_tz_offset, allow_hyphen_values = true)]
+        tz_offset: f64,
+        /// Path to `widgets_catalog.json` (default `/var/lib/openhealth/widgets_catalog.json`).
+        #[arg(long, env = "OURA_WIDGETS_CATALOG", value_name = "FILE")]
+        widgets_catalog: Option<PathBuf>,
+        /// Directory holding cached research paper PDFs and `index.json`.
+        #[arg(long, env = "OURA_PAPERS_DIR", value_name = "DIR")]
+        papers_dir: Option<PathBuf>,
+        /// Directory holding genome `*.vcf.gz` files for `get_dna_panels`.
+        #[arg(long, env = "OURA_DNA_FILES", value_name = "DIR")]
+        dna_files: Option<PathBuf>,
+        /// Optional path to `dna/catalog.json` (falls back to embedded catalog).
+        #[arg(long, env = "OURA_DNA_CATALOG", value_name = "FILE")]
+        dna_catalog: Option<PathBuf>,
+    },
     /// Launch the native Open Health desktop application.
     #[cfg(feature = "appimage")]
     App {
@@ -459,16 +483,23 @@ async fn maybe_auth(client: &OuraClient<BleTransport>, key: &Option<[u8; 16]>) -
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                // btleplug logs a benign dispatch error after we disconnect.
-                .unwrap_or_else(|_| "warn,oura=info,btleplug=off".into()),
-        )
-        .with_target(false)
-        .init();
-
     let mut cli = Cli::parse();
+    let env_filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        // btleplug logs a benign dispatch error after we disconnect.
+        .unwrap_or_else(|_| "warn,oura=info,btleplug=off".into());
+    if matches!(cli.command, Command::Mcp { .. }) {
+        // MCP stdio transport reserves stdout exclusively for JSON-RPC 2.0 frames.
+        tracing_subscriber::fmt()
+            .with_env_filter(env_filter)
+            .with_target(false)
+            .with_writer(std::io::stderr)
+            .init();
+    } else {
+        tracing_subscriber::fmt()
+            .with_env_filter(env_filter)
+            .with_target(false)
+            .init();
+    }
     let uses_ring = matches!(
         cli.command,
         Command::Pair
@@ -545,6 +576,29 @@ async fn main() -> Result<()> {
         Command::Subscribe { feature, mode } => cmd_subscribe(&cli, &key, feature, mode).await,
         Command::FeatureMode { feature, mode } => cmd_feature_mode(&cli, &key, feature, mode).await,
         Command::FeatureStatus => cmd_feature_status(&cli, &key).await,
+        Command::Mcp {
+            http,
+            tz_offset,
+            widgets_catalog,
+            papers_dir,
+            dna_files,
+            dna_catalog,
+        } => {
+            let cfg = mcp::McpConfig::resolve(
+                cli.db.clone(),
+                *tz_offset,
+                widgets_catalog.clone(),
+                papers_dir.clone(),
+                dna_files.clone(),
+                dna_catalog.clone(),
+            );
+            match http {
+                Some(addr) => mcp::serve_http(addr, cfg).await,
+                None => tokio::task::spawn_blocking(move || mcp::run_stdio(cfg))
+                    .await
+                    .map_err(|e| anyhow!(e))?,
+            }
+        }
         Command::Dashboard {
             port,
             bind,
