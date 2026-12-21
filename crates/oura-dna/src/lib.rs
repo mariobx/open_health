@@ -122,7 +122,7 @@ fn index_target(
 /// Returns the genotype to *display* (flipped to the catalog's strand when a
 /// reverse-complement match was needed, so all genotypes for a SNP read on one
 /// strand) and its interpretation, if any.
-fn interpret_trait(t: &TraitDef, genotype: String, no_call: bool) -> (String, Option<GenoInterp>) {
+pub fn interpret_trait(t: &TraitDef, genotype: String, no_call: bool) -> (String, Option<GenoInterp>) {
     if no_call || genotype.is_empty() {
         return (genotype, None);
     }
@@ -151,6 +151,7 @@ fn resolve_target(
     chrom: &str,
     mode: RecMode,
     real: Option<&Genotype>,
+    known_ref: Option<&str>,
 ) {
     match t {
         Target::Trait(i) => {
@@ -158,7 +159,12 @@ fn resolve_target(
                 let g = match mode {
                     RecMode::Variant => real.cloned().unwrap_or_else(|| vcf::no_call(chrom, tpos)),
                     RecMode::HomRef => {
-                        vcf::homozygous_ref(chrom, tpos, &catalog.traits[i].ref_allele)
+                        let ref_base = if !catalog.traits[i].ref_allele.is_empty() {
+                            catalog.traits[i].ref_allele.as_str()
+                        } else {
+                            known_ref.unwrap_or("")
+                        };
+                        vcf::homozygous_ref(chrom, tpos, ref_base)
                     }
                     RecMode::NoCall => vcf::no_call(chrom, tpos),
                 };
@@ -175,7 +181,7 @@ fn resolve_target(
                             accs[score].add(variant, g);
                         }
                     }
-                    RecMode::HomRef => accs[score].add_homref(variant),
+                    RecMode::HomRef => accs[score].add_homref_with_ref(variant, known_ref),
                     RecMode::NoCall => {} // explicit no-call → excluded from coverage
                 }
                 *remaining -= 1;
@@ -291,6 +297,7 @@ pub fn build_report(src: &VcfSource, catalog: &Catalog, scores: &[ScoreSpec]) ->
                 RecMode::Variant
             };
             let real = matches!(mode, RecMode::Variant).then(|| vcf::genotype_from_record(rec));
+            let exact_ref = (rec.ref_allele.len() == 1).then_some(rec.ref_allele);
             for t in &hits {
                 resolve_target(
                     &mut trait_geno,
@@ -303,6 +310,7 @@ pub fn build_report(src: &VcfSource, catalog: &Catalog, scores: &[ScoreSpec]) ->
                     rec.chrom,
                     mode,
                     real.as_ref(),
+                    exact_ref,
                 );
             }
         }
@@ -333,6 +341,7 @@ pub fn build_report(src: &VcfSource, catalog: &Catalog, scores: &[ScoreSpec]) ->
                                     list[i].0,
                                     rec.chrom,
                                     RecMode::HomRef,
+                                    None,
                                     None,
                                 );
                             }
@@ -522,6 +531,41 @@ chr15\t28120472\t.\tA\tG\t.\t.\t.\tGT\t1|1\n"
         assert!(lact.found);
         assert_eq!(lact.genotype, "TT", "displayed on the catalog strand");
         assert_eq!(lact.interp.as_ref().unwrap().label, "Persistent");
+    }
+
+    #[test]
+    fn gvcf_homref_awards_dosage_two_when_effect_allele_is_reference() {
+        let dir = tmpdir();
+        let json = r#"{
+          "build": "GRCh38",
+          "traits": [
+            {"id":"chronotype","name":"Chronotype (CLOCK)","category":"sleep",
+             "rsid":"rs1801260","chrom":"4","pos":55435202,"ref":"A","alt":"G",
+             "genotypes":{"AA":{"label":"Morning-leaning","magnitude":"neutral"}}}
+          ],
+          "scores": [
+            {"id":"sleep-chronotype-morning","name":"Morning chronotype","category":"sleep",
+             "snps":[
+               {"rsid":"rs1801260","chrom":"4","pos":55435202,"effect_allele":"A","other_allele":"G","weight":0.3}
+             ]}
+          ]
+        }"#;
+        let p = dir.join("cat_ref_effect.json");
+        std::fs::write(&p, json).unwrap();
+        let cat = Catalog::load(&p).unwrap();
+
+        // Interior of a gVCF reference block covering chr4:55435202 where REF is A and effect_allele is A.
+        let body = format!("{HEADER}4\t55435200\t.\tT\t<NON_REF>\t.\tPASS\tEND=55435210\tGT\t0/0\n");
+        let path = write_vcf_gz(&dir, "gvcf_ref_effect.vcf.gz", &body);
+        let specs = cat.builtin_scores();
+        let rep = build_report(&VcfSource::open(&path), &cat, &specs).unwrap();
+
+        assert_eq!(rep.traits[0].genotype, "AA");
+        let sc = &rep.scores[0];
+        assert_eq!(sc.matched, 1);
+        assert!((sc.value - 0.6).abs() < 1e-9, "expected dosage 2 * 0.3 = 0.6, got {}", sc.value);
+        assert_eq!(sc.contributors.len(), 1);
+        assert_eq!(sc.contributors[0].dosage, 2);
     }
 
     #[test]

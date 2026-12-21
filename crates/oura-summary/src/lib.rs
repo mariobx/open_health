@@ -18,6 +18,13 @@ pub mod ring_time;
 pub mod sleep_score;
 pub mod symptoms;
 
+/// Minimum MET level required before a minute counts toward `active_kcal` above rest.
+/// Quiet sitting, standing, and bed fidgeting emit 1.0..=1.2 MET already covered by BMR.
+pub const ACTIVE_MET_THRESHOLD: f64 = 1.2;
+
+/// Minimum overlap (30 minutes in deciseconds) or maximum start-time offset (30 minutes)
+/// used to collapse progressive or nested `bedtime_period` updates of one sleep episode.
+const PROGRESSIVE_BED_WINDOW_DS: i64 = 30 * 60 * 10;
 /// An unanchored ring-clock epoch at least this long is worth a warning.
 const UNANCHORED_WARN_H: f64 = 12.0;
 
@@ -1379,17 +1386,25 @@ fn beds_from_sleep_signal(
     unix_s_at: impl Fn(i64, i64) -> f64 + Copy,
 ) -> Vec<BedPeriod> {
     let mut derived: Vec<BedPeriod> = Vec::new();
-    let covered = |start: i64, end: i64, derived: &[BedPeriod]| {
-        explicit
-            .iter()
-            .chain(derived.iter())
-            .any(|bed| bed.start_ds <= start && end <= bed.end_ds)
+    let covered = |start: i64, end: i64, captured_unix: i64, derived: &[BedPeriod]| {
+        let start_u = unix_s_at(start, captured_unix);
+        explicit.iter().chain(derived.iter()).any(|bed| {
+            let bed_start_u = unix_s_at(bed.start_ds, bed.captured_unix);
+            let same_epoch = ((start_u - bed_start_u) - (start - bed.start_ds) as f64 / 10.0).abs()
+                <= EPOCH_ALIGNMENT_SLACK_S;
+            if !same_epoch {
+                return false;
+            }
+            let overlap_ds = bed.end_ds.min(end) - bed.start_ds.max(start);
+            (bed.start_ds <= start && end <= bed.end_ds)
+                || overlap_ds >= PROGRESSIVE_BED_WINDOW_DS
+        })
     };
 
     // 1. the ring's own analysed sleeps
     for run in ring_sleeps {
         if run.end_ds - run.start_ds < MIN_DERIVED_BED_DS
-            || covered(run.start_ds, run.end_ds, &derived)
+            || covered(run.start_ds, run.end_ds, run.captured_unix, &derived)
         {
             continue;
         }
@@ -1439,7 +1454,8 @@ fn beds_from_sleep_signal(
         let Some((asleep_from, asleep_to)) = asleep_span(&sleep_state, start.0, end.0) else {
             continue;
         };
-        if asleep_to - asleep_from < MIN_DERIVED_BED_DS || covered(asleep_from, asleep_to, &derived)
+        if asleep_to - asleep_from < MIN_DERIVED_BED_DS
+            || covered(asleep_from, asleep_to, end.1, &derived)
         {
             continue;
         }
@@ -1518,7 +1534,12 @@ fn normalize_bed_periods(
     unix_s_at: impl Fn(i64, i64) -> f64 + Copy,
 ) -> Vec<BedPeriod> {
     periods.sort_by(|a, b| {
-        unix_s_at(a.start_ds, a.captured_unix).total_cmp(&unix_s_at(b.start_ds, b.captured_unix))
+        unix_s_at(a.start_ds, a.captured_unix)
+            .total_cmp(&unix_s_at(b.start_ds, b.captured_unix))
+            .then_with(|| {
+                unix_s_at(b.end_ds, b.captured_unix)
+                    .total_cmp(&unix_s_at(a.end_ds, a.captured_unix))
+            })
     });
 
     let asleep = asleep_regions(sleep_state);
@@ -1538,18 +1559,52 @@ fn normalize_bed_periods(
                 merged.push(period);
                 continue;
             };
+            let prev_start_u = unix_s_at(previous.start_ds, previous.captured_unix);
+            let prev_end_u = unix_s_at(previous.end_ds, previous.captured_unix);
+            let curr_start_u = unix_s_at(period.start_ds, period.captured_unix);
             let raw_gap_ds = period.start_ds - previous.end_ds;
-            let wall_gap_s = unix_s_at(period.start_ds, period.captured_unix)
-                - unix_s_at(previous.end_ds, previous.captured_unix);
+            let wall_gap_s = curr_start_u - prev_end_u;
             let same_epoch =
                 (wall_gap_s - raw_gap_ds as f64 / 10.0).abs() <= EPOCH_ALIGNMENT_SLACK_S;
-            if same_epoch
+            if same_epoch && (raw_gap_ds <= 0 || wall_gap_s <= 0.0) {
+                // Overlapping or nested windows in the same boot epoch belong to one
+                // sleep episode (e.g. progressive `bedtime_period` updates emitted as a
+                // night grows). When starts sit within 30 minutes and one window
+                // dominates in both end time and span, collapse directly to that
+                // finalized window; otherwise merge to their union.
+                let near_same_start =
+                    (curr_start_u - prev_start_u).abs() <= PROGRESSIVE_BED_WINDOW_DS as f64 / 10.0;
+                let prev_span = previous.end_ds - previous.start_ds;
+                let curr_span = period.end_ds - period.start_ds;
+                if near_same_start
+                    && period.end_ds > previous.end_ds
+                    && curr_span >= prev_span
+                    && (!previous.staged || period.staged)
+                {
+                    previous.start_ds = period.start_ds;
+                    previous.end_ds = period.end_ds;
+                    previous.raw_start_ds = period.raw_start_ds;
+                    previous.raw_end_ds = period.raw_end_ds;
+                } else if near_same_start
+                    && previous.end_ds >= period.end_ds
+                    && prev_span >= curr_span
+                    && (!period.staged || previous.staged)
+                {
+                    // `previous` already holds the finalized window.
+                } else {
+                    previous.start_ds = previous.start_ds.min(period.start_ds);
+                    previous.end_ds = previous.end_ds.max(period.end_ds);
+                    previous.raw_start_ds = previous.raw_start_ds.min(period.raw_start_ds);
+                    previous.raw_end_ds = previous.raw_end_ds.max(period.raw_end_ds);
+                }
+                previous.captured_unix = previous.captured_unix.max(period.captured_unix);
+                previous.staged |= period.staged;
+            } else if same_epoch
                 && raw_gap_ds <= MAX_BED_BREAK_DS
                 && wall_gap_s <= MAX_BED_BREAK_DS as f64 / 10.0
-                && raw_gap_ds >= -MAX_SLEEP_SIGNAL_EXTENSION_DS
-                && wall_gap_s >= -(MAX_SLEEP_SIGNAL_EXTENSION_DS as f64 / 10.0)
                 && !awake_throughout(previous.end_ds, period.start_ds)
             {
+                previous.start_ds = previous.start_ds.min(period.start_ds);
                 previous.end_ds = previous.end_ds.max(period.end_ds);
                 previous.raw_start_ds = previous.raw_start_ds.min(period.raw_start_ds);
                 previous.raw_end_ds = previous.raw_end_ds.max(period.raw_end_ds);
@@ -2068,9 +2123,26 @@ fn make_digest(hrv: &VitalStat, rhr: &VitalStat) -> String {
     s
 }
 
-/// Assemble the full dashboard summary as a JSON value. The torch models are
-/// supplied by `runner` (Python subprocess on desktop, `.ptl` on-device).
+/// Assemble the full dashboard summary as a JSON value, running historical decoder
+/// migrations first when `db` is writable.
 pub fn build_summary(
+    db: &Path,
+    tz: impl Into<OffsetHours>,
+    runner: &dyn ModelRunner,
+) -> Result<Value> {
+    let tz = tz.into().0;
+    let db_abs = std::fs::canonicalize(db).unwrap_or_else(|_| {
+        std::env::current_dir()
+            .map(|d| d.join(db))
+            .unwrap_or_else(|_| db.to_path_buf())
+    });
+    let _ = Store::migrate_if_writable(&db_abs);
+    build_summary_read_only(&db_abs, tz, runner)
+}
+
+/// Strictly read-only summary computation (`SQLITE_OPEN_READ_ONLY` only; never
+/// writes to or migrates `db`). Used by `openhealth-mcp` and read-only callers.
+pub fn build_summary_read_only(
     db: &Path,
     tz: impl Into<OffsetHours>,
     runner: &dyn ModelRunner,
@@ -2087,7 +2159,6 @@ pub fn build_summary(
     });
     let db = db_abs.as_path();
     let demo = read_profile(db);
-    let _ = Store::migrate_if_writable(db);
     let store = Store::open_read_only(db).context("opening DB")?;
     let events = store.decoded_events().context("reading events")?;
     if events.is_empty() {
@@ -2141,15 +2212,38 @@ pub fn build_summary(
                 if let (Some(s), Some(e)) =
                     (v["bedtime_start_ds"].as_i64(), v["bedtime_end_ds"].as_i64())
                 {
+                    if e <= s {
+                        continue;
+                    }
+                    let new_start_u = unix_s_at(s, *cu);
                     match raw_beds.iter_mut().find(|bed| {
-                        bed.start_ds == s
-                            && (unix_s_at(bed.start_ds, bed.captured_unix) - unix_s_at(s, *cu))
-                                .abs()
-                                <= 5.0 * 60.0
+                        let bed_start_u = unix_s_at(bed.start_ds, bed.captured_unix);
+                        let same_epoch = ((new_start_u - bed_start_u)
+                            - (s - bed.start_ds) as f64 / 10.0)
+                            .abs()
+                            <= EPOCH_ALIGNMENT_SLACK_S;
+                        let overlap_ds = bed.end_ds.min(e) - bed.start_ds.max(s);
+                        same_epoch
+                            && overlap_ds > 0
+                            && ((bed.start_ds - s).abs() <= PROGRESSIVE_BED_WINDOW_DS
+                                || overlap_ds >= PROGRESSIVE_BED_WINDOW_DS)
                     }) {
                         Some(bed) => {
-                            bed.end_ds = bed.end_ds.max(e);
-                            bed.raw_end_ds = bed.raw_end_ds.max(e);
+                            let bed_span = bed.end_ds - bed.start_ds;
+                            let new_span = e - s;
+                            if e > bed.end_ds && new_span >= bed_span {
+                                bed.start_ds = s;
+                                bed.end_ds = e;
+                                bed.raw_start_ds = s;
+                                bed.raw_end_ds = e;
+                            } else if bed.end_ds >= e && bed_span >= new_span {
+                                // Existing window already holds the longer finalized span.
+                            } else {
+                                bed.start_ds = bed.start_ds.min(s);
+                                bed.end_ds = bed.end_ds.max(e);
+                                bed.raw_start_ds = bed.raw_start_ds.min(s);
+                                bed.raw_end_ds = bed.raw_end_ds.max(e);
+                            }
                             bed.captured_unix = bed.captured_unix.max(*cu);
                         }
                         None => raw_beds.push(BedPeriod {
@@ -2245,7 +2339,7 @@ pub fn build_summary(
         (ring_time::UndatedReason, bool),
         usize,
     > = std::collections::BTreeMap::new();
-    let beds: Vec<BedPeriod> = beds
+    let mut dated_beds: Vec<BedPeriod> = beds
         .into_iter()
         .filter(|bed| {
             let start = clock.resolve(bed.start_ds, bed.captured_unix);
@@ -2275,6 +2369,34 @@ pub fn build_summary(
             false
         })
         .collect();
+    // Final wall-clock deduplication across re-anchored / multi-sync records: a person
+    // cannot sleep two overlapping episodes at the same wall-clock time.
+    dated_beds.sort_by(|a, b| {
+        unix_s_at(a.start_ds, a.captured_unix)
+            .total_cmp(&unix_s_at(b.start_ds, b.captured_unix))
+            .then_with(|| {
+                unix_s_at(b.end_ds, b.captured_unix)
+                    .total_cmp(&unix_s_at(a.end_ds, a.captured_unix))
+            })
+    });
+    let mut beds: Vec<BedPeriod> = Vec::with_capacity(dated_beds.len());
+    for bed in dated_beds {
+        if let Some(prev) = beds.last_mut() {
+            let prev_s = unix_s_at(prev.start_ds, prev.captured_unix);
+            let prev_e = unix_s_at(prev.end_ds, prev.captured_unix);
+            let curr_s = unix_s_at(bed.start_ds, bed.captured_unix);
+            let curr_e = unix_s_at(bed.end_ds, bed.captured_unix);
+            let overlap_s = prev_e.min(curr_e) - prev_s.max(curr_s);
+            let near_start = (curr_s - prev_s).abs() <= 1800.0;
+            if overlap_s >= 1800.0 || (overlap_s > 0.0 && near_start) {
+                if curr_e > prev_e && (curr_e - curr_s) >= (prev_e - prev_s) {
+                    *prev = bed;
+                }
+                continue;
+            }
+        }
+        beds.push(bed);
+    }
 
     let bedtime_overrides = read_bedtime_overrides(db);
     let mut nights: Vec<Night> = beds
@@ -2334,18 +2456,20 @@ pub fn build_summary(
             "hrv_event" => {
                 // Each array element is an `interval_min`-minute average; the event's
                 // ring timestamp marks the packet's LAST sample, so the averages walk
-                // back from it (see `packed_series`). Keep both the flat vecs
-                // (mean/min) and the timestamped samples (stage-resolved autonomics).
+                // back from it (see `packed_series`). Gate to physiologically plausible
+                // bounds and deduplicate per sample timestamp after accumulation.
                 let step_ds = hrv_step_ds(&v);
                 if let Some(a) = v["rmssd_ms"].as_array() {
-                    for (ts, val) in packed_series(*ds, a, step_ds).filter(|&(_, val)| val > 0.0) {
-                        nights[idx].rmssd.push(val);
+                    for (ts, val) in packed_series(*ds, a, step_ds)
+                        .filter(|&(_, val)| val > 0.0 && val <= 250.0)
+                    {
                         nights[idx].hrv_t.push((ts, val));
                     }
                 }
                 if let Some(a) = v["hr_bpm"].as_array() {
-                    for (ts, val) in packed_series(*ds, a, step_ds).filter(|&(_, val)| val > 0.0) {
-                        nights[idx].hr.push(val);
+                    for (ts, val) in packed_series(*ds, a, step_ds)
+                        .filter(|&(_, val)| (30.0..=220.0).contains(&val))
+                    {
                         nights[idx].hr_t.push((ts, val));
                     }
                 }
@@ -2369,20 +2493,22 @@ pub fn build_summary(
                     let temps: Vec<f64> = a
                         .iter()
                         .filter_map(|x| x.as_f64())
-                        .filter(|&c| c > 0.0)
+                        .filter(|&c| (15.0..=45.0).contains(&c))
                         .collect();
-                    nights[idx].temp_t.extend(temps.iter().map(|&c| (*ds, c)));
-                    nights[idx].temp.extend(temps);
-                    nights[idx].temp_start_ds = Some(
-                        nights[idx]
-                            .temp_start_ds
-                            .map_or(*ds, |current| current.min(*ds)),
-                    );
-                    nights[idx].temp_end_ds = Some(
-                        nights[idx]
-                            .temp_end_ds
-                            .map_or(*ds, |current| current.max(*ds)),
-                    );
+                    if !temps.is_empty() {
+                        nights[idx].temp_t.extend(temps.iter().map(|&c| (*ds, c)));
+                        nights[idx].temp.extend(temps);
+                        nights[idx].temp_start_ds = Some(
+                            nights[idx]
+                                .temp_start_ds
+                                .map_or(*ds, |current| current.min(*ds)),
+                        );
+                        nights[idx].temp_end_ds = Some(
+                            nights[idx]
+                                .temp_end_ds
+                                .map_or(*ds, |current| current.max(*ds)),
+                        );
+                    }
                 }
             }
             "spo2_r_pi_event" => {
@@ -2419,6 +2545,23 @@ pub fn build_summary(
             }
             _ => {}
         }
+    }
+
+    // Sort and deduplicate packed 5-minute HR / HRV samples per night by ring
+    // timestamp (latest packet wins on overlapping resends), then populate the flat
+    // vectors from those deduplicated series so mean HRV and series charts cannot
+    // double-weight resent windows.
+    for nt in &mut nights {
+        let dedup_by_ts = |pts: &mut Vec<(i64, f64)>| -> Vec<f64> {
+            let mut by_ts = std::collections::BTreeMap::new();
+            for &(ts, val) in pts.iter() {
+                by_ts.insert(ts, val);
+            }
+            *pts = by_ts.into_iter().collect();
+            pts.iter().map(|&(_, val)| val).collect()
+        };
+        nt.rmssd = dedup_by_ts(&mut nt.hrv_t);
+        nt.hr = dedup_by_ts(&mut nt.hr_t);
     }
 
     // the model seam — sleep / cva / activity (Python subprocess or on-device .ptl)
@@ -2485,9 +2628,13 @@ pub fn build_summary(
     };
 
     let mut nights_json = Vec::new();
-    let mut asleep_by_day: std::collections::BTreeMap<i64, i32> = Default::default();
+    let mut asleep_intervals_by_day: std::collections::BTreeMap<i64, Vec<(i64, i64, i32)>> =
+        Default::default();
     let mut incomplete_sleep_days = std::collections::BTreeSet::new();
-    // (wake date, biomarkers) per night, oldest first — the Symptom Radar input.
+    let any_main_sleep = nights
+        .iter()
+        .any(|n| (n.end_ds - n.start_ds) >= sleep_score::MIN_BASELINE_SLEEP_DS);
+    // (wake date, biomarkers) per main night, oldest first — the Symptom Radar input.
     let mut nightly_biomarkers: Vec<(String, symptoms::NightBiomarkers)> = Vec::new();
     // Causal personal baselines for the sleep score's physiology component: for each
     // main sleep (>= MIN_BASELINE_SLEEP_DS), only strictly preceding main-sleep nights
@@ -2582,7 +2729,11 @@ pub fn build_summary(
         }
         if asleep_s > 0 {
             let wake_day = (end_unix as i64 + offset_seconds(tz)).div_euclid(86_400);
-            *asleep_by_day.entry(wake_day).or_default() += asleep_s;
+            asleep_intervals_by_day.entry(wake_day).or_default().push((
+                start_unix.round() as i64,
+                end_unix.round() as i64,
+                asleep_s,
+            ));
         }
         let raw_lowest_hr = {
             let lowest = nt.hr.iter().cloned().fold(f64::INFINITY, f64::min);
@@ -2621,6 +2772,11 @@ pub fn build_summary(
         // Wall-clock start (unix s) of stages_full[0] when the stager reports it: NSSA
         // epochs sit on the 30 s grid floor30(bedtime start), not on start_ds.
         let stages_t0_unix = hyp.and_then(|h| h["stages_t0_unix"].as_f64());
+        let spo2_calibration = if gen3_spo2 && !nt.spo2.is_empty() {
+            "ring_firmware_percent"
+        } else {
+            "uncalibrated_quadratic"
+        };
         let mut night_json = json!({
             "date": date_label(start_unix, tz),
             "ymd": ymd_label(start_unix, tz),
@@ -2647,6 +2803,7 @@ pub fn build_summary(
             "rhr": night_rhr,
             "skin_temp": nightly_skin_temp(&nt.temp).map(|x| (x * 10.0).round() / 10.0),
             "spo2_mean": mean(&nt.spo2).map(|x| x.round()),
+            "spo2_calibration": spo2_calibration,
             "deep_pct": deep_pct_val,
             "light_pct": light_pct_val,
             "rem_pct": rem_pct_val,
@@ -2712,21 +2869,43 @@ pub fn build_summary(
                 prior_main_hrv.push((end_unix, hrv_mean));
             }
         }
-        if let Some(day) = wake_ymd.clone() {
-            nightly_biomarkers.push((
-                day,
-                symptoms::NightBiomarkers {
-                    skin_temp: nightly_skin_temp(&nt.temp),
-                    lowest_hr: night_rhr,
-                    hrv_ms: night_hrv,
-                    breath_rate: night_breath,
-                },
-            ));
+        if is_main_sleep || !any_main_sleep {
+            if let Some(day) = wake_ymd.clone() {
+                nightly_biomarkers.push((
+                    day,
+                    symptoms::NightBiomarkers {
+                        skin_temp: nightly_skin_temp(&nt.temp),
+                        lowest_hr: night_rhr,
+                        hrv_ms: night_hrv,
+                        breath_rate: night_breath,
+                    },
+                ));
+            }
         }
     }
     nights_json.reverse();
 
-    asleep_by_day.retain(|day, _| !incomplete_sleep_days.contains(day));
+    asleep_intervals_by_day.retain(|day, _| !incomplete_sleep_days.contains(day));
+    let mut asleep_by_day: std::collections::BTreeMap<i64, i32> = Default::default();
+    for (day, mut sessions) in asleep_intervals_by_day {
+        sessions.sort_by_key(|&(s, e, _)| (s, std::cmp::Reverse(e)));
+        let mut total_s: i64 = 0;
+        let mut covered_end: Option<i64> = None;
+        for (s, e, asleep) in sessions {
+            let span = (e - s).max(1);
+            let non_overlapping_span = match covered_end {
+                Some(prev_e) if s < prev_e => (e - prev_e).max(0),
+                _ => span,
+            };
+            let credit = ((asleep as f64) * (non_overlapping_span as f64 / span as f64)).round() as i64;
+            total_s += credit.clamp(0, non_overlapping_span.max(asleep as i64));
+            covered_end = Some(covered_end.map_or(e, |prev_e| prev_e.max(e)));
+        }
+        let clamped = total_s.clamp(0, 86_400) as i32;
+        if clamped > 0 {
+            asleep_by_day.insert(day, clamped);
+        }
+    }
     let sleep_debt = sleep_debt_summary(&asleep_by_day);
 
     // Symptom signs for the most recent night, judged against the nights before it.
@@ -2748,7 +2927,8 @@ pub fn build_summary(
 
     let mut prof_sum: std::collections::BTreeMap<String, [f64; 96]> = Default::default();
     let mut prof_cnt: std::collections::BTreeMap<String, [u32; 96]> = Default::default();
-    let mut daily: std::collections::BTreeMap<String, (f64, f64)> = Default::default();
+    let mut daily_active_kcal: std::collections::BTreeMap<String, f64> = Default::default();
+    let mut met_by_utc_min: std::collections::BTreeMap<i64, f64> = Default::default();
     let mut met_min: std::collections::BTreeMap<i64, f64> = Default::default();
     let weight = demo.weight_kg;
     // Resting daily expenditure via ecore's Schofield BMR (by age band + sex), instead
@@ -2762,6 +2942,9 @@ pub fn build_summary(
     // Anthropometric VO2max (Jackson non-exercise estimate), ecore's own formula.
     let vo2max =
         oura_analysis::ported::metabolic::vo2max_jackson(demo.age, demo.sex == 'F', weight);
+    // Deduplicate `activity_information.met` per UTC minute (latest packet wins, matching
+    // Android's Realm series and `tools/run_activity_model.py`) so overlapping resends
+    // never double-add active calories or skew 15-minute profile buckets.
     for (ds, tag, jstr, cu) in &events {
         if name_of(*tag) != "activity_information" || !jstr.contains("\"met\"") {
             continue;
@@ -2771,34 +2954,80 @@ pub fn build_summary(
         }
         if let Ok(v) = serde_json::from_str::<Value>(jstr) {
             if let Some(met) = v["met"].as_array() {
+                let base_utc_min = (unix_s_at(*ds, *cu) / 60.0).round() as i64;
                 for (i, m) in met.iter().enumerate() {
-                    let mv = m.as_f64().unwrap_or(1.0);
-                    let unix = unix_s_at(*ds, *cu) + i as f64 * 60.0;
-                    let local = unix + tz * 3600.0;
-                    let day_idx = (local / 86400.0).floor() as i64;
-                    let (y, mo, dd) = civil(day_idx);
-                    let key = format!("{y:04}-{mo:02}-{dd:02}");
-                    let bucket = (((local - day_idx as f64 * 86400.0) / 86400.0) * 96.0)
-                        .floor()
-                        .clamp(0.0, 95.0) as usize;
-                    prof_sum.entry(key.clone()).or_insert([0.0; 96])[bucket] += (mv - 1.0).max(0.0);
-                    prof_cnt.entry(key.clone()).or_insert([0; 96])[bucket] += 1;
-                    let step_rate = if mv >= 7.0 {
-                        150.0
-                    } else if mv >= 2.5 {
-                        105.0
-                    } else {
-                        0.0
-                    };
-                    let e = daily.entry(key).or_insert((0.0, 0.0));
-                    e.0 += (mv - 1.0).max(0.0) * weight / 60.0;
-                    e.1 += step_rate;
-                    *met_min.entry((local / 60.0).floor() as i64).or_insert(0.0) +=
-                        (mv - 1.0).max(0.0);
+                    if let Some(mv) = m.as_f64().filter(|v| v.is_finite() && *v >= 0.0) {
+                        met_by_utc_min.insert(base_utc_min + i as i64, mv);
+                    }
                 }
             }
         }
     }
+    let tz_s = offset_seconds(tz);
+    for (utc_min, mv) in &met_by_utc_min {
+        let local_s = utc_min * 60 + tz_s;
+        let day_idx = local_s.div_euclid(86_400);
+        let (y, mo, dd) = civil(day_idx);
+        let key = format!("{y:04}-{mo:02}-{dd:02}");
+        let sod = local_s.rem_euclid(86_400);
+        let bucket = ((sod * 96) / 86_400).clamp(0, 95) as usize;
+        let met_above_rest = (*mv - 1.0).max(0.0);
+        prof_sum.entry(key.clone()).or_insert([0.0; 96])[bucket] += met_above_rest;
+        prof_cnt.entry(key.clone()).or_insert([0; 96])[bucket] += 1;
+        // Ignore sub-resting posture/fidgeting micro-noise (`<= 1.2 MET`), which is
+        // already covered by BMR; only genuine movement above 1.2 MET accrues active kcal.
+        let active_met = if *mv > ACTIVE_MET_THRESHOLD {
+            *mv - 1.0
+        } else {
+            0.0
+        };
+        *daily_active_kcal.entry(key).or_insert(0.0) += active_met * weight / 60.0;
+        met_min.insert(local_s.div_euclid(60), active_met);
+    }
+
+    // Count paired `real_step_event_feature_1` (`0x7e`) + `real_step_event_feature_2`
+    // (`0x7f`) 14-byte gait DSP feature packets per local day directly from SQLite
+    // (strictly read-only, so pairs are counted even if an older DB has NULL decoded_json).
+    let mut real_step_packets_by_day: std::collections::BTreeMap<String, usize> =
+        Default::default();
+    let mut total_paired_step_packets: usize = 0;
+    if let Ok(ro_conn) =
+        rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+    {
+        if let Ok(mut stmt) = ro_conn.prepare(
+            "SELECT ring_timestamp, tag, captured_unix FROM events \
+             WHERE tag IN (126, 127) AND LENGTH(body) = 14 ORDER BY captured_unix, id",
+        ) {
+            if let Ok(rows) = stmt.query_map([], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?))
+            }) {
+                let raw_step_rows: Vec<(i64, i64, i64)> = rows.filter_map(|r| r.ok()).collect();
+                let mut part2_wall_ds = std::collections::HashSet::new();
+                for &(ds, tag, cu) in &raw_step_rows {
+                    if tag == 127 && is_dated(ds, cu) {
+                        part2_wall_ds.insert((unix_s_at(ds, cu) * 10.0).round() as i64);
+                    }
+                }
+                let mut seen_part1_wall_ds = std::collections::HashSet::new();
+                for &(ds, tag, cu) in &raw_step_rows {
+                    if tag == 126 && is_dated(ds, cu) {
+                        let u = unix_s_at(ds, cu);
+                        let wds = (u * 10.0).round() as i64;
+                        if seen_part1_wall_ds.insert(wds)
+                            && (part2_wall_ds.contains(&(wds + 1))
+                                || part2_wall_ds.contains(&(wds + 2)))
+                        {
+                            *real_step_packets_by_day
+                                .entry(ymd_label(u, tz))
+                                .or_insert(0) += 1;
+                            total_paired_step_packets += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     for sess in activity.iter_mut() {
         let (Some(start), Some(dur)) = (sess["start"].as_str(), sess["duration_min"].as_f64())
         else {
@@ -2824,19 +3053,50 @@ pub fn build_summary(
         }
     }
 
-    let activity_daily: Value = daily
-        .iter()
-        .map(|(k, (act, steps))| {
-            let steps_r = (steps / 100.0).round() * 100.0;
-            // walking distance from steps via ecore's actinfo_steps_to_meters (0.762 m/step)
-            let distance_m = oura_analysis::ported::metabolic::steps_to_meters(steps_r as u32);
+    let mut all_activity_days: std::collections::BTreeSet<String> =
+        daily_active_kcal.keys().cloned().collect();
+    all_activity_days.extend(real_step_packets_by_day.keys().cloned());
+
+    let verified_steps_map = activity_raw
+        .as_ref()
+        .and_then(|v| v.get("daily_steps"))
+        .and_then(Value::as_object);
+
+    let activity_daily: Value = all_activity_days
+        .into_iter()
+        .map(|k| {
+            let act = daily_active_kcal.get(&k).copied().unwrap_or(0.0);
+            let packets = real_step_packets_by_day.get(&k).copied().unwrap_or(0);
+            let verified_steps = verified_steps_map
+                .and_then(|m| m.get(&k))
+                .and_then(Value::as_f64)
+                .filter(|s| s.is_finite() && *s >= 0.0);
+            let (steps_val, dist_val, steps_verified, steps_source) = match verified_steps {
+                Some(s) => {
+                    let sr = s.round();
+                    let dm = oura_analysis::ported::metabolic::steps_to_meters(sr as u32);
+                    (json!(sr), json!(dm), true, "steps_motion_decoder")
+                }
+                None => (
+                    Value::Null,
+                    Value::Null,
+                    false,
+                    "unavailable_requires_step_decoder",
+                ),
+            };
             (
-                k.clone(),
+                k,
                 json!({
                     "active_kcal": act.round(),
                     "total_kcal": (bmr_kcal_day + act).round(),
-                    "steps": steps_r,
-                    "distance_m": distance_m,
+                    "bmr_kcal_day": bmr_kcal_day.round(),
+                    "kcal_source": "met_schofield_estimate",
+                    "met_active_threshold": ACTIVE_MET_THRESHOLD,
+                    "steps": steps_val,
+                    "distance_m": dist_val,
+                    "steps_verified": steps_verified,
+                    "steps_source": steps_source,
+                    "real_step_packets": packets,
                 }),
             )
         })
@@ -2862,8 +3122,16 @@ pub fn build_summary(
         .collect::<serde_json::Map<_, _>>()
         .into();
 
-    let hrv_by_night: Vec<Option<f64>> = nights.iter().map(|n| mean(&n.rmssd)).collect();
-    let rhr_by_night: Vec<Option<f64>> = nights
+    let vital_nights: Vec<&Night> = if any_main_sleep {
+        nights
+            .iter()
+            .filter(|n| (n.end_ds - n.start_ds) >= sleep_score::MIN_BASELINE_SLEEP_DS)
+            .collect()
+    } else {
+        nights.iter().collect()
+    };
+    let hrv_by_night: Vec<Option<f64>> = vital_nights.iter().map(|n| mean(&n.rmssd)).collect();
+    let rhr_by_night: Vec<Option<f64>> = vital_nights
         .iter()
         .map(|n| n.hr.iter().cloned().reduce(f64::min))
         .collect();
@@ -2951,28 +3219,85 @@ pub fn build_summary(
         .iter()
         .map(|(n, c)| json!({ "name": n, "count": c }))
         .collect::<Vec<_>>());
-    let insight = |name: &str, live: bool, why: &str| json!({"name": name, "status": if live {"live"} else {"gated"}, "why": why});
+    let insight_status =
+        |name: &str, status: &str, why: &str| json!({"name": name, "status": status, "why": why});
+    let has_staged_nights = nights_json.iter().any(|n| !n["stages"].is_null());
+    let has_breath_rate = nights_json.iter().any(|n| !n["breath_rate"].is_null());
+    let cva_ready = cva
+        .as_ref()
+        .and_then(|v| v.get("vascular_age"))
+        .is_some_and(|v| !v.is_null());
+    let has_spo2_nights = nights_json.iter().any(|n| !n["spo2_mean"].is_null());
+    let has_hrv_or_rhr = nights_json
+        .iter()
+        .any(|n| !n["hrv_ms"].is_null() || !n["rhr"].is_null());
+    let has_verified_steps = activity_daily.as_object().is_some_and(|m| {
+        m.values()
+            .any(|d| d["steps_verified"] == true && !d["steps"].is_null())
+    });
+    let has_raw_step_features = total_paired_step_packets > 0
+        || has("real_step_event_feature_1")
+        || has("real_step_event_feature_2");
+
+    let (sleep_stages_status, sleep_stages_why) = if has_staged_nights {
+        ("live", "")
+    } else if !nights_json.is_empty() {
+        ("needs_model", "needs sleep stager or overnight HR/motion")
+    } else {
+        ("calibrating", "wear overnight and sync")
+    };
+    let (breathing_status, breathing_why) = if has_breath_rate || has("sleep_period_information_2")
+    {
+        ("partial", "respiratory rate only; apnea detection unavailable")
+    } else {
+        ("unavailable", "no breathing stream or apnea model")
+    };
+    let (cva_status, cva_why) = if cva_ready {
+        ("live", "")
+    } else if !has("cva_raw_ppg_data") {
+        ("gated", "enable cva_ppg")
+    } else if cva.is_some() {
+        ("calibrating", "collecting overnight PPG segments")
+    } else {
+        ("calibrating", "needs CVA model runner or more overnight PPG")
+    };
+    let (spo2_status, spo2_why) = if has_spo2_nights || has("spo2_r_pi_event") || has("spo2_event")
+    {
+        if gen3_spo2 && has_spo2_nights {
+            ("live", "")
+        } else {
+            ("uncalibrated", "quadratic R-ratio estimate (not Gen 5 factory-calibrated)")
+        }
+    } else {
+        ("gated", "enable spo2")
+    };
+    let (act_sessions_status, act_sessions_why) = if activity_raw.is_some() {
+        ("live", "")
+    } else {
+        ("needs_model", "needs automatic_activity_detection runner")
+    };
+    let (hrv_status, hrv_why) = if has_hrv_or_rhr {
+        ("live", "")
+    } else {
+        ("calibrating", "wear overnight and sync")
+    };
+    let (steps_status, steps_why) = if has_verified_steps {
+        ("live", "")
+    } else if has_raw_step_features {
+        ("raw_features_only", "needs step decoder")
+    } else {
+        ("gated", "enable real_steps")
+    };
+
     let insights = json!([
-        insight("Sleep stages", true, ""),
-        insight(
-            "Apnea / breathing",
-            has("ibi_and_amplitude_event"),
-            "needs overnight IBI"
-        ),
-        insight(
-            "Cardiovascular age",
-            has("cva_raw_ppg_data"),
-            "enable cva_ppg"
-        ),
-        insight("SpO2", has("spo2_r_pi_event") || has("spo2_event"), "enable spo2"),
-        insight("Activity sessions", true, ""),
-        insight("HRV / resting HR", true, ""),
-        insight(
-            "Steps",
-            has("real_step_event_feature_1") || has("real_step_event_feature_2"),
-            "enable real_steps"
-        ),
-        insight("Stress / resilience", false, "needs cloud scores"),
+        insight_status("Sleep stages", sleep_stages_status, sleep_stages_why),
+        insight_status("Apnea / breathing", breathing_status, breathing_why),
+        insight_status("Cardiovascular age", cva_status, cva_why),
+        insight_status("SpO2", spo2_status, spo2_why),
+        insight_status("Activity sessions", act_sessions_status, act_sessions_why),
+        insight_status("HRV / resting HR", hrv_status, hrv_why),
+        insight_status("Steps", steps_status, steps_why),
+        insight_status("Stress / resilience", "gated", "needs cloud scores"),
     ]);
     let mut battery: Option<(i64, i64, Option<f64>)> = None;
     let mut battery_best_unix: Option<f64> = None;
@@ -3116,10 +3441,35 @@ pub fn build_summary(
     clock_diag["undated_reasons"] = json!(undated_reasons_json);
     clock_diag["warnings"] = json!(clock_warnings);
 
+    let summary_spo2_calibration = if gen3_spo2 && has_spo2_nights {
+        "ring_firmware_percent"
+    } else {
+        "uncalibrated_quadratic"
+    };
+    let accuracy_notes = json!({
+        "spo2_calibration": summary_spo2_calibration,
+        "spo2_formula": "105.2 - 5.1*R - 13.4*R^2 clamped to [85, 100]",
+        "spo2_note": "Computed from spo2_r_pi_event R-ratio via Oura Gen 4/Oreo simple quadratic coefficients; not factory-calibrated per Ring 5 unit.",
+        "steps_verified": has_verified_steps,
+        "steps_source": if has_verified_steps { "steps_motion_decoder" } else { "unavailable_requires_step_decoder" },
+        "real_step_packets_total": total_paired_step_packets,
+        "steps_note": "real_step_event_feature_1/2 (0x7e/0x7f) carry 14-byte quantized gait DSP feature vectors requiring steps_motion_decoder_2_0_0; MET-threshold step guesses are disabled.",
+        "kcal_source": "met_schofield_estimate",
+        "met_active_threshold": ACTIVE_MET_THRESHOLD,
+        "kcal_note": "Active kcal integrates deduplicated per-minute activity_information MET > 1.2 above 1.0 resting MET; total kcal adds WHO/Schofield BMR from profile.json.",
+        "vo2max_source": "jackson_anthropometric_estimate",
+        "vo2max_uses_ring_sensors": false,
+        "vo2max_note": "Jackson non-exercise anthropometric estimate from profile age, sex, and weight; uses zero ring sensor streams.",
+        "rhr_definition": "minimum_5min_hrv_event_window_bpm",
+        "hrv_definition": "mean_nocturnal_5min_rmssd_ms",
+        "temperature_deviation_unit": "celsius",
+    });
+
     Ok(json!({
         "generated_at": now,
         "tz": tz,
         "digest": digest,
+        "accuracy_notes": accuracy_notes,
         "clock": clock_diag,
         "device": device,
         "profile": demo.to_json(),
@@ -3131,7 +3481,11 @@ pub fn build_summary(
         "symptoms": symptoms,
         "illness": illness,
         "cardio": cva,
-        "fitness": { "vo2max": (vo2max * 10.0).round() / 10.0 },
+        "fitness": {
+            "vo2max": (vo2max * 10.0).round() / 10.0,
+            "vo2max_source": "jackson_anthropometric_estimate",
+            "uses_ring_sensors": false,
+        },
         "activity": activity,
         "activity_profile": activity_profile,
         "activity_daily": activity_daily,
@@ -4179,5 +4533,276 @@ mod tests {
             late_rem_false_deep, 0,
             "late-night REM HRV surge (epochs 570..620) must not be misclassified as N3 deep sleep"
         );
+    }
+
+    #[test]
+    fn progressive_overlapping_bedtime_periods_collapse_to_one_night_and_preserve_separate_nap() {
+        struct StagedRunner;
+        impl ModelRunner for StagedRunner {
+            fn run(&self, input: ModelInputs) -> ModelOutputs {
+                let arr: Vec<Value> = input
+                    .sleep_ranges
+                    .iter()
+                    .map(|&[s, e, cu]| {
+                        let epochs = ((e - s) / 300).max(1) as usize;
+                        let asleep_epochs = (epochs * 9) / 10;
+                        let mut stages = vec![4i64; epochs];
+                        for cell in stages.iter_mut().take(asleep_epochs) {
+                            *cell = 2;
+                        }
+                        json!({
+                            "start_ds": s,
+                            "end_ds": e,
+                            "captured_unix": cu,
+                            "stages": stages,
+                            "deep_pct": 15.0,
+                            "light_pct": 55.0,
+                            "rem_pct": 20.0,
+                            "wake_pct": 10.0,
+                            "efficiency_pct": 90.0,
+                            "source": "model",
+                        })
+                    })
+                    .collect();
+                ModelOutputs {
+                    sleep_batch: Some(Value::Array(arr)),
+                    ..Default::default()
+                }
+            }
+        }
+
+        let dir =
+            std::env::temp_dir().join(format!("oura-sum-overlap-beds-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("overlap_beds.db");
+        let _ = std::fs::remove_file(&db);
+        drop(Store::open(&db).unwrap());
+
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        // Anchor so ds=2_054_783 lands at 2026-12-20 01:17:00 local (UTC-5 -> 06:17:00 UTC).
+        // 2026-12-20T06:17:00Z = days_from_civil(2026, 12, 20)*86400 + 6*3600 + 17*60.
+        let target_start_unix = days_from_civil(2026, 12, 20) * 86_400 + 6 * 3600 + 17 * 60;
+        let anchor_ds = 2_000_000_i64;
+        let anchor_unix = target_start_unix - (2_054_783 - anchor_ds) / 10;
+
+        conn.execute(
+            "INSERT INTO events (serial, tag, name, ring_timestamp, body, decoded_json, captured_unix)
+             VALUES ('S1', 66, 'time_sync', ?1, X'00000000', ?2, ?3)",
+            rusqlite::params![
+                anchor_ds,
+                format!("{{\"unix_time\":{anchor_unix}}}"),
+                anchor_unix
+            ],
+        )
+        .unwrap();
+
+        // Replay the exact 4 progressive `bedtime_period` windows from Mario's live `oura.db`:
+        // 2054804..2155894 (2.81h), 2054802..2181695 (3.52h),
+        // 2054783..2218140 (4.54h), 2054783..2411252 (9.90h),
+        // drained in ring flash buffer order alongside nocturnal `sleep_temp_event` packets.
+        let windows = [
+            (2_054_804_i64, 2_155_894_i64),
+            (2_054_802_i64, 2_181_695_i64),
+            (2_054_783_i64, 2_218_140_i64),
+            (2_054_783_i64, 2_411_252_i64),
+        ];
+        let wake_cap = anchor_unix + (2_411_252 - anchor_ds) / 10 + 60;
+        let mut flash_events: Vec<(i64, bool, i64, i64)> = Vec::new();
+        for ds in (2_054_800..=2_411_250).step_by(3_000) {
+            flash_events.push((ds, false, 0, 0));
+        }
+        for &(s, e) in &windows {
+            flash_events.push((e, true, s, e));
+        }
+        flash_events.sort_by_key(|&(ds, is_bed, _, _)| (ds, is_bed));
+        for (ds, is_bed, s, e) in flash_events {
+            if is_bed {
+                let mut body = (s as u32).to_le_bytes().to_vec();
+                body.extend_from_slice(&(e as u32).to_le_bytes());
+                conn.execute(
+                    "INSERT INTO events (serial, tag, name, ring_timestamp, body, decoded_json, captured_unix)
+                     VALUES ('S1', 118, 'bedtime_period', ?1, ?2, ?3, ?4)",
+                    rusqlite::params![
+                        e,
+                        body,
+                        format!(
+                            "{{\"bedtime_start_ds\":{s},\"bedtime_end_ds\":{e},\"duration_hours\":{:.2}}}",
+                            (e - s) as f64 / 36_000.0
+                        ),
+                        wake_cap
+                    ],
+                )
+                .unwrap();
+            } else {
+                conn.execute(
+                    "INSERT INTO events (serial, tag, name, ring_timestamp, body, decoded_json, captured_unix)
+                     VALUES ('S1', 117, 'sleep_temp_event', ?1, X'AC0D', '{\"temps_c\":[35.0]}', ?2)",
+                    rusqlite::params![ds, wake_cap],
+                )
+                .unwrap();
+            }
+        }
+        drop(conn);
+
+        let summary = build_summary_read_only(&db, -5.0, &StagedRunner).unwrap();
+        let nights = summary["nights"].as_array().unwrap();
+        assert_eq!(
+            nights.len(),
+            1,
+            "the 4 overlapping progressive bedtime_period updates must collapse to 1 episode, got: {nights:?}"
+        );
+        assert_eq!(nights[0]["start_ds"], 2_054_783);
+        assert_eq!(nights[0]["end_ds"], 2_411_252);
+
+        let debt_days = summary["sleep_debt"]["days"].as_array().unwrap();
+        let sun_sleep_min = debt_days
+            .last()
+            .unwrap()
+            .get("total_sleep_min")
+            .and_then(Value::as_f64)
+            .unwrap();
+        // 90% of 9.902h (~594 min in bed) is ~535 min asleep — never 850+ min double-counted!
+        assert!(
+            (525.0..=545.0).contains(&sun_sleep_min),
+            "expected single-episode ~535 min asleep, got {sun_sleep_min}"
+        );
+
+        // Now add a genuinely separate non-overlapping 45-minute afternoon nap (15:00-15:45 local)
+        // on the same calendar day and verify BOTH the main sleep and the separate nap are preserved.
+        let nap_start_ds = 2_411_252 + 4 * 36_000; // +4 hours after waking
+        let nap_end_ds = nap_start_ds + 45 * 600;
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        let mut nap_body = (nap_start_ds as u32).to_le_bytes().to_vec();
+        nap_body.extend_from_slice(&(nap_end_ds as u32).to_le_bytes());
+        conn.execute(
+            "INSERT INTO events (serial, tag, name, ring_timestamp, body, decoded_json, captured_unix)
+             VALUES ('S1', 118, 'bedtime_period', ?1, ?2, ?3, ?4)",
+            rusqlite::params![
+                nap_end_ds,
+                nap_body,
+                format!(
+                    "{{\"bedtime_start_ds\":{nap_start_ds},\"bedtime_end_ds\":{nap_end_ds},\"duration_hours\":0.75}}"
+                ),
+                wake_cap + 18_000
+            ],
+        )
+        .unwrap();
+        drop(conn);
+
+        let summary_with_nap = build_summary_read_only(&db, -5.0, &StagedRunner).unwrap();
+        let nights_with_nap = summary_with_nap["nights"].as_array().unwrap();
+        assert_eq!(
+            nights_with_nap.len(),
+            2,
+            "separate non-overlapping afternoon nap must be preserved alongside the deduplicated night"
+        );
+        let total_with_nap = summary_with_nap["sleep_debt"]["days"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()["total_sleep_min"]
+            .as_f64()
+            .unwrap();
+        // Nap adds ~40.5 min (90% of 45 min) without double-counting the 9.9h main sleep.
+        assert!(
+            (565.0..=590.0).contains(&total_with_nap),
+            "expected main sleep + 40.5m nap (~575 min), got {total_with_nap}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn activity_daily_deduplicates_met_minutes_suppresses_fake_steps_and_counts_real_step_packets() {
+        let dir =
+            std::env::temp_dir().join(format!("oura-sum-act-dedup-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("act_dedup.db");
+        let _ = std::fs::remove_file(&db);
+        drop(Store::open(&db).unwrap());
+
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        // 2026-12-20T12:00:00Z
+        let anchor_unix = days_from_civil(2026, 12, 20) * 86_400 + 12 * 3600;
+        conn.execute(
+            "INSERT INTO events (serial, tag, name, ring_timestamp, body, decoded_json, captured_unix)
+             VALUES ('S1', 66, 'time_sync', 1000, X'00000000', ?1, ?2)",
+            rusqlite::params![format!("{{\"unix_time\":{anchor_unix}}}"), anchor_unix],
+        )
+        .unwrap();
+
+        // Two overlapping `activity_information` packets covering the SAME 4 minutes:
+        // [1.1, 1.2, 3.0, 5.0] and a re-sent packet shifted by +1 minute [1.2, 3.0, 5.0, 1.0].
+        // Unique minutes:
+        // min 0: 1.1 (<= 1.2 micro-noise -> 0 active kcal)
+        // min 1: 1.2 (<= 1.2 micro-noise -> 0 active kcal)
+        // min 2: 3.0 (-> +2.0 active MET -> 2.0 * 75 / 60 = 2.5 kcal)
+        // min 3: 5.0 (-> +4.0 active MET -> 4.0 * 75 / 60 = 5.0 kcal)
+        // min 4: 1.0 (<= 1.2 -> 0 active kcal)
+        // Total active kcal at default 75 kg = 7.5 -> rounds to 8.0 kcal (NEVER double-counted!).
+        conn.execute(
+            "INSERT INTO events (serial, tag, name, ring_timestamp, body, decoded_json, captured_unix)
+             VALUES ('S1', 80, 'activity_information', 1000, X'000B0C1E32',
+                     '{\"state\":0,\"met\":[1.1,1.2,3.0,5.0]}', ?1)",
+            rusqlite::params![anchor_unix + 60],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO events (serial, tag, name, ring_timestamp, body, decoded_json, captured_unix)
+             VALUES ('S1', 80, 'activity_information', 1600, X'000C1E320A',
+                     '{\"state\":0,\"met\":[1.2,3.0,5.0,1.0]}', ?1)",
+            rusqlite::params![anchor_unix + 120],
+        )
+        .unwrap();
+
+        // Insert 2 paired `real_step_event_feature_1/2` (0x7e/0x7f, 14 bytes each) + 1 orphan 0x7e.
+        let p1 = vec![0x11u8; 14];
+        let p2 = vec![0x22u8; 14];
+        for &(ds1, has_pair) in &[(2_000_i64, true), (2_300_i64, true), (2_600_i64, false)] {
+            conn.execute(
+                "INSERT INTO events (serial, tag, name, ring_timestamp, body, decoded_json, captured_unix)
+                 VALUES ('S1', 126, 'real_step_event_feature_1', ?1, ?2, '{\"_status\":\"part1_raw\"}', ?3)",
+                rusqlite::params![ds1, p1, anchor_unix + 200],
+            )
+            .unwrap();
+            if has_pair {
+                conn.execute(
+                    "INSERT INTO events (serial, tag, name, ring_timestamp, body, decoded_json, captured_unix)
+                     VALUES ('S1', 127, 'real_step_event_feature_2', ?1, ?2, NULL, ?3)",
+                    rusqlite::params![ds1 + 1, p2, anchor_unix + 200],
+                )
+                .unwrap();
+            }
+        }
+        drop(conn);
+
+        let summary = build_summary_read_only(&db, 0.0, &NoModelRunner).unwrap();
+        let day = &summary["activity_daily"]["2026-12-20"];
+        assert!(day["steps"].is_null(), "must not fabricate MET steps: {day}");
+        assert!(day["distance_m"].is_null(), "distance_m must be null when steps is null: {day}");
+        assert_eq!(day["steps_verified"], false);
+        assert_eq!(day["steps_source"], "unavailable_requires_step_decoder");
+        assert_eq!(day["real_step_packets"], 2, "must count 2 paired 0x7e/0x7f packets: {day}");
+        assert_eq!(day["active_kcal"], 8.0, "deduplicated active kcal above 1.2 MET: {day}");
+        assert_eq!(day["kcal_source"], "met_schofield_estimate");
+        assert!(day["bmr_kcal_day"].as_f64().unwrap() > 1500.0);
+
+        // Verify provenance & calibration fields
+        assert_eq!(summary["fitness"]["vo2max_source"], "jackson_anthropometric_estimate");
+        assert_eq!(summary["fitness"]["uses_ring_sensors"], false);
+        assert_eq!(summary["accuracy_notes"]["spo2_calibration"], "uncalibrated_quadratic");
+
+        let insights = summary["device"]["insights"].as_array().unwrap();
+        let find_status = |name: &str| {
+            insights
+                .iter()
+                .find(|i| i["name"] == name)
+                .and_then(|i| i["status"].as_str())
+                .unwrap()
+        };
+        assert_eq!(find_status("Steps"), "raw_features_only");
+        assert_eq!(find_status("Apnea / breathing"), "unavailable");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

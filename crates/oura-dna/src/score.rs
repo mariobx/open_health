@@ -50,6 +50,9 @@ pub struct ScoreVariant {
     /// The non-effect allele, when the source provides it (PGS files do; the toy
     /// catalog scores may not). Enables strict allele-set + strand matching.
     pub other: Option<String>,
+    /// Reference allele on the catalog/VCF build when known, so homozygous-reference
+    /// gVCF blocks (`0/0`) award dosage 2 when `effect == ref_allele`.
+    pub ref_allele: Option<String>,
     pub weight: f64,
 }
 
@@ -208,16 +211,78 @@ impl<'a> ScoreAccumulator<'a> {
     }
 
     /// Feed a **homozygous-reference** call at `variant_idx` — the sample matches
-    /// the reference genome here (e.g. a gVCF reference block). Under the standard
-    /// reference-dosage convention (the PGS `other_allele` is the reference), the
-    /// effect-allele dosage is 0: the variant is *matched* but contributes nothing.
-    /// This is what makes coverage on a gVCF ~complete instead of only counting
-    /// the sites where the sample carries a non-reference allele.
+    /// the reference genome here (e.g. a gVCF reference block). When the reference
+    /// base at this locus is known (either directly from the VCF record at `POS` or
+    /// from the catalog), check whether `effect_allele` IS the reference allele
+    /// (dosage 2) or the non-reference allele (dosage 0), with non-palindromic
+    /// strand-flip support. Only when the reference base is unknown (interior gVCF
+    /// block on an external PGS file without a reference column) does this fall back
+    /// to the `other_allele == reference` dosage-0 convention.
     pub fn add_homref(&mut self, variant_idx: usize) {
+        self.add_homref_with_ref(variant_idx, None);
+    }
+
+    /// Feed a homozygous-reference call with an optional known reference allele at
+    /// this exact locus.
+    pub fn add_homref_with_ref(&mut self, variant_idx: usize, known_ref: Option<&str>) {
         let v = &self.spec.variants[variant_idx];
-        self.matched += 1;
-        self.span += 2.0 * self.spec.effective_weight(v.weight).abs();
-        // dosage 0 → no contribution, not a top contributor
+        let ref_base = known_ref
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && *s != ".")
+            .or_else(|| {
+                v.ref_allele
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty() && *s != ".")
+            });
+        let Some(ref_raw) = ref_base else {
+            self.matched += 1;
+            self.span += 2.0 * self.spec.effective_weight(v.weight).abs();
+            return;
+        };
+
+        let r = ref_raw.to_ascii_uppercase();
+        let e = v.effect.to_ascii_uppercase();
+        let dosage = if e == r {
+            Some(2u8)
+        } else if let Some(other) = &v.other {
+            let o = other.to_ascii_uppercase();
+            if o == r {
+                Some(0)
+            } else if !is_palindromic(&e, &o) {
+                let (ec, oc) = (complement(&e), complement(&o));
+                if ec == r {
+                    Some(2)
+                } else if oc == r {
+                    Some(0)
+                } else {
+                    self.mismatched += 1;
+                    return;
+                }
+            } else {
+                self.ambiguous += 1;
+                return;
+            }
+        } else {
+            Some(0)
+        };
+
+        if let Some(d) = dosage {
+            self.matched += 1;
+            let w = self.spec.effective_weight(v.weight);
+            self.span += 2.0 * w.abs();
+            let contribution = d as f64 * w;
+            self.sum += contribution;
+            if d > 0 {
+                self.record_top(Contributor {
+                    rsid: v.rsid.clone(),
+                    effect_allele: v.effect.clone(),
+                    weight: round4(w),
+                    dosage: d,
+                    contribution: round4(contribution),
+                });
+            }
+        }
     }
 
     fn record_top(&mut self, c: Contributor) {
@@ -372,6 +437,7 @@ mod tests {
             pos: 100,
             effect: effect.into(),
             other: other.map(|s| s.into()),
+            ref_allele: None,
             weight: w,
         }
     }

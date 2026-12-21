@@ -53,6 +53,7 @@ pub struct NightBiomarkers {
 struct Marker {
     key: &'static str,
     label: &'static str,
+    unit: &'static str,
     /// true when a HIGH value is the worrying direction
     high_is_bad: bool,
     /// Report the value as a change from baseline rather than as an absolute. Skin
@@ -94,6 +95,7 @@ pub fn symptom_signs(tonight: NightBiomarkers, history: &[NightBiomarkers], date
         Marker {
             key: "TemperatureDeviation",
             label: "skin temperature",
+            unit: "°C",
             high_is_bad: true,
             as_deviation: true,
             value: tonight.skin_temp,
@@ -102,6 +104,7 @@ pub fn symptom_signs(tonight: NightBiomarkers, history: &[NightBiomarkers], date
         Marker {
             key: "LowestHeartRate",
             label: "resting heart rate",
+            unit: "bpm",
             high_is_bad: true,
             as_deviation: false,
             value: tonight.lowest_hr,
@@ -110,6 +113,7 @@ pub fn symptom_signs(tonight: NightBiomarkers, history: &[NightBiomarkers], date
         Marker {
             key: "AverageHrv",
             label: "HRV",
+            unit: "ms",
             high_is_bad: false,
             as_deviation: false,
             value: tonight.hrv_ms,
@@ -118,6 +122,7 @@ pub fn symptom_signs(tonight: NightBiomarkers, history: &[NightBiomarkers], date
         Marker {
             key: "AverageBreath",
             label: "respiratory rate",
+            unit: "br/min",
             high_is_bad: true,
             as_deviation: false,
             value: tonight.breath_rate,
@@ -175,6 +180,7 @@ pub fn symptom_signs(tonight: NightBiomarkers, history: &[NightBiomarkers], date
         biomarkers.push(json!({
             "type": marker.key,
             "label": marker.label,
+            "unit": marker.unit,
             "value": ((value - origin) * 100.0).round() / 100.0,
             // the band a normal night for you falls in
             "lower": ((center - origin - DEVIATION_Z * sd) * 100.0).round() / 100.0,

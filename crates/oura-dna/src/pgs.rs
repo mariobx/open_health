@@ -211,6 +211,7 @@ pub fn load(path: &Path) -> Result<ScoreSpec> {
             pos,
             effect,
             other,
+            ref_allele: None,
             weight,
         });
     }

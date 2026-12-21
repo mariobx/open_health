@@ -341,14 +341,11 @@ fn catalog_annotation(dir: &Path, query: &str, g: &Genotype) -> Value {
     let Some(t) = catalog.traits.iter().find(|t| matches(t)) else {
         return Value::Null;
     };
-    let interp = if g.no_call {
-        None
-    } else {
-        t.genotypes.get(&g.key)
-    };
+    let (displayed_genotype, interp) = oura_dna::interpret_trait(t, g.key.clone(), g.no_call);
     json!({
         "trait": t.name,
         "category": t.category,
+        "genotype_on_catalog_strand": displayed_genotype,
         "note": t.note,
         "source_url": t.source_url,
         "interp": interp,

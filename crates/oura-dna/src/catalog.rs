@@ -94,6 +94,8 @@ pub struct ScoreDefSnp {
     pub effect_allele: String,
     #[serde(default)]
     pub other_allele: Option<String>,
+    #[serde(rename = "ref", default)]
+    pub ref_allele: Option<String>,
     pub weight: f64,
 }
 
@@ -123,6 +125,15 @@ impl Catalog {
         }
     }
 
+    /// Parse a catalog directly from an in-memory JSON slice (used by standalone
+    /// MCP/CLI runs when no external `catalog.json` path is mounted).
+    pub fn from_json_bytes(bytes: &[u8]) -> Result<Catalog> {
+        let mut cat: Catalog =
+            serde_json::from_slice(bytes).context("parsing embedded DNA catalog JSON")?;
+        cat.normalize();
+        Ok(cat)
+    }
+
     /// The illustrative scores as ready-to-apply [`ScoreSpec`]s.
     pub fn builtin_scores(&self) -> Vec<ScoreSpec> {
         self.scores
@@ -139,13 +150,45 @@ impl Catalog {
                 variants: s
                     .snps
                     .iter()
-                    .map(|v| ScoreVariant {
-                        rsid: v.rsid.clone(),
-                        chrom: v.chrom.clone(),
-                        pos: v.pos,
-                        effect: v.effect_allele.clone(),
-                        other: v.other_allele.clone(),
-                        weight: v.weight,
+                    .map(|v| {
+                        let matched_trait = self.traits.iter().find(|t| {
+                            (!v.rsid.is_empty()
+                                && v.rsid != "."
+                                && t.rsid.eq_ignore_ascii_case(&v.rsid))
+                                || (v.pos > 0
+                                    && t.pos == v.pos
+                                    && crate::util::norm_chrom(&t.chrom)
+                                        == crate::util::norm_chrom(&v.chrom))
+                        });
+                        let ref_allele = v.ref_allele.clone().or_else(|| {
+                            matched_trait
+                                .map(|t| t.ref_allele.trim().to_string())
+                                .filter(|r| !r.is_empty())
+                        });
+                        let other = v.other_allele.clone().or_else(|| {
+                            matched_trait.and_then(|t| {
+                                if v.effect_allele.eq_ignore_ascii_case(&t.ref_allele)
+                                    && !t.alt.is_empty()
+                                {
+                                    Some(t.alt.clone())
+                                } else if v.effect_allele.eq_ignore_ascii_case(&t.alt)
+                                    && !t.ref_allele.is_empty()
+                                {
+                                    Some(t.ref_allele.clone())
+                                } else {
+                                    None
+                                }
+                            })
+                        });
+                        ScoreVariant {
+                            rsid: v.rsid.clone(),
+                            chrom: v.chrom.clone(),
+                            pos: v.pos,
+                            effect: v.effect_allele.clone(),
+                            other,
+                            ref_allele,
+                            weight: v.weight,
+                        }
                     })
                     .collect(),
                 bands: s.bands.clone(),

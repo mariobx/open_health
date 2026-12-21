@@ -39,7 +39,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 
-use crate::ring_time::RingClock;
+use crate::ring_time::{ClockSource, RingClock};
 use oura_store::storage::Store;
 
 /// Physiologically plausible range for a wrist/finger PPG beat estimate. The same
@@ -173,7 +173,11 @@ pub fn hr_bins(
             if !(MIN_BPM..=MAX_BPM).contains(&bpm) {
                 continue;
             }
-            let at = clock.unix_s(sample_ds, *cu);
+            let resolved = clock.resolve(sample_ds, *cu);
+            if resolved.source == ClockSource::Undated {
+                continue;
+            }
+            let at = resolved.unix;
             let bar = bins.entry(bucket_start(at, tz, span)).or_default();
             bar.add(bpm);
             if is_avg {
@@ -517,6 +521,38 @@ mod tests {
         assert!(h.get("bins").is_none());
 
         let _ = std::fs::remove_file(&db);
+    }
+
+    #[test]
+    fn unanchored_boot_events_are_excluded_from_hourly_hr() {
+        let dir =
+            std::env::temp_dir().join(format!("oura-hourly-hr-undated-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("oura.db");
+        let _ = std::fs::remove_file(&db);
+        drop(Store::open(db.to_str().unwrap()).unwrap());
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        // A multi-hour boot downloaded all in one second with zero time_sync/rtc_beacon anchors:
+        // RingClock marks it Undated, so hourly_hr must not fabricate bars from download time.
+        let cap = 1_785_000_000_i64;
+        conn.execute(
+            "INSERT INTO events (serial, tag, name, ring_timestamp, body, decoded_json, captured_unix)
+             VALUES ('S1', 128, 'green_ibi_quality_event', 100, X'00', '{\"hr_bpm\":[62]}', ?1)",
+            rusqlite::params![cap],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO events (serial, tag, name, ring_timestamp, body, decoded_json, captured_unix)
+             VALUES ('S1', 128, 'green_ibi_quality_event', 400000, X'01', '{\"hr_bpm\":[68]}', ?1)",
+            rusqlite::params![cap],
+        )
+        .unwrap();
+        drop(conn);
+
+        let v = hourly_hr(&db, 0, 0).unwrap();
+        assert_eq!(v["hours"].as_array().unwrap().len(), 0, "{v}");
+        assert!(v["latest"].is_null(), "{v}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
