@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,16 +19,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import md.thomas.openoura.ble.RingSync
-import md.thomas.openoura.ble.RingSyncWorker
-import md.thomas.openoura.ble.SyncScheduler
 import md.thomas.openoura.cards.DomainRouter
 import md.thomas.openoura.cards.core.CardContext
+import md.thomas.openoura.cards.core.CitationPdfHost
 import md.thomas.openoura.cards.core.DataDomain
 import md.thomas.openoura.cards.dashboard.DashboardConfig
 import md.thomas.openoura.cards.dashboard.DashboardEditorScreen
@@ -46,16 +41,17 @@ import md.thomas.openoura.store.ProfileStore
 import md.thomas.openoura.trends.LayeredVitalTrendView
 import md.thomas.openoura.trends.TrendMetric
 import md.thomas.openoura.trends.TrendsScreen
-import md.thomas.openoura.ui.ringdark.RingDarkMyHealthScreen
-import md.thomas.openoura.ui.ringdark.RingDarkPillarDetailScreen
-import md.thomas.openoura.ui.ringdark.RingDarkTodayScreen
-import md.thomas.openoura.ui.ringdark.RingDarkVitalsScreen
-import md.thomas.openoura.ui.ringdark.RingPillar
+import md.thomas.openoura.ui.nightspec.NightSpecExploreScreen
+import md.thomas.openoura.ui.nightspec.NightSpecMyHealthScreen
+import md.thomas.openoura.ui.nightspec.NightSpecPillar
+import md.thomas.openoura.ui.nightspec.NightSpecPillarDetailScreen
+import md.thomas.openoura.ui.nightspec.NightSpecTodayScreen
+import md.thomas.openoura.ui.nightspec.NightSpecVitalsScreen
 
 /**
- * Full-screen drill-in destinations opened from Classic or Ring Dark tabs.
+ * Full-screen drill-in destinations opened from Classic or Night Spec tabs.
  * Primary navigation lives in either the Classic 3-tab bar ([MainTab]) or the
- * Ring Dark 4-tab bar ([RingDarkTab]).
+ * Night Spec 4-tab bar ([NightSpecTab]: Today · Vitals · My Health · Explore).
  */
 sealed interface DetailRoute {
     data class DayReport(val day: String, val sleep: Boolean) : DetailRoute
@@ -65,7 +61,8 @@ sealed interface DetailRoute {
     data object Dna : DetailRoute
     data class Domain(val domain: DataDomain) : DetailRoute
     data object DashboardEditor : DetailRoute
-    data class PillarDetail(val pillar: RingPillar, val day: String? = null) : DetailRoute
+    data class PillarDetail(val pillar: NightSpecPillar, val day: String? = null) : DetailRoute
+    data object Settings : DetailRoute
 }
 
 @Composable
@@ -75,11 +72,14 @@ fun AppNav(
     modifier: Modifier = Modifier,
     uiMode: AppUiMode = AppUiMode.CLASSIC,
     onSelectUiMode: (AppUiMode) -> Unit = {},
+    autoSyncBusy: Boolean = false,
+    autoSyncPhase: String = "",
+    autoRecentlySynced: Boolean = false,
 ) {
     val colors = Obs.colors
     val context = LocalContext.current
     var activeTab by remember { mutableStateOf(MainTab.DASHBOARD) }
-    var ringDarkTab by remember { mutableStateOf(RingDarkTab.TODAY) }
+    var nightSpecTab by remember { mutableStateOf(NightSpecTab.TODAY) }
     var settingsSection by remember { mutableStateOf(SettingsSection.SYNC) }
     var detailStack by remember { mutableStateOf<List<DetailRoute>>(emptyList()) }
     var healthNote by remember { mutableStateOf<String?>(null) }
@@ -88,9 +88,20 @@ fun AppNav(
     var dnaSuite by remember { mutableStateOf<DnaPanelsEngine.DnaSuiteSnapshot?>(null) }
     var dashboardConfig by remember { mutableStateOf(DashboardPresetStore.load(context)) }
 
+    val effectiveSyncBusy = ring.busy || autoSyncBusy
+    val effectiveRecentlySynced = ring.wasRecentlySynced() || autoRecentlySynced
+    val effectiveSyncStatus = when {
+        ring.busy && ring.status.isNotBlank() -> ring.status
+        autoSyncBusy && autoSyncPhase.isNotBlank() -> autoSyncPhase
+        effectiveSyncBusy -> "Syncing ring…"
+        else -> ring.status
+    }
+
     val activeDetail = detailStack.lastOrNull()
     fun push(route: DetailRoute) {
-        detailStack = detailStack + route
+        if (detailStack.lastOrNull() != route) {
+            detailStack = detailStack + route
+        }
     }
     fun pop() {
         detailStack = detailStack.dropLast(1)
@@ -103,28 +114,32 @@ fun AppNav(
     fun switchUiMode(target: AppUiMode) {
         if (target == uiMode) return
         when (target) {
-            AppUiMode.RING_DARK -> {
-                ringDarkTab = when (activeTab) {
-                    MainTab.DASHBOARD -> RingDarkTab.TODAY
-                    MainTab.DATA -> RingDarkTab.MY_HEALTH
-                    MainTab.SETTINGS -> RingDarkTab.SETTINGS
+            AppUiMode.NIGHT_SPEC -> {
+                nightSpecTab = when (activeTab) {
+                    MainTab.DASHBOARD -> NightSpecTab.TODAY
+                    MainTab.DATA -> NightSpecTab.EXPLORE
+                    MainTab.SETTINGS -> NightSpecTab.TODAY
+                }
+                if (activeTab == MainTab.SETTINGS && detailStack.none { it is DetailRoute.Settings }) {
+                    detailStack = detailStack + DetailRoute.Settings
                 }
             }
             AppUiMode.CLASSIC -> {
-                activeTab = when (ringDarkTab) {
-                    RingDarkTab.TODAY, RingDarkTab.VITALS -> MainTab.DASHBOARD
-                    RingDarkTab.MY_HEALTH -> MainTab.DATA
-                    RingDarkTab.SETTINGS -> MainTab.SETTINGS
+                val wasOnSettingsRoute = detailStack.lastOrNull() is DetailRoute.Settings
+                activeTab = when {
+                    wasOnSettingsRoute -> MainTab.SETTINGS
+                    nightSpecTab == NightSpecTab.EXPLORE -> MainTab.DATA
+                    else -> MainTab.DASHBOARD
                 }
-                if (detailStack.any { it is DetailRoute.PillarDetail }) {
-                    detailStack = detailStack.filterNot { it is DetailRoute.PillarDetail }
+                detailStack = detailStack.filterNot {
+                    it is DetailRoute.PillarDetail || it is DetailRoute.Settings
                 }
             }
         }
         onSelectUiMode(target)
     }
     fun toggleUiMode() {
-        switchUiMode(if (uiMode == AppUiMode.RING_DARK) AppUiMode.CLASSIC else AppUiMode.RING_DARK)
+        switchUiMode(if (uiMode == AppUiMode.NIGHT_SPEC) AppUiMode.CLASSIC else AppUiMode.NIGHT_SPEC)
     }
 
     // Refresh cached DNA trait count & panel suite on launch and whenever returning from DNA Lab.
@@ -143,31 +158,19 @@ fun AppNav(
 
     val atRootTab = when (uiMode) {
         AppUiMode.CLASSIC -> activeTab == MainTab.DASHBOARD
-        AppUiMode.RING_DARK -> ringDarkTab == RingDarkTab.TODAY
+        AppUiMode.NIGHT_SPEC -> nightSpecTab == NightSpecTab.TODAY
     }
     BackHandler(enabled = detailStack.isNotEmpty() || !atRootTab) {
         if (detailStack.isNotEmpty()) {
             pop()
-        } else if (uiMode == AppUiMode.RING_DARK) {
-            ringDarkTab = RingDarkTab.TODAY
+        } else if (uiMode == AppUiMode.NIGHT_SPEC) {
+            nightSpecTab = NightSpecTab.TODAY
         } else {
             activeTab = MainTab.DASHBOARD
         }
     }
 
-    // Opportunistic refresh on launch and when returning to the app via WorkManager.
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_START) {
-                SyncScheduler.syncNow(context, RingSyncWorker.SOURCE_AUTOMATIC)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    // A sync that lands while a screen is open should refresh the rendered summary.
+    // A sync that lands while a screen is open refreshes the rendered summary live in place.
     LaunchedEffect(ring.lastSummary) {
         if (ring.lastSummary != null) vm.reload()
     }
@@ -175,12 +178,13 @@ fun AppNav(
     val s = vm.summary
     val base = Modifier.fillMaxSize()
 
-    val sharedSettings: @Composable () -> Unit = {
+    val renderSettings: @Composable ((() -> Unit)?) -> Unit = { onBackAction ->
         SettingsHubScreen(
             initialSection = settingsSection,
             onSectionChange = { settingsSection = it },
             uiMode = uiMode,
             onSelectUiMode = ::switchUiMode,
+            onBack = onBackAction,
             syncContent = {
                 SyncScreen(
                     ring = ring,
@@ -224,61 +228,83 @@ fun AppNav(
         )
     }
 
-    Box(
-        modifier
-            .fillMaxSize()
-            .background(colors.paper)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-    ) {
-        if (activeDetail != null) {
-            when (activeDetail) {
-                is DetailRoute.DayReport -> if (s == null) {
-                    pop()
-                } else {
-                    DayReportScreen(
-                        s = s,
-                        day = activeDetail.day,
-                        startOnSleep = activeDetail.sleep,
-                        onBack = ::pop,
-                        modifier = base,
-                    )
-                }
+    CitationPdfHost {
+        Box(
+            modifier
+                .fillMaxSize()
+                .background(colors.paper)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+        ) {
+            if (activeDetail != null) {
+                when (activeDetail) {
+                    is DetailRoute.DayReport -> if (s == null) {
+                        pop()
+                    } else {
+                        DayReportScreen(
+                            s = s,
+                            day = activeDetail.day,
+                            startOnSleep = activeDetail.sleep,
+                            onBack = ::pop,
+                            modifier = base,
+                        )
+                    }
 
-                DetailRoute.AllDays -> if (s == null) {
-                    pop()
-                } else {
-                    AllDaysScreen(
-                        s = s,
-                        onOpenDay = { push(DetailRoute.DayReport(it, true)) },
-                        onBack = ::pop,
-                    )
-                }
+                    DetailRoute.AllDays -> if (s == null) {
+                        pop()
+                    } else {
+                        AllDaysScreen(
+                            s = s,
+                            onOpenDay = { push(DetailRoute.DayReport(it, true)) },
+                            onBack = ::pop,
+                        )
+                    }
 
-                is DetailRoute.Trends -> if (s == null) {
-                    pop()
-                } else {
-                    TrendsScreen(
-                        s = s,
-                        initialMetric = activeDetail.initialMetric,
-                        onBack = ::pop,
-                    )
-                }
+                    is DetailRoute.Trends -> if (s == null) {
+                        pop()
+                    } else {
+                        TrendsScreen(
+                            s = s,
+                            initialMetric = activeDetail.initialMetric,
+                            onBack = ::pop,
+                        )
+                    }
 
-                is DetailRoute.Vital -> if (s == null) {
-                    pop()
-                } else {
-                    LayeredVitalTrendView(
-                        s = s,
-                        kind = activeDetail.kind,
-                        onBack = ::pop,
-                    )
-                }
+                    is DetailRoute.Vital -> if (s == null) {
+                        pop()
+                    } else {
+                        LayeredVitalTrendView(
+                            s = s,
+                            kind = activeDetail.kind,
+                            onBack = ::pop,
+                        )
+                    }
 
-                DetailRoute.Dna -> {
-                    val dnaCtx = s?.let { summary ->
-                        remember(summary, vm.hourlyHrRaw, vm.quickRaw, vm.livePulse, vm.rawTelemetry, vm.rawEvents) {
+                    DetailRoute.Dna -> {
+                        val dnaCtx = s?.let { summary ->
+                            remember(summary, vm.hourlyHrRaw, vm.quickRaw, vm.livePulse, vm.rawTelemetry, vm.rawEvents) {
+                                CardContext(
+                                    summary = summary,
+                                    hourlyHrRaw = vm.hourlyHrRaw,
+                                    quickRaw = vm.quickRaw,
+                                    livePulse = vm.livePulse,
+                                    telemetry = vm.rawTelemetry,
+                                    events = vm.rawEvents,
+                                )
+                            }
+                        }
+                        DnaScreen(
+                            onBack = ::pop,
+                            ctx = dnaCtx,
+                            modifier = base,
+                        )
+                    }
+
+                    is DetailRoute.Domain -> if (s == null) {
+                        pop()
+                    } else {
+                        val ctx = remember(s, vm.hourlyHrRaw, vm.quickRaw, vm.livePulse, vm.rawTelemetry, vm.rawEvents) {
                             CardContext(
-                                summary = summary,
+                                summary = s,
                                 hourlyHrRaw = vm.hourlyHrRaw,
                                 quickRaw = vm.quickRaw,
                                 livePulse = vm.livePulse,
@@ -286,198 +312,187 @@ fun AppNav(
                                 events = vm.rawEvents,
                             )
                         }
+                        DomainRouter(activeDetail.domain, ctx, onBack = ::pop, modifier = base)
                     }
-                    DnaScreen(
+
+                    DetailRoute.DashboardEditor -> DashboardEditorScreen(
+                        config = dashboardConfig,
+                        onConfigChange = ::updateDashboard,
                         onBack = ::pop,
-                        ctx = dnaCtx,
                         modifier = base,
                     )
-                }
 
-                is DetailRoute.Domain -> if (s == null) {
-                    pop()
-                } else {
-                    val ctx = remember(s, vm.hourlyHrRaw, vm.quickRaw, vm.livePulse, vm.rawTelemetry, vm.rawEvents) {
-                        CardContext(
-                            summary = s,
-                            hourlyHrRaw = vm.hourlyHrRaw,
-                            quickRaw = vm.quickRaw,
-                            livePulse = vm.livePulse,
-                            telemetry = vm.rawTelemetry,
-                            events = vm.rawEvents,
+                    is DetailRoute.PillarDetail -> if (s == null) {
+                        pop()
+                    } else {
+                        val ctx = remember(s, vm.hourlyHrRaw, vm.quickRaw, vm.livePulse, vm.rawTelemetry, vm.rawEvents) {
+                            CardContext(
+                                summary = s,
+                                hourlyHrRaw = vm.hourlyHrRaw,
+                                quickRaw = vm.quickRaw,
+                                livePulse = vm.livePulse,
+                                telemetry = vm.rawTelemetry,
+                                events = vm.rawEvents,
+                            )
+                        }
+                        NightSpecPillarDetailScreen(
+                            pillar = activeDetail.pillar,
+                            initialDay = activeDetail.day,
+                            ctx = ctx,
+                            onBack = ::pop,
+                            onOpenDayReport = { day, sleep -> push(DetailRoute.DayReport(day, sleep)) },
+                            onOpenDomain = { push(DetailRoute.Domain(it)) },
+                            modifier = base,
                         )
                     }
-                    DomainRouter(activeDetail.domain, ctx, onBack = ::pop, modifier = base)
+
+                    DetailRoute.Settings -> renderSettings(::pop)
                 }
+            } else {
+                Crossfade(
+                    targetState = uiMode,
+                    animationSpec = tween(220),
+                    label = "uiModeShellCrossfade",
+                    modifier = Modifier.fillMaxSize(),
+                ) { mode ->
+                    Column(Modifier.fillMaxSize()) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        ) {
+                            when (mode) {
+                                AppUiMode.CLASSIC -> when (activeTab) {
+                                    MainTab.DATA -> DataHubScreen(
+                                        s = s,
+                                        livePulse = vm.livePulse,
+                                        dnaMatchedCount = dnaMatchedCount,
+                                        onOpenDomain = { push(DetailRoute.Domain(it)) },
+                                        onOpenTrends = { push(DetailRoute.Trends()) },
+                                        onOpenDna = { push(DetailRoute.Dna) },
+                                        onOpenAllDays = { push(DetailRoute.AllDays) },
+                                        modifier = base,
+                                    )
 
-                DetailRoute.DashboardEditor -> DashboardEditorScreen(
-                    config = dashboardConfig,
-                    onConfigChange = ::updateDashboard,
-                    onBack = ::pop,
-                    modifier = base,
-                )
+                                    MainTab.DASHBOARD -> RootScreen(
+                                        vm = vm,
+                                        dashboardConfig = dashboardConfig,
+                                        dnaSuite = dnaSuite,
+                                        syncBusy = effectiveSyncBusy,
+                                        recentlySynced = effectiveRecentlySynced,
+                                        syncStatus = effectiveSyncStatus,
+                                        lastHubSyncStatus = ManziSync.lastStatus(context),
+                                        uiMode = uiMode,
+                                        onToggleUiMode = ::toggleUiMode,
+                                        onSelectPreset = { id ->
+                                            updateDashboard(DashboardPresetsEngine.selectPreset(dashboardConfig, id))
+                                        },
+                                        onOpenEditor = { push(DetailRoute.DashboardEditor) },
+                                        onOpenSync = {
+                                            settingsSection = SettingsSection.SYNC
+                                            activeTab = MainTab.SETTINGS
+                                        },
+                                        onOpenDay = { day, sleep -> push(DetailRoute.DayReport(day, sleep)) },
+                                        onOpenAllDays = { push(DetailRoute.AllDays) },
+                                        onOpenDomain = { push(DetailRoute.Domain(it)) },
+                                        onOpenTrendMetric = { metric -> push(DetailRoute.Trends(metric)) },
+                                        onOpenDna = { push(DetailRoute.Dna) },
+                                        onOpenVital = { push(DetailRoute.Vital(it)) },
+                                        modifier = base,
+                                    )
 
-                is DetailRoute.PillarDetail -> if (s == null) {
-                    pop()
-                } else {
-                    val ctx = remember(s, vm.hourlyHrRaw, vm.quickRaw, vm.livePulse, vm.rawTelemetry, vm.rawEvents) {
-                        CardContext(
-                            summary = s,
-                            hourlyHrRaw = vm.hourlyHrRaw,
-                            quickRaw = vm.quickRaw,
-                            livePulse = vm.livePulse,
-                            telemetry = vm.rawTelemetry,
-                            events = vm.rawEvents,
-                        )
-                    }
-                    RingDarkPillarDetailScreen(
-                        pillar = activeDetail.pillar,
-                        initialDay = activeDetail.day,
-                        ctx = ctx,
-                        onBack = ::pop,
-                        onOpenDayReport = { day, sleep -> push(DetailRoute.DayReport(day, sleep)) },
-                        onOpenDomain = { push(DetailRoute.Domain(it)) },
-                        onOpenVital = { push(DetailRoute.Vital(it)) },
-                        modifier = base,
-                    )
-                }
-            }
-        } else {
-            Crossfade(
-                targetState = uiMode,
-                animationSpec = tween(220),
-                label = "uiModeShellCrossfade",
-                modifier = Modifier.fillMaxSize(),
-            ) { mode ->
-                Column(Modifier.fillMaxSize()) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                    ) {
-                        when (mode) {
-                            AppUiMode.CLASSIC -> when (activeTab) {
-                                MainTab.DATA -> DataHubScreen(
-                                    s = s,
-                                    livePulse = vm.livePulse,
-                                    dnaMatchedCount = dnaMatchedCount,
-                                    onOpenDomain = { push(DetailRoute.Domain(it)) },
-                                    onOpenTrends = { push(DetailRoute.Trends()) },
-                                    onOpenDna = { push(DetailRoute.Dna) },
-                                    onOpenAllDays = { push(DetailRoute.AllDays) },
-                                    modifier = base,
-                                )
+                                    MainTab.SETTINGS -> renderSettings(null)
+                                }
 
-                                MainTab.DASHBOARD -> RootScreen(
-                                    vm = vm,
-                                    dashboardConfig = dashboardConfig,
-                                    dnaSuite = dnaSuite,
-                                    syncBusy = ring.busy,
-                                    recentlySynced = ring.wasRecentlySynced(),
-                                    syncStatus = ring.status,
-                                    lastHubSyncStatus = ManziSync.lastStatus(context),
-                                    uiMode = uiMode,
-                                    onToggleUiMode = ::toggleUiMode,
-                                    onSelectPreset = { id ->
-                                        updateDashboard(DashboardPresetsEngine.selectPreset(dashboardConfig, id))
-                                    },
-                                    onOpenEditor = { push(DetailRoute.DashboardEditor) },
-                                    onOpenSync = {
-                                        settingsSection = SettingsSection.SYNC
-                                        activeTab = MainTab.SETTINGS
-                                    },
-                                    onOpenDay = { day, sleep -> push(DetailRoute.DayReport(day, sleep)) },
-                                    onOpenAllDays = { push(DetailRoute.AllDays) },
-                                    onOpenDomain = { push(DetailRoute.Domain(it)) },
-                                    onOpenTrendMetric = { metric -> push(DetailRoute.Trends(metric)) },
-                                    onOpenDna = { push(DetailRoute.Dna) },
-                                    onOpenVital = { push(DetailRoute.Vital(it)) },
-                                    modifier = base,
-                                )
+                                AppUiMode.NIGHT_SPEC -> when (nightSpecTab) {
+                                    NightSpecTab.TODAY -> NightSpecTodayScreen(
+                                        vm = vm,
+                                        syncBusy = effectiveSyncBusy,
+                                        recentlySynced = effectiveRecentlySynced,
+                                        syncPhaseText = effectiveSyncStatus,
+                                        onToggleClassic = ::toggleUiMode,
+                                        onOpenSettings = {
+                                            settingsSection = SettingsSection.SYNC
+                                            push(DetailRoute.Settings)
+                                        },
+                                        onOpenPillar = { pillar, day -> push(DetailRoute.PillarDetail(pillar, day)) },
+                                        onOpenDayReport = { day, sleep -> push(DetailRoute.DayReport(day, sleep)) },
+                                        modifier = base,
+                                    )
 
-                                MainTab.SETTINGS -> sharedSettings()
-                            }
+                                    NightSpecTab.VITALS -> NightSpecVitalsScreen(
+                                        vm = vm,
+                                        syncBusy = effectiveSyncBusy,
+                                        recentlySynced = effectiveRecentlySynced,
+                                        syncPhaseText = effectiveSyncStatus,
+                                        onToggleClassic = ::toggleUiMode,
+                                        onOpenSettings = {
+                                            settingsSection = SettingsSection.SYNC
+                                            push(DetailRoute.Settings)
+                                        },
+                                        onOpenPillar = { pillar, day -> push(DetailRoute.PillarDetail(pillar, day)) },
+                                        modifier = base,
+                                    )
 
-                            AppUiMode.RING_DARK -> when (ringDarkTab) {
-                                RingDarkTab.TODAY -> RingDarkTodayScreen(
-                                    vm = vm,
-                                    syncBusy = ring.busy,
-                                    recentlySynced = ring.wasRecentlySynced(),
-                                    syncStatus = ring.status,
-                                    lastHubSyncStatus = ManziSync.lastStatus(context),
-                                    onToggleUiMode = ::toggleUiMode,
-                                    onOpenPillar = { pillar, day -> push(DetailRoute.PillarDetail(pillar, day)) },
-                                    onOpenDay = { day, sleep -> push(DetailRoute.DayReport(day, sleep)) },
-                                    onOpenVital = { push(DetailRoute.Vital(it)) },
-                                    onOpenDomain = { push(DetailRoute.Domain(it)) },
-                                    onOpenSync = {
-                                        settingsSection = SettingsSection.SYNC
-                                        ringDarkTab = RingDarkTab.SETTINGS
-                                    },
-                                    modifier = base,
-                                )
+                                    NightSpecTab.MY_HEALTH -> NightSpecMyHealthScreen(
+                                        vm = vm,
+                                        dnaMatchedCount = dnaMatchedCount,
+                                        syncBusy = effectiveSyncBusy,
+                                        recentlySynced = effectiveRecentlySynced,
+                                        syncPhaseText = effectiveSyncStatus,
+                                        onToggleClassic = ::toggleUiMode,
+                                        onOpenSettings = {
+                                            settingsSection = SettingsSection.SYNC
+                                            push(DetailRoute.Settings)
+                                        },
+                                        onOpenDna = { push(DetailRoute.Dna) },
+                                        modifier = base,
+                                    )
 
-                                RingDarkTab.VITALS -> RingDarkVitalsScreen(
-                                    vm = vm,
-                                    dashboardConfig = dashboardConfig,
-                                    dnaSuite = dnaSuite,
-                                    syncBusy = ring.busy,
-                                    recentlySynced = ring.wasRecentlySynced(),
-                                    onToggleUiMode = ::toggleUiMode,
-                                    onSelectPreset = { id ->
-                                        updateDashboard(DashboardPresetsEngine.selectPreset(dashboardConfig, id))
-                                    },
-                                    onOpenEditor = { push(DetailRoute.DashboardEditor) },
-                                    onOpenSync = {
-                                        settingsSection = SettingsSection.SYNC
-                                        ringDarkTab = RingDarkTab.SETTINGS
-                                    },
-                                    onOpenDay = { day, sleep -> push(DetailRoute.DayReport(day, sleep)) },
-                                    onOpenAllDays = { push(DetailRoute.AllDays) },
-                                    onOpenDomain = { push(DetailRoute.Domain(it)) },
-                                    onOpenTrendMetric = { metric -> push(DetailRoute.Trends(metric)) },
-                                    onOpenDna = { push(DetailRoute.Dna) },
-                                    onOpenVital = { push(DetailRoute.Vital(it)) },
-                                    modifier = base,
-                                )
-
-                                RingDarkTab.MY_HEALTH -> RingDarkMyHealthScreen(
-                                    s = s,
-                                    livePulse = vm.livePulse,
-                                    dnaMatchedCount = dnaMatchedCount,
-                                    syncBusy = ring.busy,
-                                    recentlySynced = ring.wasRecentlySynced(),
-                                    onToggleUiMode = ::toggleUiMode,
-                                    onOpenSync = {
-                                        settingsSection = SettingsSection.SYNC
-                                        ringDarkTab = RingDarkTab.SETTINGS
-                                    },
-                                    onOpenDomain = { push(DetailRoute.Domain(it)) },
-                                    onOpenTrends = { metric -> push(DetailRoute.Trends(metric)) },
-                                    onOpenDna = { push(DetailRoute.Dna) },
-                                    onOpenAllDays = { push(DetailRoute.AllDays) },
-                                    modifier = base,
-                                )
-
-                                RingDarkTab.SETTINGS -> sharedSettings()
+                                    NightSpecTab.EXPLORE -> NightSpecExploreScreen(
+                                        vm = vm,
+                                        dashboardConfig = dashboardConfig,
+                                        dnaSuite = dnaSuite,
+                                        dnaMatchedCount = dnaMatchedCount,
+                                        syncBusy = effectiveSyncBusy,
+                                        recentlySynced = effectiveRecentlySynced,
+                                        syncPhaseText = effectiveSyncStatus,
+                                        onToggleClassic = ::toggleUiMode,
+                                        onOpenSettings = {
+                                            settingsSection = SettingsSection.SYNC
+                                            push(DetailRoute.Settings)
+                                        },
+                                        onSelectPreset = { id ->
+                                            updateDashboard(DashboardPresetsEngine.selectPreset(dashboardConfig, id))
+                                        },
+                                        onOpenEditor = { push(DetailRoute.DashboardEditor) },
+                                        onOpenDomain = { push(DetailRoute.Domain(it)) },
+                                        onOpenTrendMetric = { metric -> push(DetailRoute.Trends(metric)) },
+                                        onOpenDna = { push(DetailRoute.Dna) },
+                                        onOpenAllDays = { push(DetailRoute.AllDays) },
+                                        onOpenDay = { day, sleep -> push(DetailRoute.DayReport(day, sleep)) },
+                                        onOpenVital = { push(DetailRoute.Vital(it)) },
+                                        modifier = base,
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    when (mode) {
-                        AppUiMode.CLASSIC -> OpenOuraBottomBar(
-                            selected = activeTab,
-                            syncBusy = ring.busy,
-                            recentlySynced = ring.wasRecentlySynced(),
-                            onSelect = { activeTab = it },
-                        )
+                        when (mode) {
+                            AppUiMode.CLASSIC -> OpenOuraBottomBar(
+                                selected = activeTab,
+                                syncBusy = effectiveSyncBusy,
+                                recentlySynced = effectiveRecentlySynced,
+                                onSelect = { activeTab = it },
+                            )
 
-                        AppUiMode.RING_DARK -> RingDarkBottomBar(
-                            selected = ringDarkTab,
-                            syncBusy = ring.busy,
-                            recentlySynced = ring.wasRecentlySynced(),
-                            onSelect = { ringDarkTab = it },
-                        )
+                            AppUiMode.NIGHT_SPEC -> NightSpecBottomBar(
+                                selected = nightSpecTab,
+                                syncBusy = effectiveSyncBusy,
+                                recentlySynced = effectiveRecentlySynced,
+                                onSelect = { nightSpecTab = it },
+                            )
+                        }
                     }
                 }
             }

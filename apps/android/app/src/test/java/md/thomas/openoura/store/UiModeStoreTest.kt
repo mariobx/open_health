@@ -22,15 +22,15 @@ class UiModeStoreTest {
     }
 
     @Test
-    fun `saveToDir and loadFromDir round-trip RING_DARK and CLASSIC cleanly`() {
+    fun `saveToDir and loadFromDir round-trip NIGHT_SPEC and CLASSIC cleanly`() {
         val tmpDir = Files.createTempDirectory("ui-mode-roundtrip").toFile()
         try {
-            UiModeStore.saveToDir(tmpDir, AppUiMode.RING_DARK)
+            UiModeStore.saveToDir(tmpDir, AppUiMode.NIGHT_SPEC)
             val savedFile = File(tmpDir, UiModeStore.FILE_NAME)
             val tempFile = File(tmpDir, "${UiModeStore.FILE_NAME}.tmp")
             assertTrue(savedFile.isFile)
             assertFalse(tempFile.exists())
-            assertEquals(AppUiMode.RING_DARK, UiModeStore.loadFromDir(tmpDir))
+            assertEquals(AppUiMode.NIGHT_SPEC, UiModeStore.loadFromDir(tmpDir))
 
             UiModeStore.saveToDir(tmpDir, AppUiMode.CLASSIC)
             assertTrue(savedFile.isFile)
@@ -42,16 +42,36 @@ class UiModeStoreTest {
     }
 
     @Test
+    fun `legacy ring_dark id migrates cleanly to CLASSIC while night_spec resolves to NIGHT_SPEC`() {
+        assertEquals(AppUiMode.CLASSIC, AppUiMode.fromId("ring_dark"))
+        assertEquals(AppUiMode.CLASSIC, AppUiMode.fromId("  RING_DARK  "))
+        assertEquals(AppUiMode.NIGHT_SPEC, AppUiMode.fromId("night_spec"))
+        assertEquals(AppUiMode.NIGHT_SPEC, AppUiMode.fromId("  NIGHT_SPEC  "))
+
+        val tmpDir = Files.createTempDirectory("ui-mode-legacy-migration").toFile()
+        try {
+            val file = File(tmpDir, UiModeStore.FILE_NAME)
+            file.writeText("""{"mode":"ring_dark"}""", Charsets.UTF_8)
+            assertEquals(AppUiMode.CLASSIC, UiModeStore.loadFromDir(tmpDir))
+
+            file.writeText("""{"mode":"night_spec"}""", Charsets.UTF_8)
+            assertEquals(AppUiMode.NIGHT_SPEC, UiModeStore.loadFromDir(tmpDir))
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `repeated overwrites remain atomic and leave no leftover temp files`() {
         val tmpDir = Files.createTempDirectory("ui-mode-overwrite").toFile()
         try {
             val sequence = listOf(
-                AppUiMode.RING_DARK,
+                AppUiMode.NIGHT_SPEC,
                 AppUiMode.CLASSIC,
-                AppUiMode.RING_DARK,
-                AppUiMode.RING_DARK,
+                AppUiMode.NIGHT_SPEC,
+                AppUiMode.NIGHT_SPEC,
                 AppUiMode.CLASSIC,
-                AppUiMode.RING_DARK,
+                AppUiMode.NIGHT_SPEC,
             )
             val savedFile = File(tmpDir, UiModeStore.FILE_NAME)
             val tempFile = File(tmpDir, "${UiModeStore.FILE_NAME}.tmp")
@@ -71,12 +91,12 @@ class UiModeStoreTest {
         val tmpDir = Files.createTempDirectory("ui-mode-extra-fields").toFile()
         try {
             val nested = File(tmpDir, "nested/config")
-            UiModeStore.saveToDir(nested, AppUiMode.RING_DARK)
-            assertEquals(AppUiMode.RING_DARK, UiModeStore.loadFromDir(nested))
+            UiModeStore.saveToDir(nested, AppUiMode.NIGHT_SPEC)
+            assertEquals(AppUiMode.NIGHT_SPEC, UiModeStore.loadFromDir(nested))
 
             val file = File(tmpDir, UiModeStore.FILE_NAME)
-            file.writeText("""{"mode":"ring_dark","schemaVersion":3,"extra":true}""", Charsets.UTF_8)
-            assertEquals(AppUiMode.RING_DARK, UiModeStore.loadFromDir(tmpDir))
+            file.writeText("""{"mode":"night_spec","schemaVersion":3,"extra":true}""", Charsets.UTF_8)
+            assertEquals(AppUiMode.NIGHT_SPEC, UiModeStore.loadFromDir(tmpDir))
         } finally {
             tmpDir.deleteRecursively()
         }
@@ -96,7 +116,8 @@ class UiModeStoreTest {
                 """{"mode": 42}""",
                 """{"mode": ""}""",
                 """{"mode": "neon_purple"}""",
-                """{"wrongField": "ring_dark"}""",
+                """{"mode": "ring_dark"}""",
+                """{"wrongField": "night_spec"}""",
             )
             for (payload in invalidPayloads) {
                 file.writeText(payload, Charsets.UTF_8)
@@ -107,8 +128,7 @@ class UiModeStoreTest {
                 )
             }
 
-            // Oversized payload strictly above MAX_FILE_BYTES must also fall back safely.
-            val oversized = """{"mode":"ring_dark","pad":"${"x".repeat(UiModeStore.MAX_FILE_BYTES.toInt() + 128)}"}"""
+            val oversized = """{"mode":"night_spec","pad":"${"x".repeat(UiModeStore.MAX_FILE_BYTES.toInt() + 128)}"}"""
             file.writeText(oversized, Charsets.UTF_8)
             assertTrue(file.length() > UiModeStore.MAX_FILE_BYTES)
             assertEquals(AppUiMode.CLASSIC, UiModeStore.loadFromDir(tmpDir))

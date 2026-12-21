@@ -368,7 +368,7 @@ private fun DataStreamBar(
         else -> colors.muted.copy(alpha = 0.5f)
     }
 
-    val cardRadius = if (Obs.isRingDark) Obs.ringDarkCardRadius else Obs.cardRadius
+    val cardRadius = if (Obs.isNightSpec) Obs.nightSpecCardRadius else Obs.cardRadius
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -387,7 +387,7 @@ private fun DataStreamBar(
 
             if (syncBusy) {
                 Text(
-                    text = "LIVE · ${syncStatus.ifBlank { "streaming from ring…" }}",
+                    text = "LIVE · ${syncStatus.ifBlank { "Syncing ring…" }}",
                     modifier = Modifier.weight(1f),
                     fontFamily = Obs.mono,
                     fontSize = 12.sp,

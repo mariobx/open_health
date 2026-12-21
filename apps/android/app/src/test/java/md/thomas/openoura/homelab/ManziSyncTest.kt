@@ -195,4 +195,50 @@ class ManziSyncTest {
         assertFalse(AppUpdateCheck("0.1.1-lite", 2L, parsed).updateAvailable)
         assertFalse(AppUpdateCheck("0.2.0-lite", 3L, parsed).updateAvailable)
     }
+
+    @Test
+    fun `isValidPdfHeader validates magic prefix and minimum size`() {
+        val pdfBytes = ("%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF").toByteArray(Charsets.US_ASCII)
+        assertTrue(isValidPdfHeader(pdfBytes))
+        assertFalse(isValidPdfHeader("%PDF-1.7".toByteArray(Charsets.US_ASCII)))
+        val htmlBytes = ("<!DOCTYPE html><html><body>Paywall abstract page content</body></html>").toByteArray(Charsets.US_ASCII)
+        assertFalse(isValidPdfHeader(htmlBytes))
+    }
+
+    @Test
+    fun `parsePapersIndex handles array, nested papers list, and keyed map payloads`() {
+        val arrayPayload = """
+            [
+              {"key":"Plews 2013","status":"open_pdf","filename":"plews_2013.pdf","path":"/api/papers/plews_2013.pdf"},
+              {"key":"Ainsworth 2011","status":"pubmed_abstract_only"}
+            ]
+        """.trimIndent()
+        val parsedArray = parsePapersIndex(arrayPayload)
+        assertEquals(2, parsedArray.size)
+        val plews = parsedArray[ManziSync.normalizePaperKey("  plews  2013 ")]
+        assertNotNull(plews)
+        assertTrue(plews!!.isOpenPdf)
+        assertEquals("plews_2013.pdf", plews.filename)
+        val ainsworth = parsedArray[ManziSync.normalizePaperKey("Ainsworth 2011")]
+        assertNotNull(ainsworth)
+        assertTrue(ainsworth!!.isPubmedAbstractOnly)
+        assertFalse(ainsworth.isOpenPdf)
+
+        val mapPayload = """
+            {
+              "ok": true,
+              "papers": {
+                "Buchheit 2014": {"status":"open_pdf","filename":"../../buchheit_2014.pdf"}
+              }
+            }
+        """.trimIndent()
+        val parsedMap = parsePapersIndex(mapPayload)
+        val buchheit = parsedMap[ManziSync.normalizePaperKey("Buchheit 2014")]
+        assertNotNull(buchheit)
+        assertTrue(buchheit!!.isOpenPdf)
+        assertEquals("buchheit_2014.pdf", buchheit.filename)
+
+        assertTrue(parsePapersIndex("not-json").isEmpty())
+        assertTrue(parsePapersIndex("").isEmpty())
+    }
 }

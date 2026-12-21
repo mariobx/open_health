@@ -15,11 +15,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +57,25 @@ import md.thomas.openoura.ui.Sheet
 import md.thomas.openoura.ui.obsCard
 
 /**
+ * Ambient widget ID and [CardContext] supplied by [DomainScreen] and `DashboardWidgetItem`
+ * so any [DomainCard] automatically resolves its [WidgetPlainMetadata] and full-data inspector
+ * without requiring per-card boilerplate.
+ */
+val LocalActiveWidgetId = staticCompositionLocalOf<String?> { null }
+val LocalActiveCardContext = staticCompositionLocalOf<CardContext?> { null }
+
+private fun domainCatalogPrefix(domain: DataDomain): String = when (domain) {
+    DataDomain.HEART -> "heart:"
+    DataDomain.SLEEP -> "sleep:"
+    DataDomain.ACTIVITY -> "activity:"
+    DataDomain.RECOVERY -> "recovery:"
+    DataDomain.BODY -> "body:"
+    DataDomain.RHYTHM -> "rhythm:"
+    DataDomain.LINKS -> "links:"
+    DataDomain.RING -> "ring:"
+}
+
+/**
  * One card on a domain screen. [key] must be unique within the domain; [section] must be
  * one of the domain's section names so the chip filter can show or hide it.
  */
@@ -65,8 +87,7 @@ class DomainCardEntry(
 
 /**
  * Standard domain screen: back header, a row of section chips ("All" plus [sections]),
- * and a scrolling column of cards. Every domain screen uses this so the Data tab looks
- * and behaves the same everywhere.
+ * and a scrolling column of cards.
  */
 @Composable
 fun DomainScreen(
@@ -79,6 +100,7 @@ fun DomainScreen(
     val colors = Obs.colors
     var selected by remember { mutableStateOf(ALL_SECTION) }
     val visible = if (selected == ALL_SECTION) cards else cards.filter { it.section == selected }
+    val prefix = remember(domain) { domainCatalogPrefix(domain) }
 
     Sheet(domain.title, onBack) {
         Column(modifier.fillMaxSize()) {
@@ -107,7 +129,11 @@ fun DomainScreen(
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 40.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                items(visible, key = { it.key }) { entry -> entry.content() }
+                items(visible, key = { it.key }) { entry ->
+                    CompositionLocalProvider(LocalActiveWidgetId provides "$prefix${entry.key}") {
+                        entry.content()
+                    }
+                }
             }
         }
     }
@@ -117,7 +143,7 @@ const val ALL_SECTION = "All"
 
 /**
  * CompositionLocal hook for opening study citations (defaults to opening external HTTPS URLs,
- * and allows an in-app PDF or paper viewer to intercept citations cleanly).
+ * and allows [CitationPdfHost] to open verified PDFs inside the native in-app PDF viewer).
  */
 val LocalCitationOpener = staticCompositionLocalOf<((Context, CitationRef) -> Unit)> {
     { ctx, ref -> openExternalHttpsUrl(ctx, ref.url) }
@@ -126,16 +152,16 @@ val LocalCitationOpener = staticCompositionLocalOf<((Context, CitationRef) -> Un
 @Composable
 private fun SectionChip(text: String, active: Boolean, onClick: () -> Unit) {
     val colors = Obs.colors
-    val isRingDark = Obs.isRingDark
-    val shape = RoundedCornerShape(if (isRingDark) 10.dp else 6.dp)
+    val isNightSpec = Obs.isNightSpec
+    val shape = RoundedCornerShape(if (isNightSpec) 10.dp else 6.dp)
     val bg = when {
-        active && isRingDark -> colors.accentAction
+        active && isNightSpec -> colors.accentAction
         active -> colors.ink
-        isRingDark -> colors.surfaceElevated
+        isNightSpec -> colors.surfaceElevated
         else -> colors.paper
     }
     val borderColor = when {
-        active && isRingDark -> colors.accentAction
+        active && isNightSpec -> colors.accentAction
         active -> colors.ink
         else -> colors.rule
     }
@@ -149,27 +175,62 @@ private fun SectionChip(text: String, active: Boolean, onClick: () -> Unit) {
             .padding(horizontal = 12.dp, vertical = 6.dp),
         fontFamily = Obs.mono,
         fontSize = 12.sp,
-        fontWeight = if (active) (if (isRingDark) FontWeight.SemiBold else FontWeight.Medium) else FontWeight.Normal,
+        fontWeight = if (active) (if (isNightSpec) FontWeight.SemiBold else FontWeight.Medium) else FontWeight.Normal,
         color = if (active) colors.paper else colors.ink2,
     )
 }
 
 /**
+ * Compact provenance badge (`Sensor`, `Derived`, `Estimate`, `Uncalibrated`) indicating
+ * how directly a widget's numbers come from ring hardware.
+ */
+@Composable
+fun DataTrustPill(
+    trustLevel: DataTrustLevel,
+    modifier: Modifier = Modifier,
+) {
+    val colors = Obs.colors
+    val isNightSpec = Obs.isNightSpec
+    val accent = when (trustLevel) {
+        DataTrustLevel.SENSOR -> colors.good
+        DataTrustLevel.DERIVED -> if (isNightSpec) colors.muted else colors.ink2
+        DataTrustLevel.ESTIMATE -> colors.bad
+        DataTrustLevel.UNCALIBRATED -> colors.alert
+    }
+    val shape = RoundedCornerShape(if (isNightSpec) 6.dp else 5.dp)
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(accent.copy(alpha = if (isNightSpec) 0.16f else 0.08f))
+            .border(BorderStroke(0.75.dp, accent.copy(alpha = if (isNightSpec) 0.45f else 0.32f)), shape)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(5.dp)
+                .background(accent, CircleShape),
+        )
+        Text(
+            text = trustLevel.badgeLabel,
+            fontFamily = Obs.mono,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = accent,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+/**
  * The single card frame used by every Data tab and Dashboard card.
  *
- * Passing [citation] (or explicit [citations]) automatically resolves verified study references
- * through [CitationRegistry] and renders tappable PDF, arXiv, PMC, Wikipedia, and PubMed badges
- * in the footer plus full bibliography rows inside the collapsible details drawer.
- *
- * @param title Short name of the card (2 to 4 words).
- * @param question The one question this card answers, in plain English.
- * @param state [CardState.Ready] draws [content]; [CardState.NeedsData] draws a progress
- *   note instead, so a card never renders a chart from too little data.
- * @param source Where the numbers come from (fields, ring tags), shown in the about panel.
- * @param method How it is computed, shown in the about panel.
- * @param citation Optional published method reference string (e.g. `"Plews 2013 · Buchheit 2014"`).
- * @param citations Optional explicit verified [CitationRef] entries merged with [citation].
- * @param headline Optional big number shown top right when ready, e.g. "62 bpm".
+ * Automatically resolves [WidgetPlainMetadata] from [WidgetGuideRegistry] (when [widgetId] or
+ * [LocalActiveWidgetId] is present), renders a [DataTrustPill], smoothly expands plain-English
+ * `"what this means"` + `"how this works"` provenance and tappable study citations, and opens
+ * [AllTimeGraphDialog] whenever [allTimeSeries] or [WidgetGuideRegistry.inspectorFor] is available.
  */
 @Composable
 fun DomainCard(
@@ -183,18 +244,51 @@ fun DomainCard(
     citations: List<CitationRef> = emptyList(),
     headline: String? = null,
     allTimeSeries: AllTimeSeriesData? = null,
+    widgetId: String? = null,
+    trustLevel: DataTrustLevel? = null,
+    trustNote: String? = null,
+    whatItMeans: String? = null,
+    whatMovesIt: String? = null,
     content: @Composable () -> Unit,
 ) {
     val colors = Obs.colors
-    val isRingDark = Obs.isRingDark
+    val isNightSpec = Obs.isNightSpec
+    val activeWidgetId = widgetId ?: LocalActiveWidgetId.current
+    val activeCtx = LocalActiveCardContext.current
+
+    val guide = remember(activeWidgetId, title) {
+        WidgetGuideRegistry.lookup(activeWidgetId) ?: WidgetGuideRegistry.lookupByTitle(title)
+    }
+    val effectiveTrust = trustLevel ?: guide?.trustLevel
+    val effectiveTrustNote = trustNote ?: guide?.trustNote
+    val effectiveWhatItMeans = whatItMeans ?: guide?.whatItMeans
+    val effectiveWhatMovesIt = whatMovesIt ?: guide?.whatMovesIt
+
     var aboutOpen by remember { mutableStateOf(false) }
     var allTimeOpen by remember { mutableStateOf(false) }
-    val resolvedCitations = remember(citation, citations) {
-        (CitationRegistry.resolveAll(citation) + citations).distinctBy { it.key }
+
+    val resolvedCitations = remember(citation, citations, guide) {
+        val fromGuide = guide?.citationKeys
+            ?.takeIf { it.isNotEmpty() }
+            ?.flatMap { CitationRegistry.resolveAll(it) }
+            .orEmpty()
+        (CitationRegistry.resolveAll(citation) + citations + fromGuide).distinctBy { it.key }
     }
-    val hasAllTime = remember(allTimeSeries, state) {
-        state is CardState.Ready && allTimeSeries != null && allTimeSeries.points.any { it.value.isFinite() }
+
+    val effectiveInspector = remember(allTimeSeries, activeWidgetId, activeCtx) {
+        allTimeSeries ?: if (activeWidgetId != null && activeCtx != null) {
+            WidgetGuideRegistry.inspectorFor(activeWidgetId, activeCtx)
+        } else {
+            null
+        }
     }
+    val hasSeriesPoints = remember(effectiveInspector) {
+        effectiveInspector?.points?.any { it.value.isFinite() } == true
+    }
+    val hasDetailRows = remember(effectiveInspector) {
+        effectiveInspector?.detailRows?.isNotEmpty() == true
+    }
+    val hasInspector = (state is CardState.Ready && hasSeriesPoints) || hasDetailRows
 
     Column(
         modifier
@@ -204,11 +298,23 @@ fun DomainCard(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(title, fontFamily = Obs.serif, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = colors.ink)
-                Text(question, fontFamily = Obs.prose, fontSize = 12.sp, lineHeight = 16.sp, color = colors.ink2)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = title,
+                    fontFamily = if (isNightSpec) Obs.prose else Obs.serif,
+                    fontSize = 17.sp,
+                    fontWeight = if (isNightSpec) FontWeight.SemiBold else FontWeight.Medium,
+                    color = colors.ink,
+                )
+                Text(
+                    text = question,
+                    fontFamily = Obs.prose,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = colors.ink2,
+                )
             }
-            if ((headline != null && state is CardState.Ready) || hasAllTime) {
+            if ((headline != null && state is CardState.Ready) || hasInspector) {
                 Column(
                     modifier = Modifier.padding(start = 10.dp),
                     horizontalAlignment = Alignment.End,
@@ -224,15 +330,16 @@ fun DomainCard(
                             style = TextStyle(fontFeatureSettings = "tnum"),
                         )
                     }
-                    if (hasAllTime) {
-                        val pillShape = RoundedCornerShape(if (isRingDark) 8.dp else 6.dp)
+                    if (hasInspector) {
+                        val pillShape = RoundedCornerShape(if (isNightSpec) 8.dp else 6.dp)
+                        val inspectorLabel = if (hasSeriesPoints) "↗ All time" else "↗ Full data"
                         Text(
-                            text = "↗ All time",
+                            text = inspectorLabel,
                             modifier = Modifier
                                 .clip(pillShape)
-                                .background(if (isRingDark) colors.surfaceElevated else colors.paper)
+                                .background(if (isNightSpec) colors.surfaceElevated else colors.paper)
                                 .border(
-                                    BorderStroke(0.8.dp, if (isRingDark) colors.borderGlow else colors.rule),
+                                    BorderStroke(0.8.dp, if (isNightSpec) colors.borderGlow else colors.rule),
                                     pillShape,
                                 )
                                 .clickable(role = Role.Button) { allTimeOpen = true }
@@ -251,7 +358,7 @@ fun DomainCard(
 
         when (state) {
             is CardState.Ready -> {
-                if (hasAllTime) {
+                if (hasInspector) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -271,13 +378,21 @@ fun DomainCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                val expandPrompt = when {
+                    aboutOpen -> "hide details"
+                    effectiveWhatItMeans != null || effectiveWhatMovesIt != null -> "what this means"
+                    else -> "how this works"
+                }
                 Text(
-                    if (aboutOpen) "hide details" else "how this works",
+                    text = expandPrompt,
                     modifier = Modifier.clickable { aboutOpen = !aboutOpen },
                     fontFamily = Obs.mono,
                     fontSize = 11.sp,
                     color = colors.link,
                 )
+                if (effectiveTrust != null) {
+                    DataTrustPill(trustLevel = effectiveTrust)
+                }
                 if (resolvedCitations.isEmpty() && citation != null) {
                     ObsTag(citation)
                 }
@@ -289,6 +404,17 @@ fun DomainCard(
 
         if (aboutOpen) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                effectiveWhatItMeans?.takeIf { it.isNotBlank() }?.let {
+                    AboutLine("what this means", it)
+                }
+                effectiveWhatMovesIt?.takeIf { it.isNotBlank() }?.let {
+                    AboutLine("what moves it", it)
+                }
+                if (effectiveTrust != null) {
+                    val trustDescription = effectiveTrustNote?.takeIf { it.isNotBlank() }
+                        ?: effectiveTrust.shortMeaning
+                    AboutLine("data trust (${effectiveTrust.badgeLabel.lowercase()})", trustDescription)
+                }
                 AboutLine("source", source)
                 AboutLine("method", method)
                 if (resolvedCitations.isNotEmpty()) {
@@ -298,9 +424,9 @@ fun DomainCard(
         }
     }
 
-    if (allTimeOpen && allTimeSeries != null) {
+    if (allTimeOpen && effectiveInspector != null) {
         AllTimeGraphDialog(
-            data = allTimeSeries,
+            data = effectiveInspector,
             onDismiss = { allTimeOpen = false },
         )
     }
@@ -308,7 +434,6 @@ fun DomainCard(
 
 /**
  * Horizontal row of tappable source badges (PDF, arXiv, PMC, Wikipedia `W`, PubMed `PM`).
- * Reusable anywhere a citation string or list of [CitationRef]s is shown.
  */
 @Composable
 fun CitationBadgeRow(
@@ -352,17 +477,17 @@ private fun CitationBadgeChip(
     onClick: () -> Unit,
 ) {
     val colors = Obs.colors
-    val isRingDark = Obs.isRingDark
-    val shape = RoundedCornerShape(if (isRingDark) 6.dp else 5.dp)
+    val isNightSpec = Obs.isNightSpec
+    val shape = RoundedCornerShape(if (isNightSpec) 6.dp else 5.dp)
     val accent = citationAccentColor(ref.kind)
     Row(
         modifier = Modifier
             .clip(shape)
-            .background(accent.copy(alpha = if (isRingDark) 0.15f else 0.06f))
+            .background(accent.copy(alpha = if (isNightSpec) 0.15f else 0.06f))
             .border(
                 BorderStroke(
-                    if (isRingDark) 0.8.dp else 0.75.dp,
-                    if (isRingDark) accent.copy(alpha = 0.35f) else colors.rule,
+                    if (isNightSpec) 0.8.dp else 0.75.dp,
+                    if (isNightSpec) accent.copy(alpha = 0.35f) else colors.rule,
                 ),
                 shape,
             )
@@ -396,9 +521,9 @@ private fun CitationBadgeChip(
 }
 
 @Composable
-private fun CitationReferenceList(refs: List<CitationRef>) {
+fun CitationReferenceList(refs: List<CitationRef>) {
     val colors = Obs.colors
-    val isRingDark = Obs.isRingDark
+    val isNightSpec = Obs.isNightSpec
     val context = LocalContext.current
     val citationOpener = LocalCitationOpener.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -413,9 +538,9 @@ private fun CitationReferenceList(refs: List<CitationRef>) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(if (isRingDark) 8.dp else 6.dp))
-                    .background(if (isRingDark) colors.surfaceElevated else colors.ink.copy(alpha = 0.025f))
-                    .border(BorderStroke(0.5.dp, colors.rule), RoundedCornerShape(if (isRingDark) 8.dp else 6.dp))
+                    .clip(RoundedCornerShape(if (isNightSpec) 8.dp else 6.dp))
+                    .background(if (isNightSpec) colors.surfaceElevated else colors.ink.copy(alpha = 0.025f))
+                    .border(BorderStroke(0.5.dp, colors.rule), RoundedCornerShape(if (isNightSpec) 8.dp else 6.dp))
                     .padding(horizontal = 10.dp, vertical = 7.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
@@ -436,7 +561,7 @@ private fun CitationReferenceList(refs: List<CitationRef>) {
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
-                            .background(accent.copy(alpha = if (isRingDark) 0.16f else 0.08f))
+                            .background(accent.copy(alpha = if (isNightSpec) 0.16f else 0.08f))
                             .clickable(role = Role.Button) { citationOpener(context, ref) }
                             .padding(horizontal = 6.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -488,14 +613,6 @@ private fun citationAccentColor(kind: CitationSourceKind): Color {
     }
 }
 
-/**
- * Hand-drawn minimal Quiet Ink source emblem (13dp):
- * - PDF: folded-corner document icon
- * - arXiv: crossed chi (χ) emblem
- * - PMC: open full-text journal icon
- * - Wikipedia: serif "W" inside hairline circle
- * - PubMed: compact "PM" monogram
- */
 @Composable
 private fun CitationSourceGlyph(
     kind: CitationSourceKind,
@@ -570,7 +687,6 @@ private fun CitationSourceGlyph(
                 val w = size.width
                 val h = size.height
                 val strokePx = 1.35.dp.toPx()
-                // Stylized arXiv crossed χ emblem
                 drawLine(tint, Offset(w * 0.18f, h * 0.14f), Offset(w * 0.82f, h * 0.86f), strokePx, StrokeCap.Round)
                 drawLine(tint, Offset(w * 0.82f, h * 0.14f), Offset(w * 0.18f, h * 0.86f), strokePx, StrokeCap.Round)
                 drawCircle(tint, radius = 1.1.dp.toPx(), center = Offset(w * 0.5f, h * 0.5f))
@@ -583,7 +699,6 @@ private fun CitationSourceGlyph(
                 val h = size.height
                 val strokePx = 1.15.dp.toPx()
                 val stroke = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                // Open journal / free full-text emblem
                 val leftPage = Path().apply {
                     moveTo(w * 0.50f, h * 0.24f)
                     lineTo(w * 0.12f, h * 0.16f)
@@ -629,7 +744,7 @@ private fun AboutLine(label: String, text: String) {
 @Composable
 private fun NeedsDataNote(state: CardState.NeedsData) {
     val colors = Obs.colors
-    val isRingDark = Obs.isRingDark
+    val isNightSpec = Obs.isNightSpec
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             "Needs ${state.remaining} more ${state.what} (${state.have}/${state.need}).",
@@ -642,7 +757,7 @@ private fun NeedsDataNote(state: CardState.NeedsData) {
                 .fillMaxWidth()
                 .height(4.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(if (isRingDark) colors.surfaceElevated else colors.rule),
+                .background(if (isNightSpec) colors.surfaceElevated else colors.rule),
         ) {
             Box(
                 Modifier

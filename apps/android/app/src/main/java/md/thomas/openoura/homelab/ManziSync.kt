@@ -4,7 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.database.sqlite.SQLiteDatabase
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import md.thomas.openoura.ble.SyncEngine
 import md.thomas.openoura.data.Profile
 import md.thomas.openoura.data.SummaryJson
@@ -24,6 +27,7 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.net.URLEncoder
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -41,6 +45,25 @@ data class HubTransferSummary(
     val events: Long? = null,
     val error: String? = null,
 )
+
+/**
+ * One cited research paper entry returned by `GET /api/papers` on the Manzi hub.
+ */
+@Serializable
+data class HubPaperEntry(
+    val key: String,
+    val status: String,
+    val filename: String? = null,
+    val path: String? = null,
+    val pdfUrl: String? = null,
+    val title: String? = null,
+) {
+    val isOpenPdf: Boolean
+        get() = status.equals("open_pdf", ignoreCase = true) && !filename.isNullOrBlank()
+
+    val isPubmedAbstractOnly: Boolean
+        get() = status.equals("pubmed_abstract_only", ignoreCase = true)
+}
 
 @Serializable
 private data class RingKeyWire(
@@ -87,11 +110,23 @@ object ManziSync {
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 30_000
     private const val SQLITE_HEADER_MIN_BYTES = 100
+    private const val PDF_HEADER_MIN_BYTES = 32
+    private const val MAX_PDF_BYTES = 48L * 1024L * 1024L
+    private const val PAPERS_CACHE_TTL_MS = 15L * 60L * 1000L
+    private const val PAPERS_INDEX_CACHE_FILE = "papers-index-cache.json"
     private const val IO_BUFFER_BYTES = 8 * 1024
-    private const val MAX_JSON_RESPONSE_BYTES = 256 * 1024
+    private const val MAX_JSON_RESPONSE_BYTES = 512 * 1024
 
     private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
+    private val PDF_MAGIC = "%PDF-".toByteArray(Charsets.US_ASCII)
     private val dbTransferInFlight = AtomicBoolean(false)
+    private val papersLock = Any()
+    @Volatile
+    private var cachedPapersByNormKey: Map<String, HubPaperEntry>? = null
+    @Volatile
+    private var cachedPapersAtMs: Long = 0L
+    @Volatile
+    private var cachedPapersHubUrl: String? = null
 
     // ── Preferences ───────────────────────────────────────────────────────────
 
@@ -267,6 +302,117 @@ object ManziSync {
         )
     } catch (_: Exception) {
         HubTransferSummary(ok = false, bytes = 0L, events = null, error = "invalid hub JSON response")
+    }
+
+    /** True iff [bytes] has at least 32 bytes and begins with the 5-byte `%PDF-` magic header. */
+    fun isValidPdfHeader(bytes: ByteArray): Boolean {
+        if (bytes.size < PDF_HEADER_MIN_BYTES) return false
+        for (i in PDF_MAGIC.indices) {
+            if (bytes[i] != PDF_MAGIC[i]) return false
+        }
+        return true
+    }
+
+    /** Normalizes a citation key (`"Plews 2013"`) for case-insensitive lookup against `/api/papers`. */
+    fun normalizePaperKey(raw: String): String =
+        raw.trim().lowercase(Locale.US).replace(Regex("\\s+"), " ")
+
+    /** Sanitizes an arbitrary paper key or filename into a safe single-segment `.pdf` cache filename. */
+    fun sanitizePaperFilename(raw: String): String? {
+        val base = File(raw.trim()).name
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .trim('_', '.')
+        if (base.isEmpty()) return null
+        val withExt = if (base.lowercase(Locale.US).endsWith(".pdf")) base else "$base.pdf"
+        return withExt.take(120)
+    }
+
+    /**
+     * Parses `GET /api/papers` payloads cleanly across array, `{"papers":[...]}`, and
+     * `{"papers":{"Key":{...}}}` wire formats. Keys in the returned map are normalized via
+     * [normalizePaperKey].
+     */
+    fun parsePapersIndex(json: String): Map<String, HubPaperEntry> {
+        val trimmed = json.trim()
+        if (trimmed.isEmpty()) return emptyMap()
+        val root = try {
+            SummaryJson.parseToJsonElement(trimmed)
+        } catch (_: Exception) {
+            return emptyMap()
+        }
+        val out = LinkedHashMap<String, HubPaperEntry>()
+
+        fun putEntry(fallbackKey: String?, obj: JsonObject) {
+            val rawKey = obj.str("key")
+                ?: obj.str("citation_key")
+                ?: obj.str("citationKey")
+                ?: obj.str("id")
+                ?: fallbackKey
+                ?: return
+            val cleanKey = rawKey.trim().takeIf { it.isNotEmpty() } ?: return
+            val rawFile = obj.str("filename")
+                ?: obj.str("file")
+                ?: obj.str("pdf_filename")
+                ?: obj.str("pdfFilename")
+            val safeFile = rawFile?.let(::sanitizePaperFilename)
+            val rawStatus = obj.str("status")
+                ?: obj.str("access")
+                ?: obj.str("kind")
+                ?: if (safeFile != null) "open_pdf" else "unknown"
+            val entry = HubPaperEntry(
+                key = cleanKey,
+                status = rawStatus.trim(),
+                filename = safeFile,
+                path = obj.str("path")?.trim()?.takeIf { it.startsWith("/") },
+                pdfUrl = (obj.str("pdf_url") ?: obj.str("pdfUrl") ?: obj.str("download_url") ?: obj.str("url"))
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() },
+                title = obj.str("title")?.trim()?.takeIf { it.isNotEmpty() },
+            )
+            out[normalizePaperKey(cleanKey)] = entry
+        }
+
+        fun ingestElement(el: JsonElement) {
+            when (el) {
+                is JsonArray -> {
+                    for (item in el) {
+                        if (item is JsonObject) putEntry(null, item)
+                    }
+                }
+                is JsonObject -> {
+                    val nested = el["papers"] ?: el["items"] ?: el["entries"]
+                    if (nested != null) {
+                        ingestElement(nested)
+                    } else if (el.containsKey("key") || el.containsKey("status") || el.containsKey("filename")) {
+                        putEntry(null, el)
+                    } else {
+                        for ((k, v) in el) {
+                            if (v is JsonObject) {
+                                putEntry(k, v)
+                            } else if (v is JsonPrimitive && v.isString) {
+                                val fileCandidate = sanitizePaperFilename(v.content)
+                                if (fileCandidate != null && v.content.lowercase(Locale.US).endsWith(".pdf")) {
+                                    out[normalizePaperKey(k)] = HubPaperEntry(
+                                        key = k,
+                                        status = "open_pdf",
+                                        filename = fileCandidate,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+
+        ingestElement(root)
+        return out
+    }
+
+    private fun JsonObject.str(field: String): String? {
+        val prim = this[field] as? JsonPrimitive ?: return null
+        return if (prim.isString) prim.content else null
     }
 
     internal fun fmtBytes(bytes: Long): String = when {
@@ -482,6 +628,173 @@ object ManziSync {
         }
     }
 
+    /**
+     * Fetches and caches `GET $baseUrl/api/papers` (in memory + `cacheDir/papers/papers-index-cache.json`)
+     * using the configured hub URL and Keystore-backed HTTP Basic Auth credentials.
+     */
+    fun fetchPapersIndex(
+        context: Context,
+        forceRefresh: Boolean = false,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Map<String, HubPaperEntry> {
+        val baseUrl = normalizeAndValidateHubUrl(serverUrl(context)) ?: return emptyMap()
+        synchronized(papersLock) {
+            val mem = cachedPapersByNormKey
+            if (!forceRefresh && mem != null && cachedPapersHubUrl == baseUrl && nowMs - cachedPapersAtMs in 0 until PAPERS_CACHE_TTL_MS) {
+                return mem
+            }
+        }
+
+        val cacheDir = File(context.cacheDir, "papers")
+        val diskFile = File(cacheDir, PAPERS_INDEX_CACHE_FILE)
+        var conn: HttpURLConnection? = null
+        try {
+            conn = openConnection(context, "$baseUrl/api/papers", "GET")
+            if (conn.responseCode in 200..299) {
+                val body = readBodyUtf8(conn)
+                val parsed = parsePapersIndex(body)
+                if (parsed.isNotEmpty()) {
+                    runCatching {
+                        if (!cacheDir.exists()) cacheDir.mkdirs()
+                        diskFile.writeText(body, Charsets.UTF_8)
+                    }
+                }
+                synchronized(papersLock) {
+                    cachedPapersByNormKey = parsed
+                    cachedPapersAtMs = nowMs
+                    cachedPapersHubUrl = baseUrl
+                }
+                return parsed
+            }
+        } catch (t: Throwable) {
+            Diagnostics.log(TAG, "papers index fetch skipped: ${t.message ?: t.javaClass.simpleName}")
+        } finally {
+            conn?.disconnect()
+        }
+
+        // Offline fallback to cached disk index when available.
+        val fromDisk = runCatching {
+            if (diskFile.isFile && diskFile.length() in 2..MAX_JSON_RESPONSE_BYTES.toLong()) {
+                parsePapersIndex(diskFile.readText(Charsets.UTF_8))
+            } else {
+                emptyMap()
+            }
+        }.getOrDefault(emptyMap())
+
+        if (fromDisk.isNotEmpty()) {
+            synchronized(papersLock) {
+                cachedPapersByNormKey = fromDisk
+                cachedPapersAtMs = nowMs
+                cachedPapersHubUrl = baseUrl
+            }
+        }
+        return fromDisk
+    }
+
+    fun lookupCachedPaper(
+        context: Context,
+        citationKey: String,
+    ): HubPaperEntry? {
+        val index = fetchPapersIndex(context, forceRefresh = false)
+        return index[normalizePaperKey(citationKey)]
+    }
+
+    /**
+     * Streams an `"open_pdf"` paper from the Manzi hub into [destFile], verifying the `%PDF-`
+     * magic header before atomically replacing [destFile].
+     */
+    fun downloadPaperPdf(
+        context: Context,
+        entry: HubPaperEntry,
+        destFile: File,
+    ): Result<File> {
+        val baseUrl = normalizeAndValidateHubUrl(serverUrl(context))
+            ?: return Result.failure(IllegalStateException("invalid hub URL"))
+        val filename = entry.filename?.let(::sanitizePaperFilename)
+            ?: return Result.failure(IllegalStateException("paper entry has no PDF filename"))
+        val encodedName = URLEncoder.encode(filename, Charsets.UTF_8.name()).replace("+", "%20")
+
+        val candidates = LinkedHashSet<String>()
+        entry.pdfUrl?.let { rawUrl ->
+            if (rawUrl.startsWith("/")) {
+                candidates.add("$baseUrl$rawUrl")
+            } else {
+                normalizeAndValidateHubUrl(rawUrl)?.let { candidates.add(it) }
+            }
+        }
+        entry.path?.takeIf { it.startsWith("/") }?.let { candidates.add("$baseUrl$it") }
+        candidates.add("$baseUrl/api/papers/$encodedName")
+        candidates.add("$baseUrl/api/papers/file/$encodedName")
+        candidates.add("$baseUrl/papers/$encodedName")
+
+        val parent = destFile.parentFile
+        if (parent != null && !parent.exists()) parent.mkdirs()
+        val tmp = File(parent ?: context.cacheDir, "${destFile.name}.download.tmp")
+
+        for (candidateUrl in candidates) {
+            var conn: HttpURLConnection? = null
+            try {
+                if (tmp.exists()) tmp.delete()
+                val sameOrigin = candidateUrl.startsWith("$baseUrl/")
+                conn = if (sameOrigin) {
+                    openConnection(context, candidateUrl, "GET")
+                } else {
+                    (URL(candidateUrl).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        instanceFollowRedirects = false
+                        connectTimeout = CONNECT_TIMEOUT_MS
+                        readTimeout = READ_TIMEOUT_MS
+                        useCaches = false
+                    }
+                }
+                if (conn.responseCode in 200..299) {
+                    var written = 0L
+                    conn.inputStream.use { input ->
+                        FileOutputStream(tmp).use { output ->
+                            val buf = ByteArray(IO_BUFFER_BYTES)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n <= 0) break
+                                written += n
+                                if (written > MAX_PDF_BYTES) {
+                                    throw IllegalStateException("PDF exceeds 48 MB safety ceiling")
+                                }
+                                output.write(buf, 0, n)
+                            }
+                            output.flush()
+                        }
+                    }
+                    val head = readPrefixBytes(tmp, PDF_HEADER_MIN_BYTES)
+                    if (isValidPdfHeader(head)) {
+                        atomicReplace(tmp, destFile)
+                        return Result.success(destFile)
+                    }
+                }
+            } catch (_: Throwable) {
+                // Try next candidate route on the hub.
+            } finally {
+                conn?.disconnect()
+                if (tmp.exists()) runCatching { tmp.delete() }
+            }
+        }
+        return Result.failure(IllegalStateException("PDF unavailable on hub for ${entry.key}"))
+    }
+
+    internal fun readPrefixBytes(file: File, count: Int): ByteArray {
+        if (!file.isFile || file.length() <= 0L || count <= 0) return ByteArray(0)
+        val target = minOf(file.length(), count.toLong()).toInt()
+        val buf = ByteArray(target)
+        var offset = 0
+        FileInputStream(file).use { input ->
+            while (offset < target) {
+                val n = input.read(buf, offset, target - offset)
+                if (n <= 0) break
+                offset += n
+            }
+        }
+        return if (offset == target) buf else buf.copyOf(offset)
+    }
+
     // ── Internal helpers ──────────────────────────────────────────────────────
 
     private fun openConnection(context: Context, url: String, method: String): HttpURLConnection =
@@ -665,3 +978,5 @@ fun normalizeAndValidateHubUrl(raw: String): String? = ManziSync.normalizeAndVal
 fun isValidSqliteHeader(bytes: ByteArray): Boolean = ManziSync.isValidSqliteHeader(bytes)
 fun parseRingKeyResponse(json: String): String? = ManziSync.parseRingKeyResponse(json)
 fun parseHubImportResponse(json: String): HubTransferSummary = ManziSync.parseHubImportResponse(json)
+fun isValidPdfHeader(bytes: ByteArray): Boolean = ManziSync.isValidPdfHeader(bytes)
+fun parsePapersIndex(json: String): Map<String, HubPaperEntry> = ManziSync.parsePapersIndex(json)

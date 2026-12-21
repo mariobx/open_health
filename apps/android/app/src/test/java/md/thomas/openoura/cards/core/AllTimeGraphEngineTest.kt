@@ -162,7 +162,6 @@ class AllTimeGraphEngineTest {
         assertTrue("Expected > 200 points for 10y series, got ${downsampled.size}", downsampled.size >= 200)
         assertTrue(downsampled.all { it.value.isFinite() })
 
-        // Chronological order strictly preserved.
         for (i in 1 until downsampled.size) {
             assertTrue(
                 "Out of order at $i: ${downsampled[i - 1].day} vs ${downsampled[i].day}",
@@ -170,7 +169,6 @@ class AllTimeGraphEngineTest {
             )
         }
 
-        // Exact endpoints and exact global min/max spike & valley preserved.
         assertEquals(tenYears.first(), downsampled.first())
         assertEquals(tenYears.last(), downsampled.last())
         assertTrue("Global peak missing from downsampled output", downsampled.any { it == tenYears[peakIndex] })
@@ -193,5 +191,37 @@ class AllTimeGraphEngineTest {
         val all = AllTimeGraphEngine.slice(gapped, AllTimeRange.ALL)!!
         assertEquals(3, all.visible.size)
         assertEquals("2025-01-01", all.startDay)
+    }
+
+    @Test
+    fun `deltaVsAverage computes positive, negative, zero, and non-finite cases safely`() {
+        val above = AllTimeGraphEngine.deltaVsAverage(value = 66.0, mean = 60.0)
+        assertEquals(6.0, above.deltaAbs, 1e-6)
+        assertEquals(10.0, above.deltaPct!!, 1e-6)
+        assertEquals("+10.0% above avg", above.summaryText)
+        assertEquals("+10.0%", above.shortPctText)
+        assertEquals(1, above.direction)
+
+        val below = AllTimeGraphEngine.deltaVsAverage(value = 45.0, mean = 60.0)
+        assertEquals(-15.0, below.deltaAbs, 1e-6)
+        assertEquals(-25.0, below.deltaPct!!, 1e-6)
+        assertEquals("-25.0% below avg", below.summaryText)
+        assertEquals("-25.0%", below.shortPctText)
+        assertEquals(-1, below.direction)
+
+        val exact = AllTimeGraphEngine.deltaVsAverage(value = 60.0, mean = 60.0)
+        assertEquals(0.0, exact.deltaAbs, 1e-6)
+        assertEquals("At avg", exact.summaryText)
+        assertEquals("0.0%", exact.shortPctText)
+        assertEquals(0, exact.direction)
+
+        val zeroMean = AllTimeGraphEngine.deltaVsAverage(value = 2.5, mean = 0.0, decimals = 1)
+        assertNull(zeroMean.deltaPct)
+        assertEquals("+2.5 above avg", zeroMean.summaryText)
+        assertEquals(1, zeroMean.direction)
+
+        val nanCase = AllTimeGraphEngine.deltaVsAverage(value = Double.NaN, mean = 50.0)
+        assertEquals("At avg", nanCase.summaryText)
+        assertTrue(nanCase.deltaAbs.isFinite())
     }
 }
