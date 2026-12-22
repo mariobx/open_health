@@ -61,9 +61,9 @@ impl Resolution {
             Self::Raw
         } else if span_seconds <= 14 * 86_400 {
             Self::Min5
-        } else if span_seconds <= 45 * 86_400 {
+        } else if span_seconds <= 90 * 86_400 {
             Self::Min15
-        } else if span_seconds <= 180 * 86_400 {
+        } else if span_seconds <= 370 * 86_400 {
             Self::Hour1
         } else {
             Self::Day1
@@ -386,6 +386,25 @@ fn compute_rmssd_ms(ibis: &[f64]) -> Option<f64> {
     Some((sum_sq / n as f64).sqrt())
 }
 
+fn earliest_dated_unix(conn: &Connection, clock: &RingClock) -> Option<i64> {
+    let mut s = conn
+        .prepare(
+            "SELECT ring_timestamp, captured_unix FROM events WHERE tag IN (66, 133, 93, 97, 71) ORDER BY captured_unix, id",
+        )
+        .ok()?;
+    let mut min_u = f64::INFINITY;
+    let iter = s
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))
+        .ok()?;
+    for item in iter.flatten() {
+        let res = clock.resolve(item.0, item.1);
+        if res.source.is_dated() && res.unix.is_finite() && res.unix > 0.0 {
+            min_u = min_u.min(res.unix);
+        }
+    }
+    min_u.is_finite().then(|| min_u.floor() as i64)
+}
+
 /// Return catalog of all raw biometric event streams, total counts, and full time span.
 pub fn catalog(db: &Path, tz: &TimeZoneSpec) -> Result<Value> {
     let conn = open_ro(db)?;
@@ -474,7 +493,7 @@ fn native_cadence(tag: i64) -> &'static str {
 pub fn query_range(db: &Path, req: &BiometricsRequest) -> Result<Value> {
     let conn = open_ro(db)?;
     let (clock, empty) = build_clock_from_anchors(&conn)?;
-    let max_points = req.max_points.clamp(100, 4000);
+    let max_points = req.max_points.clamp(100, 20_000);
     let mut metrics: Vec<String> = req
         .metrics
         .iter()
@@ -492,17 +511,26 @@ pub fn query_range(db: &Path, req: &BiometricsRequest) -> Result<Value> {
     } else {
         clock.latest_unix().max(0)
     };
+    let earliest_u = if empty {
+        0
+    } else {
+        earliest_dated_unix(&conn, &clock).unwrap_or(0)
+    };
     let end_u = req.end_unix.unwrap_or(latest_u);
-    let start_u = req.start_unix.unwrap_or_else(|| {
-        if end_u > 0 {
-            end_u.saturating_sub(30 * 86_400)
-        } else {
-            0
-        }
-    });
-    let span_s = (end_u - start_u).max(1);
+    let start_u = req.start_unix.unwrap_or(earliest_u);
+    let effective_start = if earliest_u > 0 {
+        start_u.max(earliest_u)
+    } else {
+        start_u
+    };
+    let effective_end = if latest_u > 0 {
+        end_u.min(latest_u)
+    } else {
+        end_u
+    };
+    let effective_span_s = (effective_end - effective_start).max(1);
     let resolved_res = if req.resolution == Resolution::Auto {
-        Resolution::select_for_span(span_s)
+        Resolution::select_for_span(effective_span_s)
     } else {
         req.resolution
     };
@@ -1056,8 +1084,77 @@ mod tests {
         assert_eq!(Resolution::select_for_span(24 * 3600), Resolution::Raw);
         assert_eq!(Resolution::select_for_span(7 * 86_400), Resolution::Min5);
         assert_eq!(Resolution::select_for_span(30 * 86_400), Resolution::Min15);
-        assert_eq!(Resolution::select_for_span(90 * 86_400), Resolution::Hour1);
-        assert_eq!(Resolution::select_for_span(365 * 86_400), Resolution::Day1);
+        assert_eq!(Resolution::select_for_span(90 * 86_400), Resolution::Min15);
+        assert_eq!(Resolution::select_for_span(365 * 86_400), Resolution::Hour1);
+        assert_eq!(Resolution::select_for_span(800 * 86_400), Resolution::Day1);
+    }
+
+    #[test]
+    fn query_range_without_start_uses_true_earliest_and_actual_span() {
+        let dir = std::env::temp_dir().join(format!("oura-bio-span-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("oura.db");
+        let _ = std::fs::remove_file(&db);
+
+        let base_old = 1_760_000_000i64;
+        let base_new = base_old + 60 * 86_400; // 60 days later (> 30d)
+        {
+            let store = Store::open(db.to_str().unwrap()).unwrap();
+            let push = |tag: u8, name: &'static str, ds: i64, decoded: Value| {
+                store
+                    .insert_event(
+                        "S1",
+                        &RingEvent {
+                            tag,
+                            name,
+                            timestamp: ds as u32,
+                            body: vec![0; 4],
+                            decoded: Some(decoded),
+                        },
+                    )
+                    .unwrap();
+            };
+            push(0x42, "time_sync", 0, json!({ "unix_time": base_old }));
+            push(0x80, "green_ibi_quality_event", 36_000, json!({ "hr_bpm": [60], "quality": [1] }));
+            push(0x42, "time_sync", 60 * 86_400 * 10, json!({ "unix_time": base_new }));
+            push(0x80, "green_ibi_quality_event", 60 * 86_400 * 10 + 36_000, json!({ "hr_bpm": [72], "quality": [1] }));
+            push(0x42, "time_sync", 60 * 86_400 * 10 + 72_000, json!({ "unix_time": base_new + 7200 }));
+        }
+        let conn = Connection::open(&db).unwrap();
+        conn.execute("UPDATE events SET captured_unix = ?1", [base_new + 7200]).unwrap();
+        drop(conn);
+
+        // Request with start_unix: None must include the 60-day-old sample and select 15m (not 1d).
+        let out = query_range(
+            &db,
+            &BiometricsRequest {
+                start_unix: None,
+                end_unix: None,
+                tz: TimeZoneSpec::utc(),
+                metrics: vec!["hr".into()],
+                resolution: Resolution::Auto,
+                max_points: 1000,
+            },
+        )
+        .unwrap();
+        assert_eq!(out["resolution"], "15m");
+        assert_eq!(out["series"]["hr"]["native_count"], 2);
+
+        // Explicit 1-year start on a 60-day DB must clamp auto resolution to the actual 60d span (15m).
+        let clamped = query_range(
+            &db,
+            &BiometricsRequest {
+                start_unix: Some(base_new - 365 * 86_400),
+                end_unix: Some(base_new + 7200),
+                tz: TimeZoneSpec::utc(),
+                metrics: vec!["hr".into()],
+                resolution: Resolution::Auto,
+                max_points: 1000,
+            },
+        )
+        .unwrap();
+        assert_eq!(clamped["resolution"], "15m");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

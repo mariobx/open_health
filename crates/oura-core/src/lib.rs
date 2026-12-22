@@ -106,7 +106,7 @@ pub fn biometrics_range_json(
         tz,
         metrics,
         resolution: oura_summary::biometrics::Resolution::parse(&resolution),
-        max_points: max_points.clamp(100, 4000) as usize,
+        max_points: max_points.clamp(100, 20_000) as usize,
     };
     match oura_summary::biometrics::query_range(std::path::Path::new(&db_path), &req) {
         Ok(v) => v.to_string(),

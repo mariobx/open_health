@@ -2365,6 +2365,8 @@ document.addEventListener("visibilitychange", () => {
   const ctx = canvas.getContext("2d");
   const metricSel = document.getElementById("bio-metric");
   const resSel = document.getElementById("bio-res");
+  const trendSel = document.getElementById("bio-trend");
+  const zoomSel = document.getElementById("bio-zoom");
   const fromEl = document.getElementById("bio-from");
   const toEl = document.getElementById("bio-to");
   const resetBtn = document.getElementById("bio-reset");
@@ -2418,10 +2420,114 @@ document.addEventListener("visibilitychange", () => {
     fetchSeries();
   }
 
+  function percentile(sorted, p) {
+    if (!sorted.length) return 0;
+    if (sorted.length === 1) return sorted[0];
+    const idx = (p / 100) * (sorted.length - 1);
+    const lo = Math.floor(idx), hi = Math.ceil(idx);
+    return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
+  }
+
+  function recommendedWindow(res, count) {
+    const base = { raw: 25, "1m": 30, "5m": 12, "15m": 16, "1h": 24, "1d": 7 }[res] || 12;
+    return Math.max(3, Math.min(base, Math.max(3, Math.floor(count / 3))));
+  }
+
+  function computeTrendOverlay(pts, isBucket, mode, res) {
+    if (!pts.length || !mode || mode === "none") return null;
+    const ys = pts.map((p) => (isBucket ? p.median : p.v));
+    const ts = pts.map((p) => p.t);
+    const n = ys.length;
+    const w = Math.min(45, recommendedWindow(res, n));
+    const line = new Array(n).fill(null);
+    const lo = new Array(n).fill(null);
+    const hi = new Array(n).fill(null);
+    let slopePerWeek = null;
+
+    if (mode === "sma") {
+      let sum = 0;
+      for (let i = 0; i < n; i++) {
+        sum += ys[i];
+        if (i >= w) sum -= ys[i - w];
+        const cnt = Math.min(i + 1, w);
+        if (cnt >= Math.min(3, n)) line[i] = sum / cnt;
+      }
+    } else if (mode === "ema") {
+      const alpha = 2 / (w + 1);
+      let prev = ys[0];
+      line[0] = prev;
+      for (let i = 1; i < n; i++) {
+        prev = alpha * ys[i] + (1 - alpha) * prev;
+        line[i] = prev;
+      }
+    } else if (mode === "median" || mode === "iqr" || mode === "minmax") {
+      for (let i = 0; i < n; i++) {
+        const start = Math.max(0, i - w + 1);
+        const slice = ys.slice(start, i + 1).sort((a, b) => a - b);
+        if (slice.length < Math.min(3, n)) continue;
+        line[i] = percentile(slice, 50);
+        if (mode === "iqr") {
+          lo[i] = percentile(slice, 25);
+          hi[i] = percentile(slice, 75);
+        } else if (mode === "minmax") {
+          lo[i] = slice[0];
+          hi[i] = slice[slice.length - 1];
+        }
+      }
+    } else if (mode === "ols" && n >= 3) {
+      const t0 = ts[0];
+      const xs = ts.map((t) => (t - t0) / 86400);
+      const spanDays = xs[n - 1] - xs[0];
+      if (spanDays >= 0.25) {
+        const mx = xs.reduce((a, b) => a + b, 0) / n;
+        const my = ys.reduce((a, b) => a + b, 0) / n;
+        let num = 0, den = 0;
+        for (let i = 0; i < n; i++) {
+          const dx = xs[i] - mx;
+          num += dx * (ys[i] - my);
+          den += dx * dx;
+        }
+        if (den > 1e-9) {
+          const b = num / den;
+          const a = my - b * mx;
+          slopePerWeek = b * 7;
+          for (let i = 0; i < n; i++) line[i] = a + b * xs[i];
+        }
+      }
+    }
+    return { mode, line, lo, hi, slopePerWeek, window: w };
+  }
+
+  function renderStats(s, json, overlay) {
+    const x = s.stats;
+    statsEl.replaceChildren();
+    const addStat = (k, v) => {
+      const sp = document.createElement("span");
+      sp.textContent = `${k} `;
+      const b = document.createElement("b");
+      b.textContent = v;
+      sp.append(b);
+      statsEl.append(sp);
+    };
+    addStat("Res", s.resolution.toUpperCase());
+    addStat("Native pts", Number(s.native_count).toLocaleString());
+    if (x) {
+      addStat("Min", `${x.min} ${s.unit}`);
+      addStat("P25–P75", `${x.p25}–${x.p75}`);
+      addStat("Median", `${x.median} ${s.unit}`);
+      addStat("Max", `${x.max} ${s.unit}`);
+    }
+    if (overlay && overlay.slopePerWeek != null) {
+      const sign = overlay.slopePerWeek >= 0 ? "+" : "";
+      addStat("Slope", `${sign}${overlay.slopePerWeek.toFixed(2)} ${s.unit}/wk`);
+    }
+    noteEl.textContent = `${json.start_local} → ${json.end_local} (${json.tz_name})${s.decimated ? " · extreme-preserving decimation active" : ""} · Use Zoom to scroll dates without squishing, or drag to zoom.`;
+  }
+
   async function fetchSeries() {
     const m = metricSel.value;
     const res = resSel.value;
-    const q = new URLSearchParams({ metrics: m, resolution: res, max_points: "1500" });
+    const q = new URLSearchParams({ metrics: m, resolution: res, max_points: "10000" });
     if (st.startUnix) q.set("start", String(Math.floor(st.startUnix)));
     if (st.endUnix) q.set("end", String(Math.ceil(st.endUnix)));
     noteEl.textContent = "Loading lossless stream data…";
@@ -2457,49 +2563,50 @@ document.addEventListener("visibilitychange", () => {
           }
         }
       }
-      const x = s.stats;
-      statsEl.replaceChildren();
-      const addStat = (k, v) => {
-        const sp = document.createElement("span");
-        sp.textContent = `${k} `;
-        const b = document.createElement("b");
-        b.textContent = v;
-        sp.append(b);
-        statsEl.append(sp);
-      };
-      addStat("Res", s.resolution.toUpperCase());
-      addStat("Native pts", Number(s.native_count).toLocaleString());
-      if (x) {
-        addStat("Min", `${x.min} ${s.unit}`);
-        addStat("P25–P75", `${x.p25}–${x.p75}`);
-        addStat("Median", `${x.median} ${s.unit}`);
-        addStat("Max", `${x.max} ${s.unit}`);
-      }
-      noteEl.textContent = `${json.start_local} → ${json.end_local} (${json.tz_name})${s.decimated ? " · extreme-preserving decimation active" : ""} · Drag chart to zoom in.`;
-      draw();
+      const overlay = computeTrendOverlay(s.points, s.mode === "bucketed", trendSel?.value || "none", s.resolution);
+      renderStats(s, json, overlay);
+      draw(true);
     } catch {
       noteEl.textContent = "Could not load /api/biometrics.";
     }
   }
 
-  function draw() {
+  function draw(scrollToLatest = false) {
     const dpr = window.devicePixelRatio || 1;
-    const W = wrap.clientWidth || 800;
+    const m = metricSel.value;
+    const s = st.data?.series?.[m];
+    const viewW = wrap.clientWidth || 800;
     const H = wrap.clientHeight || 280;
+    let W = viewW;
+    if (s?.points?.length) {
+      const zVal = zoomSel?.value || "fit";
+      if (zVal !== "fit") {
+        const mult = parseFloat(zVal) || 1;
+        const pts0 = s.points;
+        const spanDays = Math.max((pts0[pts0.length - 1].t - pts0[0].t) / 86400, 0.25);
+        const pxPerDay = { raw: 420, "1m": 380, "5m": 260, "15m": 160, "1h": 90, "1d": 40 }[s.resolution] || 180;
+        W = Math.min(16000, Math.max(viewW, Math.round(spanDays * pxPerDay * mult)));
+      }
+    }
+    canvas.style.width = `${W}px`;
+    canvas.style.height = `${H}px`;
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
+    if (scrollToLatest && W > viewW) {
+      wrap.scrollLeft = W - viewW;
+    }
 
-    const m = metricSel.value;
-    const s = st.data?.series?.[m];
     if (!s || !s.points?.length) return;
     const pts = s.points;
     const isBucket = s.mode === "bucketed";
+    const overlay = computeTrendOverlay(pts, isBucket, trendSel?.value || "none", s.resolution);
     const cs = getComputedStyle(document.documentElement);
     const accent = cs.getPropertyValue("--accent").trim() || "#0d9488";
     const muted = cs.getPropertyValue("--muted").trim() || "#6a7078";
     const lineCol = cs.getPropertyValue("--line").trim() || "rgba(128,128,128,0.18)";
+    const trendCol = "#e6c27a";
 
     const padL = 52, padR = 16, padT = 16, padB = 28;
     const plotW = Math.max(10, W - padL - padR);
@@ -2514,7 +2621,7 @@ document.addEventListener("visibilitychange", () => {
     }
     const vPad = Math.max((maxV - minV) * 0.1, 0.5);
     minV -= vPad; maxV += vPad;
-    st.layout = { padL, padR, padT, padB, minT, maxT, minV, maxV };
+    st.layout = { padL, padR, padT, padB, minT, maxT, minV, maxV, W };
 
     const xOf = (t) => padL + ((t - minT) / (maxT - minT)) * plotW;
     const yOf = (v) => padT + (1 - (v - minV) / (maxV - minV)) * plotH;
@@ -2533,18 +2640,37 @@ document.addEventListener("visibilitychange", () => {
       ctx.fillText(Math.abs(val) >= 100 ? val.toFixed(0) : val.toFixed(1), padL - 6, y);
     }
 
-    // X ticks
+    // Local midnight day-boundary dividers & date ticks
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     const spanS = maxT - minT;
-    for (let i = 0; i <= 4; i++) {
-      const t = minT + (i / 4) * spanS;
-      const x = xOf(t);
-      const d = new Date(t * 1000);
-      const lbl = spanS <= 48 * 3600
-        ? `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
-        : `${d.getMonth() + 1}/${d.getDate()}`;
-      ctx.fillText(lbl, x, H - padB + 8);
+    if (W > viewW * 1.15 && spanS > 24 * 3600) {
+      const d = new Date(minT * 1000);
+      d.setHours(0, 0, 0, 0);
+      if (d.getTime() / 1000 < minT) d.setDate(d.getDate() + 1);
+      ctx.save();
+      ctx.setLineDash([3, 4]);
+      ctx.strokeStyle = lineCol;
+      ctx.fillStyle = muted;
+      while (d.getTime() / 1000 <= maxT) {
+        const dt = d.getTime() / 1000;
+        const x = xOf(dt);
+        ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, H - padB); ctx.stroke();
+        ctx.fillText(`${d.getMonth() + 1}/${d.getDate()}`, x, H - padB + 8);
+        d.setDate(d.getDate() + 1);
+      }
+      ctx.restore();
+    } else {
+      const tickCount = Math.max(4, Math.min(12, Math.floor(plotW / 120)));
+      for (let i = 0; i <= tickCount; i++) {
+        const t = minT + (i / tickCount) * spanS;
+        const x = xOf(t);
+        const d = new Date(t * 1000);
+        const lbl = spanS <= 48 * 3600
+          ? `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
+          : `${d.getMonth() + 1}/${d.getDate()}`;
+        ctx.fillText(lbl, x, H - padB + 8);
+      }
     }
 
     if (isBucket && pts.length > 1) {
@@ -2580,6 +2706,35 @@ document.addEventListener("visibilitychange", () => {
       }
     }
 
+    // Trend aggregation overlay (SMA / EMA / Median / IQR / Linear / MinMax)
+    if (overlay) {
+      const validBand = [];
+      for (let i = 0; i < pts.length; i++) {
+        if (overlay.lo[i] != null && overlay.hi[i] != null) validBand.push(i);
+      }
+      if (validBand.length >= 2) {
+        ctx.fillStyle = "rgba(230, 194, 122, 0.20)";
+        ctx.beginPath();
+        validBand.forEach((idx, k) => (k === 0 ? ctx.moveTo(xOf(pts[idx].t), yOf(overlay.hi[idx])) : ctx.lineTo(xOf(pts[idx].t), yOf(overlay.hi[idx]))));
+        for (let k = validBand.length - 1; k >= 0; k--) {
+          const idx = validBand[k];
+          ctx.lineTo(xOf(pts[idx].t), yOf(overlay.lo[idx]));
+        }
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.strokeStyle = trendCol;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < pts.length; i++) {
+        const val = overlay.line[i];
+        if (val == null) { started = false; continue; }
+        if (!started) { ctx.moveTo(xOf(pts[i].t), yOf(val)); started = true; }
+        else ctx.lineTo(xOf(pts[i].t), yOf(val));
+      }
+      ctx.stroke();
+    }
+
     // Hover crosshair
     if (st.hoverIdx != null && pts[st.hoverIdx]) {
       const p = pts[st.hoverIdx];
@@ -2599,9 +2754,9 @@ document.addEventListener("visibilitychange", () => {
     const m = metricSel.value;
     const pts = st.data?.series?.[m]?.points;
     if (!pts?.length) return null;
-    const { padL, padR, minT, maxT } = st.layout;
-    const W = wrap.clientWidth || 800;
-    const frac = Math.max(0, Math.min(1, (px - padL) / Math.max(1, W - padL - padR)));
+    const { padL, padR, minT, maxT, W } = st.layout;
+    const width = W || wrap.clientWidth || 800;
+    const frac = Math.max(0, Math.min(1, (px - padL) / Math.max(1, width - padL - padR)));
     const target = minT + frac * (maxT - minT);
     let best = 0, bestD = Infinity;
     for (let i = 0; i < pts.length; i++) {
@@ -2612,6 +2767,7 @@ document.addEventListener("visibilitychange", () => {
   }
 
   canvas.addEventListener("pointerdown", (e) => {
+    if (zoomSel?.value !== "fit") return;
     const rect = canvas.getBoundingClientRect();
     st.dragStartX = e.clientX - rect.left;
     st.dragCurX = st.dragStartX;
@@ -2637,19 +2793,21 @@ document.addEventListener("visibilitychange", () => {
       tipEl.textContent = s.mode === "bucketed"
         ? `${p.local}  med ${p.median} ${s.unit} (${p.min}–${p.max}, n=${p.count})`
         : `${p.local}  ${p.v} ${s.unit} [${p.source}]`;
-      const left = Math.min(Math.max(8, x + 12), Math.max(8, (wrap.clientWidth || 600) - 290));
+      const maxLeft = Math.max(8, wrap.scrollLeft + (wrap.clientWidth || 600) - 290);
+      const minLeft = Math.max(8, wrap.scrollLeft + 8);
+      const left = Math.min(Math.max(minLeft, x + 12), maxLeft);
       tipEl.style.left = `${left}px`;
     } else {
       tipEl.hidden = true;
     }
-    draw();
+    draw(false);
   });
   canvas.addEventListener("pointerup", () => {
     if (st.dragStartX != null && st.dragCurX != null && Math.abs(st.dragCurX - st.dragStartX) >= 18) {
-      const { padL, padR, minT, maxT } = st.layout;
-      const W = wrap.clientWidth || 800;
-      const f0 = Math.max(0, Math.min(1, (Math.min(st.dragStartX, st.dragCurX) - padL) / Math.max(1, W - padL - padR)));
-      const f1 = Math.max(0, Math.min(1, (Math.max(st.dragStartX, st.dragCurX) - padL) / Math.max(1, W - padL - padR)));
+      const { padL, padR, minT, maxT, W } = st.layout;
+      const width = W || wrap.clientWidth || 800;
+      const f0 = Math.max(0, Math.min(1, (Math.min(st.dragStartX, st.dragCurX) - padL) / Math.max(1, width - padL - padR)));
+      const f1 = Math.max(0, Math.min(1, (Math.max(st.dragStartX, st.dragCurX) - padL) / Math.max(1, width - padL - padR)));
       if (f1 > f0) {
         st.startUnix = minT + f0 * (maxT - minT);
         st.endUnix = minT + f1 * (maxT - minT);
@@ -2664,11 +2822,21 @@ document.addEventListener("visibilitychange", () => {
     st.dragCurX = null;
     brushEl.hidden = true;
   });
-  canvas.addEventListener("pointerleave", () => { st.hoverIdx = null; tipEl.hidden = true; draw(); });
+  canvas.addEventListener("pointerleave", () => { st.hoverIdx = null; tipEl.hidden = true; draw(false); });
 
   rangeBtns.forEach((b) => b.addEventListener("click", () => applyRangeKey(b.dataset.range)));
   metricSel.addEventListener("change", fetchSeries);
   resSel.addEventListener("change", fetchSeries);
+  trendSel?.addEventListener("change", () => {
+    const m = metricSel.value;
+    const s = st.data?.series?.[m];
+    if (s?.points?.length) {
+      const ov = computeTrendOverlay(s.points, s.mode === "bucketed", trendSel.value, s.resolution);
+      renderStats(s, st.data, ov);
+    }
+    draw(false);
+  });
+  zoomSel?.addEventListener("change", () => draw(true));
   const applyDateInputs = () => {
     if (fromEl.value && toEl.value) {
       st.startUnix = Math.floor(new Date(fromEl.value + "T00:00:00").getTime() / 1000);

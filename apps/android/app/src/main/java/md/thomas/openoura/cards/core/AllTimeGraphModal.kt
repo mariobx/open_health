@@ -8,12 +8,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,9 +34,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -86,6 +88,7 @@ import md.thomas.openoura.ui.obsCard
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -145,6 +148,198 @@ data class NativeBiometricSeries(
     val decimated: Boolean,
     val samples: List<NativeBiometricSample>,
 )
+
+enum class TrendAggregationMode(val label: String, val shortLabel: String) {
+    NONE("None", "Off"),
+    SMA("Moving Avg (SMA)", "SMA"),
+    EMA("Exp. Avg (EMA)", "EMA"),
+    ROLLING_MEDIAN("Rolling Median", "Median"),
+    ROLLING_IQR("Rolling IQR Band", "IQR"),
+    LINEAR_OLS("Linear Trend", "Linear"),
+    MIN_MAX_ENVELOPE("Peak / Floor Band", "Min/Max"),
+}
+
+data class TrendOverlayResult(
+    val line: List<Double?>,
+    val lowerBand: List<Double?> = emptyList(),
+    val upperBand: List<Double?> = emptyList(),
+    val slopePerWeek: Double? = null,
+    val windowLabel: String = "",
+)
+
+private val ZOOM_STEPS = listOf(0.5f, 1f, 2f, 4f, 8f)
+private val DATE_JUMP_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.US)
+private val TREND_GOLD = Color(0xFFE6C27A)
+
+internal fun recommendedTrendWindow(resolution: String, sampleCount: Int): Int {
+    val base = when (resolution.lowercase(Locale.US)) {
+        "raw" -> 25
+        "1m" -> 30
+        "5m" -> 12
+        "15m" -> 16
+        "1h" -> 24
+        "1d" -> 7
+        else -> 12
+    }
+    return base.coerceAtMost((sampleCount / 3).coerceAtLeast(3)).coerceAtLeast(3)
+}
+
+internal object TrendOverlayEngine {
+    fun compute(
+        timestampsSec: List<Long>,
+        values: List<Double>,
+        mode: TrendAggregationMode,
+        windowCount: Int,
+    ): TrendOverlayResult {
+        if (mode == TrendAggregationMode.NONE || values.isEmpty() || timestampsSec.size != values.size) {
+            return TrendOverlayResult(emptyList())
+        }
+        val n = values.size
+        val w = windowCount.coerceIn(3, 45)
+        val minRequired = minOf(3, n)
+        return when (mode) {
+            TrendAggregationMode.NONE -> TrendOverlayResult(emptyList())
+            TrendAggregationMode.SMA -> {
+                val line = arrayOfNulls<Double>(n)
+                var sum = 0.0
+                var count = 0
+                val ring = ArrayDeque<Double>()
+                for (i in 0 until n) {
+                    val v = values[i]
+                    if (v.isFinite()) {
+                        ring.addLast(v)
+                        sum += v
+                        count++
+                        if (ring.size > w) {
+                            sum -= ring.removeFirst()
+                            count--
+                        }
+                    }
+                    if (count >= minRequired) {
+                        line[i] = sum / count.toDouble()
+                    }
+                }
+                TrendOverlayResult(line = line.toList(), windowLabel = "SMA($w)")
+            }
+            TrendAggregationMode.EMA -> {
+                val line = arrayOfNulls<Double>(n)
+                val alpha = 2.0 / (w.toDouble() + 1.0)
+                var prev: Double? = null
+                for (i in 0 until n) {
+                    val v = values[i]
+                    if (!v.isFinite()) continue
+                    val next = if (prev == null) v else alpha * v + (1.0 - alpha) * prev
+                    prev = next
+                    line[i] = next
+                }
+                TrendOverlayResult(line = line.toList(), windowLabel = "EMA($w)")
+            }
+            TrendAggregationMode.ROLLING_MEDIAN,
+            TrendAggregationMode.ROLLING_IQR,
+            TrendAggregationMode.MIN_MAX_ENVELOPE,
+            -> {
+                val line = arrayOfNulls<Double>(n)
+                val lower = if (mode == TrendAggregationMode.ROLLING_MEDIAN) emptyList() else MutableList<Double?>(n) { null }
+                val upper = if (mode == TrendAggregationMode.ROLLING_MEDIAN) emptyList() else MutableList<Double?>(n) { null }
+                val buf = ArrayList<Double>(w)
+                for (i in 0 until n) {
+                    val start = (i - w + 1).coerceAtLeast(0)
+                    buf.clear()
+                    for (j in start..i) {
+                        val v = values[j]
+                        if (v.isFinite()) buf.add(v)
+                    }
+                    if (buf.size < minRequired) continue
+                    buf.sort()
+                    line[i] = pctSorted(buf, 50.0)
+                    if (mode == TrendAggregationMode.ROLLING_IQR) {
+                        (lower as MutableList<Double?>)[i] = pctSorted(buf, 25.0)
+                        (upper as MutableList<Double?>)[i] = pctSorted(buf, 75.0)
+                    } else if (mode == TrendAggregationMode.MIN_MAX_ENVELOPE) {
+                        (lower as MutableList<Double?>)[i] = buf.first()
+                        (upper as MutableList<Double?>)[i] = buf.last()
+                    }
+                }
+                val lbl = when (mode) {
+                    TrendAggregationMode.ROLLING_MEDIAN -> "Median($w)"
+                    TrendAggregationMode.ROLLING_IQR -> "IQR($w)"
+                    else -> "Min/Max($w)"
+                }
+                TrendOverlayResult(line = line.toList(), lowerBand = lower, upperBand = upper, windowLabel = lbl)
+            }
+            TrendAggregationMode.LINEAR_OLS -> {
+                val validIdx = ArrayList<Int>(n)
+                for (i in 0 until n) {
+                    if (values[i].isFinite()) validIdx.add(i)
+                }
+                if (validIdx.size < 3) return TrendOverlayResult(emptyList(), windowLabel = "Linear")
+                val t0 = timestampsSec[validIdx.first()]
+                val spanDays = (timestampsSec[validIdx.last()] - t0).toDouble() / 86_400.0
+                if (spanDays < 0.25) return TrendOverlayResult(emptyList(), windowLabel = "Linear")
+                var sumX = 0.0
+                var sumY = 0.0
+                for (idx in validIdx) {
+                    sumX += (timestampsSec[idx] - t0).toDouble() / 86_400.0
+                    sumY += values[idx]
+                }
+                val m = validIdx.size.toDouble()
+                val mx = sumX / m
+                val my = sumY / m
+                var num = 0.0
+                var den = 0.0
+                for (idx in validIdx) {
+                    val dx = (timestampsSec[idx] - t0).toDouble() / 86_400.0 - mx
+                    num += dx * (values[idx] - my)
+                    den += dx * dx
+                }
+                if (den <= 1e-9) return TrendOverlayResult(emptyList(), windowLabel = "Linear")
+                val slopePerDay = num / den
+                val intercept = my - slopePerDay * mx
+                val line = List(n) { i ->
+                    val x = (timestampsSec[i] - t0).toDouble() / 86_400.0
+                    intercept + slopePerDay * x
+                }
+                TrendOverlayResult(line = line, slopePerWeek = slopePerDay * 7.0, windowLabel = "Linear OLS")
+            }
+        }
+    }
+
+    private fun pctSorted(sorted: List<Double>, p: Double): Double {
+        if (sorted.isEmpty()) return 0.0
+        if (sorted.size == 1) return sorted[0]
+        val idx = (p / 100.0) * (sorted.size - 1)
+        val lo = floor(idx).toInt().coerceIn(0, sorted.lastIndex)
+        val hi = ceil(idx).toInt().coerceIn(0, sorted.lastIndex)
+        return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo)
+    }
+}
+
+private fun dpPerDayForResolution(resolution: String): Float = when (resolution.lowercase(Locale.US)) {
+    "raw" -> 420f
+    "1m" -> 420f
+    "5m" -> 280f
+    "15m" -> 180f
+    "1h" -> 96f
+    "1d" -> 42f
+    else -> 180f
+}
+
+private fun gapThresholdForResolution(resolution: String): Long = when (resolution.lowercase(Locale.US)) {
+    "raw" -> 1_800L
+    "1m" -> 900L
+    "5m" -> 2_700L
+    "15m" -> 7_200L
+    "1h" -> 14_400L
+    "1d" -> 172_800L
+    else -> 7_200L
+}
+
+private fun parseCatalogBounds(rawJson: String): Pair<Long, Long>? = runCatching {
+    val root = SummaryJson.parseToJsonElement(rawJson) as? JsonObject ?: return null
+    val e = (root["earliest_unix"] as? JsonPrimitive)?.longOrNull ?: return null
+    val l = (root["latest_unix"] as? JsonPrimitive)?.longOrNull ?: return null
+    if (e > 0L && l >= e) e to l else null
+}.getOrNull()
 
 data class AllTimePoint(
     val day: String,
@@ -520,17 +715,31 @@ fun AllTimeGraphDialog(
 
     var viewRange by remember(data.title) { mutableStateOf(BiometricsViewRange.ALL) }
     var resChoice by remember(data.title) { mutableStateOf(BiometricsResolutionChoice.AUTO) }
+    var trendMode by remember(data.title) { mutableStateOf(TrendAggregationMode.NONE) }
+    var zoomStepIdx by remember(data.title) { mutableStateOf(1) } // 1x un-squished timeline
+    val zoomScale = ZOOM_STEPS[zoomStepIdx]
     var drillDay by remember(data.title) { mutableStateOf<String?>(null) }
-    var smoothCurve by remember { mutableStateOf(true) }
+    var smoothCurve by remember { mutableStateOf(false) }
     var showAllTableRows by remember(viewRange, data.title) { mutableStateOf(false) }
 
     val selectedRange = viewRange.legacyRange
     val fullStats = remember(data.points) { AllTimeGraphEngine.slice(data.points, AllTimeRange.ALL) }
     val windowStats = remember(data.points, selectedRange) { AllTimeGraphEngine.slice(data.points, selectedRange) }
     val renderPoints = remember(windowStats) {
-        windowStats?.let { AllTimeGraphEngine.downsampleForRender(it.visible, maxBuckets = 240) } ?: emptyList()
+        windowStats?.let { AllTimeGraphEngine.downsampleForRender(it.visible, maxBuckets = 2000) } ?: emptyList()
     }
     var scrubIndex by remember(viewRange, drillDay, resChoice, data.points) { mutableStateOf<Int?>(null) }
+
+    var catalogBounds by remember(metricKey) { mutableStateOf<Pair<Long, Long>?>(null) }
+    LaunchedEffect(metricKey) {
+        if (metricKey != null) {
+            catalogBounds = withContext(Dispatchers.IO) {
+                parseCatalogBounds(Core.biometricsCatalog(context))
+            }
+        } else {
+            catalogBounds = null
+        }
+    }
 
     var nativeSeries by remember(data.title, viewRange, drillDay, resChoice) {
         mutableStateOf<NativeBiometricSeries?>(null)
@@ -539,14 +748,9 @@ fun AllTimeGraphDialog(
         mutableStateOf(false)
     }
 
-    val wantsNative = metricKey != null && (
-        drillDay != null ||
-            viewRange == BiometricsViewRange.H24 ||
-            viewRange == BiometricsViewRange.D7 ||
-            resChoice != BiometricsResolutionChoice.AUTO
-        )
+    val wantsNative = metricKey != null
 
-    LaunchedEffect(metricKey, wantsNative, viewRange, drillDay, resChoice, fullStats?.endDay) {
+    LaunchedEffect(metricKey, wantsNative, viewRange, drillDay, resChoice, catalogBounds) {
         val resolvedKey = if (wantsNative) metricKey else null
         if (resolvedKey == null) {
             nativeSeries = null
@@ -564,14 +768,14 @@ fun AllTimeGraphDialog(
                     s to e
                 } else 0L to 0L
             } else {
-                val endDay = fullStats?.endDay?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                 val daysBack = viewRange.days
-                if (daysBack != null && endDay != null) {
-                    val e = endDay.plusDays(1).atStartOfDay(zone).toEpochSecond() - 1
-                    val s = endDay.minusDays((daysBack - 1).toLong()).atStartOfDay(zone).toEpochSecond()
-                    s to e
+                if (daysBack != null) {
+                    val anchorEnd = catalogBounds?.second ?: Instant.now().epochSecond
+                    val rawStart = anchorEnd - daysBack.toLong() * 86_400L
+                    val clampedStart = catalogBounds?.first?.let { maxOf(it, rawStart) } ?: rawStart
+                    clampedStart to anchorEnd
                 } else {
-                    0L to 0L
+                    (catalogBounds?.first ?: 0L) to (catalogBounds?.second ?: 0L)
                 }
             }
             val effectiveRes = if (resChoice == BiometricsResolutionChoice.AUTO) {
@@ -589,7 +793,7 @@ fun AllTimeGraphDialog(
                 endUnix = endUnix,
                 metricsCsv = resolvedKey,
                 resolution = effectiveRes,
-                maxPoints = 900u,
+                maxPoints = 12_000u,
             )
             parseNativeBiometricSeries(raw, resolvedKey)
         }
@@ -732,7 +936,7 @@ fun AllTimeGraphDialog(
             }
 
             if (fullStats != null || metricKey != null) {
-                // Range pills (24H | 7D | 30D | 90D | 1Y | ALL) + Resolution badge + Smooth/Raw toggle.
+                // Row 1: Range pills (24H | 7D | 30D | 90D | 1Y | ALL) + Sharp/Smooth toggle.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -752,24 +956,86 @@ fun AllTimeGraphDialog(
                             },
                         )
                     }
-                    if (metricKey != null) {
-                        ExplorerPill(
-                            label = "Res: $activeResolutionBadge",
-                            active = resChoice != BiometricsResolutionChoice.AUTO,
-                            accentBorder = true,
-                            onClick = {
-                                val nextIdx = (resChoice.ordinal + 1) % BiometricsResolutionChoice.entries.size
-                                resChoice = BiometricsResolutionChoice.entries[nextIdx]
-                                scrubIndex = null
-                            },
-                        )
-                    }
                     ExplorerPill(
                         label = if (smoothCurve) "Smooth" else "Sharp",
                         active = false,
                         accentBorder = isNightSpec,
                         onClick = { smoothCurve = !smoothCurve },
                     )
+                }
+
+                // Row 2: Direct Granularity pills (native sensors) + Horizontal Timeline Zoom pills.
+                val showZoomControls = metricKey != null || renderPoints.size > 21
+                if (metricKey != null || showZoomControls) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (metricKey != null) {
+                            for (choice in BiometricsResolutionChoice.entries) {
+                                val label = if (choice == BiometricsResolutionChoice.AUTO && activeNative != null && resChoice == BiometricsResolutionChoice.AUTO) {
+                                    "AUTO (${activeNative.resolution})"
+                                } else {
+                                    choice.badge
+                                }
+                                ExplorerPill(
+                                    label = label,
+                                    active = resChoice == choice,
+                                    accentBorder = resChoice == choice,
+                                    onClick = {
+                                        resChoice = choice
+                                        scrubIndex = null
+                                    },
+                                )
+                            }
+                        }
+                        if (showZoomControls) {
+                            ExplorerPill(
+                                label = "−",
+                                active = false,
+                                onClick = { zoomStepIdx = (zoomStepIdx - 1).coerceAtLeast(0) },
+                            )
+                            val zoomLabel = if (zoomScale == 0.5f) "0.5×" else "${zoomScale.toInt()}×"
+                            ExplorerPill(
+                                label = zoomLabel,
+                                active = true,
+                                onClick = { zoomStepIdx = 1 },
+                            )
+                            ExplorerPill(
+                                label = "+",
+                                active = false,
+                                onClick = { zoomStepIdx = (zoomStepIdx + 1).coerceAtMost(ZOOM_STEPS.lastIndex) },
+                            )
+                        }
+                    }
+                }
+
+                // Row 3: Trend Aggregation Overlay pills (works for both native and daily charts).
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Trend:",
+                        fontFamily = Obs.mono,
+                        fontSize = 10.sp,
+                        color = colors.muted,
+                        maxLines = 1,
+                    )
+                    for (mode in TrendAggregationMode.entries) {
+                        ExplorerPill(
+                            label = mode.shortLabel,
+                            active = trendMode == mode,
+                            accentBorder = trendMode == mode && mode != TrendAggregationMode.NONE,
+                            onClick = { trendMode = mode },
+                        )
+                    }
                 }
             }
 
@@ -782,9 +1048,20 @@ fun AllTimeGraphDialog(
                     val s = samples.map { it.median }.sorted()
                     s[s.size / 2]
                 }
-                val activeSample = scrubIndex?.let { samples.getOrNull(it) } ?: samples.last()
-                val isScrubbing = scrubIndex != null
-                val nativeDec = if (activeNative.unit == "°C") 2 else inferDecimalsFromValues(nMin, nMax)
+                val activeIdx = scrubIndex?.coerceIn(0, samples.lastIndex)
+                val activeSample = activeIdx?.let { samples[it] } ?: samples.last()
+                val isScrubbing = activeIdx != null
+                val nativeDec = if (activeNative.unit == "°F" || activeNative.unit == "°C") 1 else inferDecimalsFromValues(nMin, nMax)
+                val trendOverlay = remember(samples, trendMode, activeNative.resolution) {
+                    val w = recommendedTrendWindow(activeNative.resolution, samples.size)
+                    TrendOverlayEngine.compute(
+                        timestampsSec = samples.map { it.t },
+                        values = samples.map { it.median },
+                        mode = trendMode,
+                        windowCount = w,
+                    )
+                }
+                val overlayAtActive = activeIdx?.let { trendOverlay.line.getOrNull(it) } ?: trendOverlay.line.lastOrNull()
 
                 Column(
                     modifier = Modifier
@@ -821,21 +1098,41 @@ fun AllTimeGraphDialog(
                                 maxLines = 1,
                                 modifier = Modifier.weight(1f),
                             )
-                            Text(
-                                text = if (isScrubbing) "Scrubbing" else "${activeNative.mode.uppercase(Locale.US)} · ${activeNative.resolution}",
-                                fontFamily = Obs.mono,
-                                fontSize = 10.sp,
-                                color = if (isScrubbing) accent else colors.muted,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
+                            if (trendOverlay.slopePerWeek != null) {
+                                val sl = trendOverlay.slopePerWeek
+                                val sign = if (sl >= 0.0) "+" else ""
+                                Text(
+                                    text = "$sign${formatNumber(sl, 2)} ${activeNative.unit}/wk",
+                                    fontFamily = Obs.mono,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isNightSpec) TREND_GOLD else colors.ink2,
+                                    style = tabularStyle,
+                                    maxLines = 1,
+                                )
+                            } else {
+                                Text(
+                                    text = if (isScrubbing) "Inspecting" else "${activeNative.mode.uppercase(Locale.US)} · ${activeNative.resolution}",
+                                    fontFamily = Obs.mono,
+                                    fontSize = 10.sp,
+                                    color = if (isScrubbing) accent else colors.muted,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                        val subLine = buildString {
+                            if (activeNative.mode == "bucketed" && activeSample.count > 1) {
+                                append("${activeSample.localLabel} · min ${formatNumber(activeSample.min, nativeDec)} · max ${formatNumber(activeSample.max, nativeDec)} (n=${activeSample.count})")
+                            } else {
+                                append("${activeSample.localLabel} · ${activeNative.totalSamples} native pts")
+                            }
+                            if (trendMode != TrendAggregationMode.NONE && overlayAtActive != null && overlayAtActive.isFinite()) {
+                                append(" · ${trendOverlay.windowLabel} ${formatValueWithUnit(overlayAtActive, activeNative.unit, nativeDec)}")
+                            }
                         }
                         Text(
-                            text = if (activeNative.mode == "bucketed" && activeSample.count > 1) {
-                                "${activeSample.localLabel} · min ${formatNumber(activeSample.min, nativeDec)} · max ${formatNumber(activeSample.max, nativeDec)} (n=${activeSample.count})"
-                            } else {
-                                "${activeSample.localLabel} · ${activeNative.totalSamples} raw samples"
-                            },
+                            text = subLine,
                             fontFamily = Obs.mono,
                             fontSize = 10.sp,
                             color = colors.muted,
@@ -845,7 +1142,7 @@ fun AllTimeGraphDialog(
                         )
                     }
 
-                    NativeBiometricCanvas(
+                    ScrollableNativeBiometricChart(
                         series = activeNative,
                         mean = nMean,
                         overallMin = nMin,
@@ -854,58 +1151,12 @@ fun AllTimeGraphDialog(
                         accent = accent,
                         smoothCurve = smoothCurve,
                         drawProgress = drawProgress.value,
+                        zoomScale = zoomScale,
+                        trendOverlay = trendOverlay,
                         scrubIndex = scrubIndex,
                         onScrubIndexChange = { scrubIndex = it },
-                        onPinchZoom = { zoom ->
-                            if (zoom > 1.35f && viewRange != BiometricsViewRange.H24) {
-                                viewRange = BiometricsViewRange.entries[(viewRange.ordinal - 1).coerceAtLeast(0)]
-                                scrubIndex = null
-                            } else if (zoom < 0.72f && viewRange != BiometricsViewRange.ALL) {
-                                drillDay = null
-                                viewRange = BiometricsViewRange.entries[(viewRange.ordinal + 1).coerceAtMost(BiometricsViewRange.entries.lastIndex)]
-                                scrubIndex = null
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(264.dp),
-                    )
-
-                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = samples.first().localLabel.takeLast(8),
-                            fontFamily = Obs.mono,
-                            fontSize = 10.sp,
-                            color = colors.muted,
-                            style = tabularStyle,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "Avg ${formatValueWithUnit(nMean, activeNative.unit, nativeDec)}",
-                            fontFamily = Obs.mono,
-                            fontSize = 10.sp,
-                            color = colors.ink2,
-                            style = tabularStyle,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                        Text(
-                            text = samples.last().localLabel.takeLast(8),
-                            fontFamily = Obs.mono,
-                            fontSize = 10.sp,
-                            color = colors.muted,
-                            style = tabularStyle,
-                            textAlign = TextAlign.End,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    )
                 }
 
                 // 2x2 stat grid for native stream
@@ -940,11 +1191,22 @@ fun AllTimeGraphDialog(
                     )
                 }
             } else if (windowStats != null && renderPoints.isNotEmpty()) {
-                val activePoint = scrubIndex?.let { renderPoints.getOrNull(it) } ?: renderPoints.last()
-                val isScrubbing = scrubIndex != null
+                val activePointIdx = scrubIndex?.coerceIn(0, renderPoints.lastIndex)
+                val activePoint = activePointIdx?.let { renderPoints[it] } ?: renderPoints.last()
+                val isScrubbing = activePointIdx != null
                 val activeDelta = remember(activePoint, windowStats.mean, decimals) {
                     AllTimeGraphEngine.deltaVsAverage(activePoint.value, windowStats.mean, decimals)
                 }
+                val dailyTrendOverlay = remember(renderPoints, trendMode) {
+                    val zone = ZoneId.systemDefault()
+                    val ts = renderPoints.mapIndexed { idx, p ->
+                        runCatching { LocalDate.parse(p.day).atStartOfDay(zone).toEpochSecond() }
+                            .getOrElse { idx.toLong() * 86_400L }
+                    }
+                    val w = recommendedTrendWindow("1d", renderPoints.size)
+                    TrendOverlayEngine.compute(ts, renderPoints.map { it.value }, trendMode, w)
+                }
+                val dailyOverlayAtActive = activePointIdx?.let { dailyTrendOverlay.line.getOrNull(it) } ?: dailyTrendOverlay.line.lastOrNull()
                 val deltaColor = when {
                     activeDelta.direction == 0 || data.higherIsBetter == null -> colors.muted
                     (activeDelta.direction > 0) == data.higherIsBetter -> colors.good
@@ -996,7 +1258,7 @@ fun AllTimeGraphDialog(
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
-                                text = if (isScrubbing) "Scrubbing" else "Drag / pinch",
+                                text = if (isScrubbing) "Inspecting" else if (renderPoints.size > 21) "Swipe ↔ · Tap" else "Tap / hold",
                                 fontFamily = Obs.mono,
                                 fontSize = 10.sp,
                                 color = if (isScrubbing) accent else colors.muted,
@@ -1010,8 +1272,14 @@ fun AllTimeGraphDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            val summaryLine = buildString {
+                                append(activeDelta.summaryText)
+                                if (trendMode != TrendAggregationMode.NONE && dailyOverlayAtActive != null && dailyOverlayAtActive.isFinite()) {
+                                    append(" · ${dailyTrendOverlay.windowLabel} ${formatValueWithUnit(dailyOverlayAtActive, data.unit, decimals)}")
+                                }
+                            }
                             Text(
-                                text = activeDelta.summaryText,
+                                text = summaryLine,
                                 fontFamily = Obs.mono,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
@@ -1021,18 +1289,32 @@ fun AllTimeGraphDialog(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            val extraNote = activePoint.label?.takeIf {
-                                it.isNotBlank() && it != formatValueWithUnit(activePoint.value, data.unit, decimals)
-                            }
-                            if (extraNote != null) {
+                            if (dailyTrendOverlay.slopePerWeek != null) {
+                                val sl = dailyTrendOverlay.slopePerWeek
+                                val sign = if (sl >= 0.0) "+" else ""
                                 Text(
-                                    text = extraNote,
+                                    text = "$sign${formatNumber(sl, 2)} ${data.unit}/wk",
                                     fontFamily = Obs.mono,
                                     fontSize = 10.sp,
-                                    color = colors.muted,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isNightSpec) TREND_GOLD else colors.ink2,
+                                    style = tabularStyle,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
+                            } else {
+                                val extraNote = activePoint.label?.takeIf {
+                                    it.isNotBlank() && it != formatValueWithUnit(activePoint.value, data.unit, decimals)
+                                }
+                                if (extraNote != null) {
+                                    Text(
+                                        text = extraNote,
+                                        fontFamily = Obs.mono,
+                                        fontSize = 10.sp,
+                                        color = colors.muted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1095,7 +1377,7 @@ fun AllTimeGraphDialog(
                         }
                     }
 
-                    AllTimeInteractiveCanvas(
+                    ScrollableDailyChart(
                         points = renderPoints,
                         stats = windowStats,
                         unit = data.unit,
@@ -1104,22 +1386,11 @@ fun AllTimeGraphDialog(
                         smoothCurve = smoothCurve,
                         showAverageLine = data.showAverageLine,
                         drawProgress = drawProgress.value,
+                        zoomScale = zoomScale,
+                        trendOverlay = dailyTrendOverlay,
                         scrubIndex = scrubIndex,
                         onScrubIndexChange = { scrubIndex = it },
-                        onPinchZoom = { zoom ->
-                            if (metricKey != null) {
-                                if (zoom > 1.35f && viewRange != BiometricsViewRange.H24) {
-                                    viewRange = BiometricsViewRange.entries[(viewRange.ordinal - 1).coerceAtLeast(0)]
-                                    scrubIndex = null
-                                } else if (zoom < 0.72f && viewRange != BiometricsViewRange.ALL) {
-                                    viewRange = BiometricsViewRange.entries[(viewRange.ordinal + 1).coerceAtMost(BiometricsViewRange.entries.lastIndex)]
-                                    scrubIndex = null
-                                }
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(260.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     )
 
                     Row(
@@ -1430,7 +1701,7 @@ fun AllTimeGraphDialog(
 }
 
 @Composable
-private fun NativeBiometricCanvas(
+private fun ScrollableNativeBiometricChart(
     series: NativeBiometricSeries,
     mean: Double,
     overallMin: Double,
@@ -1439,196 +1710,426 @@ private fun NativeBiometricCanvas(
     accent: Color,
     smoothCurve: Boolean,
     drawProgress: Float,
+    zoomScale: Float,
+    trendOverlay: TrendOverlayResult,
     scrubIndex: Int?,
     onScrubIndexChange: (Int?) -> Unit,
-    onPinchZoom: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val samples = series.samples
+    if (samples.isEmpty()) return
     val colors = Obs.colors
     val isNightSpec = Obs.isNightSpec
     val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
+    val zone = remember { ZoneId.systemDefault() }
     val latestScrub by rememberUpdatedState(scrubIndex)
     val latestOnScrub by rememberUpdatedState(onScrubIndexChange)
-    val latestOnPinch by rememberUpdatedState(onPinchZoom)
-    var pinchAccum by remember { mutableFloatStateOf(1f) }
 
-    Canvas(
-        modifier = modifier
-            .pointerInput(samples) {
-                if (samples.isEmpty()) return@pointerInput
-                fun idxForX(x: Float): Int {
-                    if (samples.size == 1) return 0
-                    val leftPad = 42.dp.toPx()
-                    val rightPad = 10.dp.toPx()
-                    val plotW = max(1f, size.width - leftPad - rightPad)
-                    val frac = ((x - leftPad) / plotW).coerceIn(0f, 1f)
-                    return (frac * (samples.size - 1)).roundToInt().coerceIn(0, samples.lastIndex)
-                }
-                detectTapGestures { offset ->
-                    val tapped = idxForX(offset.x)
-                    latestOnScrub(if (latestScrub == tapped) null else tapped)
+    val minT = samples.first().t
+    val maxT = maxOf(samples.last().t, minT + 60L)
+    val tSpan = (maxT - minT).toDouble().coerceAtLeast(60.0)
+    val spanDays = (tSpan / 86_400.0).coerceAtLeast(0.25)
+    val dpPerDay = dpPerDayForResolution(series.resolution) * zoomScale
+    val gapThreshold = gapThresholdForResolution(series.resolution)
+
+    val span = (overallMax - overallMin).let { if (it.isFinite() && it > 1e-6) it else max(abs(overallMin) * 0.1, 1.0) }
+    val domMin = overallMin - span * 0.12
+    val domMax = overallMax + span * 0.12
+    val domSpan = max(1e-6, domMax - domMin)
+
+    val dayAnchors = remember(samples, zone) {
+        val seen = LinkedHashMap<LocalDate, Long>()
+        for (s in samples) {
+            val ld = Instant.ofEpochSecond(s.t).atZone(zone).toLocalDate()
+            seen.putIfAbsent(ld, s.t)
+        }
+        seen.entries.toList()
+    }
+
+    val chartHeight = 252.dp
+    val yAxisWidth = 44.dp
+    val topPadDp = 18.dp
+    val botPadDp = 26.dp
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val viewportPlotDp = (maxWidth - yAxisWidth).coerceAtLeast(160.dp)
+            val canvasWidthDp = (spanDays * dpPerDay).toFloat().dp.coerceIn(viewportPlotDp, 28_000.dp)
+            val canvasWidthPx = with(density) { canvasWidthDp.toPx() }.coerceAtLeast(1f)
+            val viewportPx = with(density) { viewportPlotDp.toPx() }.coerceAtLeast(1f)
+
+            LaunchedEffect(series.metricKey, series.resolution, series.totalSamples, samples.size, zoomScale) {
+                if (scrollState.maxValue > 0) {
+                    scrollState.scrollTo(scrollState.maxValue)
                 }
             }
-            .pointerInput(samples) {
-                if (samples.isEmpty()) return@pointerInput
-                fun idxForX(x: Float): Int {
-                    if (samples.size == 1) return 0
-                    val leftPad = 42.dp.toPx()
-                    val rightPad = 10.dp.toPx()
-                    val plotW = max(1f, size.width - leftPad - rightPad)
-                    val frac = ((x - leftPad) / plotW).coerceIn(0f, 1f)
-                    return (frac * (samples.size - 1)).roundToInt().coerceIn(0, samples.lastIndex)
+
+            fun xForTime(t: Long): Float = (((t - minT).toDouble() / tSpan).toFloat().coerceIn(0f, 1f)) * canvasWidthPx
+
+            fun nearestSampleIndex(localX: Float): Int {
+                val targetT = minT + ((localX / canvasWidthPx).coerceIn(0f, 1f) * tSpan).toLong()
+                var lo = 0
+                var hi = samples.lastIndex
+                while (lo < hi) {
+                    val mid = (lo + hi) ushr 1
+                    if (samples[mid].t < targetT) lo = mid + 1 else hi = mid
                 }
-                detectHorizontalDragGestures(
-                    onDragStart = { offset -> latestOnScrub(idxForX(offset.x)) },
-                    onHorizontalDrag = { change, _ ->
-                        change.consume()
-                        latestOnScrub(idxForX(change.position.x))
-                    },
-                )
+                if (lo > 0 && abs(samples[lo - 1].t - targetT) <= abs(samples[lo].t - targetT)) {
+                    return lo - 1
+                }
+                return lo
             }
-            .pointerInput(samples) {
-                detectTransformGestures { _, _, zoom, _ ->
-                    if (abs(zoom - 1f) > 0.02f) {
-                        pinchAccum *= zoom
-                        if (pinchAccum > 1.38f || pinchAccum < 0.70f) {
-                            latestOnPinch(pinchAccum)
-                            pinchAccum = 1f
+
+            Row(modifier = Modifier.fillMaxWidth()) {
+                // Pinned left Y-axis ticks (always visible while scrolling dates).
+                Box(
+                    modifier = Modifier
+                        .width(yAxisWidth)
+                        .height(chartHeight),
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val topPad = topPadDp.toPx()
+                        val botPad = botPadDp.toPx()
+                        val plotH = max(1f, size.height - topPad - botPad)
+                        val tickStyle = TextStyle(color = colors.muted, fontSize = 9.sp, fontFamily = Obs.mono, fontFeatureSettings = "tnum")
+                        for (frac in listOf(0f, 0.5f, 1f)) {
+                            val y = topPad + plotH * frac
+                            val v = domMax - domSpan * frac
+                            val measured = textMeasurer.measure(formatNumber(v, decimals), style = tickStyle)
+                            drawText(
+                                measured,
+                                topLeft = Offset((size.width - measured.size.width - 5.dp.toPx()).coerceAtLeast(0f), y - measured.size.height / 2f),
+                            )
                         }
                     }
                 }
-            },
-    ) {
-        if (samples.isEmpty()) return@Canvas
-        val leftPad = 42.dp.toPx()
-        val rightPad = 10.dp.toPx()
-        val topPad = 18.dp.toPx()
-        val botPad = 16.dp.toPx()
-        val plotW = max(1f, size.width - leftPad - rightPad)
-        val plotH = max(1f, size.height - topPad - botPad)
 
-        val span = (overallMax - overallMin).let { if (it.isFinite() && it > 1e-6) it else max(abs(overallMin) * 0.1, 1.0) }
-        val domMin = overallMin - span * 0.12
-        val domMax = overallMax + span * 0.12
-        val domSpan = max(1e-6, domMax - domMin)
+                // Horizontally scrollable lossless timeline canvas with binary-search culling.
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(chartHeight)
+                        .horizontalScroll(scrollState),
+                ) {
+                    Canvas(
+                        modifier = Modifier
+                            .width(canvasWidthDp)
+                            .height(chartHeight)
+                            .pointerInput(samples, canvasWidthPx) {
+                                detectTapGestures { offset ->
+                                    val tapped = nearestSampleIndex(offset.x)
+                                    latestOnScrub(if (latestScrub == tapped) null else tapped)
+                                }
+                            }
+                            .pointerInput(samples, canvasWidthPx) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { offset -> latestOnScrub(nearestSampleIndex(offset.x)) },
+                                    onDrag = { change, _ ->
+                                        change.consume()
+                                        latestOnScrub(nearestSampleIndex(change.position.x))
+                                    },
+                                )
+                            },
+                    ) {
+                        val topPad = topPadDp.toPx()
+                        val botPad = botPadDp.toPx()
+                        val plotH = max(1f, size.height - topPad - botPad)
+                        val scrollX = scrollState.value.toFloat()
+                        val visLeft = (scrollX - 60f).coerceAtLeast(0f)
+                        val visRight = (scrollX + viewportPx + 60f).coerceAtMost(size.width)
+                        val visMinT = minT + ((visLeft / canvasWidthPx) * tSpan).toLong()
+                        val visMaxT = minT + ((visRight / canvasWidthPx) * tSpan).toLong()
 
-        fun xFor(i: Int): Float = if (samples.size == 1) leftPad + plotW * 0.5f else leftPad + plotW * (i.toFloat() / samples.lastIndex.toFloat())
-        fun yFor(v: Double): Float = topPad + plotH * (1f - ((v - domMin) / domSpan).toFloat().coerceIn(0f, 1f))
+                        fun yFor(v: Double): Float =
+                            topPad + plotH * (1f - ((v - domMin) / domSpan).toFloat().coerceIn(0f, 1f))
 
-        // Horizontal gridlines + Y-axis labels
-        val tickStyle = TextStyle(color = colors.muted, fontSize = 9.sp, fontFamily = Obs.mono, fontFeatureSettings = "tnum")
-        for (frac in listOf(0f, 0.25f, 0.5f, 0.75f, 1f)) {
-            val y = topPad + plotH * frac
-            val valAtY = domMax - domSpan * frac
-            drawLine(
-                color = colors.rule.copy(alpha = if (isNightSpec) 0.35f else 0.55f),
-                start = Offset(leftPad, y),
-                end = Offset(size.width - rightPad, y),
-                strokeWidth = 0.75.dp.toPx(),
-            )
-            if (frac == 0f || frac == 0.5f || frac == 1f) {
-                val measured = textMeasurer.measure(formatNumber(valAtY, decimals), style = tickStyle)
-                drawText(
-                    textLayoutResult = measured,
-                    topLeft = Offset((leftPad - measured.size.width - 5.dp.toPx()).coerceAtLeast(0f), y - measured.size.height / 2f),
-                )
-            }
-        }
+                        // Horizontal gridlines clipped to visible window.
+                        for (frac in listOf(0f, 0.25f, 0.5f, 0.75f, 1f)) {
+                            val y = topPad + plotH * frac
+                            drawLine(
+                                color = colors.rule.copy(alpha = if (isNightSpec) 0.35f else 0.55f),
+                                start = Offset(visLeft, y),
+                                end = Offset(visRight, y),
+                                strokeWidth = 0.75.dp.toPx(),
+                            )
+                        }
 
-        // Mean dashed line
-        if (mean.isFinite()) {
-            val my = yFor(mean)
-            drawLine(
-                color = if (isNightSpec) NIGHT_SPEC_AVERAGE_LINE else colors.ink2.copy(alpha = 0.55f),
-                start = Offset(leftPad, my),
-                end = Offset(size.width - rightPad, my),
-                strokeWidth = 1.1.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 6f)),
-            )
-        }
+                        // Local midnight date dividers & time ticks inside visible range.
+                        val labelStyle = TextStyle(color = colors.muted, fontSize = 9.sp, fontFamily = Obs.mono, fontFeatureSettings = "tnum")
+                        val startDate = Instant.ofEpochSecond(visMinT).atZone(zone).toLocalDate()
+                        val endDate = Instant.ofEpochSecond(visMaxT).atZone(zone).toLocalDate().plusDays(1)
+                        val totalDates = java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate).coerceAtLeast(1)
+                        val dayStep = when {
+                            dpPerDay >= 42f -> 1L
+                            dpPerDay >= 18f -> 2L
+                            dpPerDay >= 8f -> 7L
+                            else -> (totalDates / 6L).coerceAtLeast(7L)
+                        }
+                        var dCur = startDate
+                        while (!dCur.isAfter(endDate)) {
+                            val midnight = dCur.atStartOfDay(zone).toEpochSecond()
+                            if (midnight in visMinT..visMaxT) {
+                                val mx = xForTime(midnight)
+                                drawLine(
+                                    color = colors.rule.copy(alpha = 0.65f),
+                                    start = Offset(mx, topPad),
+                                    end = Offset(mx, topPad + plotH),
+                                    strokeWidth = 0.9.dp.toPx(),
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f)),
+                                )
+                                val lbl = textMeasurer.measure(dCur.format(DATE_JUMP_FMT), style = labelStyle)
+                                drawText(lbl, topLeft = Offset((mx + 3.dp.toPx()).coerceAtMost(size.width - lbl.size.width), topPad + plotH + 6.dp.toPx()))
+                            }
+                            if (dpPerDay >= 180f) {
+                                for (hr in listOf(6, 12, 18)) {
+                                    val ht = dCur.atTime(hr, 0).atZone(zone).toEpochSecond()
+                                    if (ht in visMinT..visMaxT) {
+                                        val hx = xForTime(ht)
+                                        val hText = if (hr == 12) "12p" else if (hr < 12) "${hr}a" else "${hr - 12}p"
+                                        val hm = textMeasurer.measure(hText, style = labelStyle.copy(fontSize = 8.sp))
+                                        drawText(hm, topLeft = Offset((hx - hm.size.width / 2f).coerceIn(0f, size.width - hm.size.width), topPad + plotH + 6.dp.toPx()))
+                                    }
+                                }
+                            }
+                            dCur = dCur.plusDays(dayStep)
+                        }
 
-        val clipRight = (leftPad + plotW * drawProgress.coerceIn(0f, 1f) + 6.dp.toPx()).coerceAtMost(size.width)
-        val medOffsets = samples.mapIndexed { i, s -> Offset(xFor(i), yFor(s.median)) }
+                        // Dashed overall mean line.
+                        if (mean.isFinite()) {
+                            val my = yFor(mean)
+                            drawLine(
+                                color = if (isNightSpec) NIGHT_SPEC_AVERAGE_LINE else colors.ink2.copy(alpha = 0.55f),
+                                start = Offset(visLeft, my),
+                                end = Offset(visRight, my),
+                                strokeWidth = 1.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 6f)),
+                            )
+                        }
 
-        clipRect(left = 0f, top = 0f, right = clipRight, bottom = size.height) {
-            // Bucketed min-max outer ribbon + P25-P75 IQR ribbon
-            if (series.mode == "bucketed" && samples.size >= 2) {
-                val mmPath = Path().apply {
-                    moveTo(xFor(0), yFor(samples[0].max))
-                    for (i in 1 until samples.size) lineTo(xFor(i), yFor(samples[i].max))
-                    for (i in samples.lastIndex downTo 0) lineTo(xFor(i), yFor(samples[i].min))
-                    close()
-                }
-                drawPath(mmPath, color = accent.copy(alpha = 0.14f))
+                        // Binary-search visible sample range with 1-sample bleed on each side.
+                        var loIdx = 0
+                        var hiIdx = samples.lastIndex
+                        while (loIdx < hiIdx) {
+                            val mid = (loIdx + hiIdx) ushr 1
+                            if (samples[mid].t < visMinT) loIdx = mid + 1 else hiIdx = mid
+                        }
+                        val firstVis = (loIdx - 1).coerceAtLeast(0)
+                        loIdx = firstVis
+                        hiIdx = samples.lastIndex
+                        while (loIdx < hiIdx) {
+                            val mid = (loIdx + hiIdx + 1) ushr 1
+                            if (samples[mid].t > visMaxT) hiIdx = mid - 1 else loIdx = mid
+                        }
+                        val lastVis = (loIdx + 1).coerceAtMost(samples.lastIndex)
 
-                val iqrPath = Path().apply {
-                    moveTo(xFor(0), yFor(samples[0].p75))
-                    for (i in 1 until samples.size) lineTo(xFor(i), yFor(samples[i].p75))
-                    for (i in samples.lastIndex downTo 0) lineTo(xFor(i), yFor(samples[i].p25))
-                    close()
-                }
-                drawPath(iqrPath, color = accent.copy(alpha = 0.28f))
-            }
+                        val clipRight = (visLeft + (visRight - visLeft) * drawProgress.coerceIn(0f, 1f) + 6.dp.toPx()).coerceAtMost(size.width)
+                        clipRect(left = visLeft, top = 0f, right = clipRight, bottom = size.height) {
+                            // Partition visible slice into contiguous non-gapped segments.
+                            val segments = ArrayList<IntRange>()
+                            var segStart = firstVis
+                            for (i in (firstVis + 1)..lastVis) {
+                                if (samples[i].t - samples[i - 1].t > gapThreshold) {
+                                    segments.add(segStart until i)
+                                    segStart = i
+                                }
+                            }
+                            if (firstVis <= lastVis) {
+                                segments.add(segStart..lastVis)
+                            }
 
-            if (medOffsets.size == 1) {
-                val pt = medOffsets[0]
-                drawCircle(accent.copy(alpha = 0.26f), radius = 11.dp.toPx(), center = pt)
-                drawCircle(accent, radius = 4.5.dp.toPx(), center = pt)
-            } else {
-                val linePath = if (smoothCurve) monotonePath(medOffsets) else Path().apply {
-                    moveTo(medOffsets[0].x, medOffsets[0].y)
-                    for (i in 1 until medOffsets.size) lineTo(medOffsets[i].x, medOffsets[i].y)
-                }
-                if (series.mode != "bucketed") {
-                    val areaPath = Path().apply {
-                        addPath(linePath)
-                        lineTo(medOffsets.last().x, topPad + plotH)
-                        lineTo(medOffsets.first().x, topPad + plotH)
-                        close()
+                            for (seg in segments) {
+                                if (seg.isEmpty()) continue
+                                val sFirst = seg.first
+                                val sLast = seg.last
+                                if (series.mode == "bucketed" && sLast > sFirst) {
+                                    val mmPath = Path().apply {
+                                        moveTo(xForTime(samples[sFirst].t), yFor(samples[sFirst].max))
+                                        for (i in (sFirst + 1)..sLast) lineTo(xForTime(samples[i].t), yFor(samples[i].max))
+                                        for (i in sLast downTo sFirst) lineTo(xForTime(samples[i].t), yFor(samples[i].min))
+                                        close()
+                                    }
+                                    drawPath(mmPath, color = accent.copy(alpha = 0.14f))
+
+                                    val iqrPath = Path().apply {
+                                        moveTo(xForTime(samples[sFirst].t), yFor(samples[sFirst].p75))
+                                        for (i in (sFirst + 1)..sLast) lineTo(xForTime(samples[i].t), yFor(samples[i].p75))
+                                        for (i in sLast downTo sFirst) lineTo(xForTime(samples[i].t), yFor(samples[i].p25))
+                                        close()
+                                    }
+                                    drawPath(iqrPath, color = accent.copy(alpha = 0.28f))
+                                }
+
+                                val offsets = ArrayList<Offset>(sLast - sFirst + 1)
+                                for (i in sFirst..sLast) offsets.add(Offset(xForTime(samples[i].t), yFor(samples[i].median)))
+                                if (offsets.size == 1) {
+                                    drawCircle(accent, radius = 3.5.dp.toPx(), center = offsets[0])
+                                } else {
+                                    val linePath = if (smoothCurve) monotonePath(offsets) else Path().apply {
+                                        moveTo(offsets[0].x, offsets[0].y)
+                                        for (k in 1 until offsets.size) lineTo(offsets[k].x, offsets[k].y)
+                                    }
+                                    drawPath(linePath, color = accent, style = Stroke(width = 1.9.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                                }
+                            }
+
+                            // Render Trend Overlay band + line (gold in Night Spec, crisp ink in Classic).
+                            val overlayColor = if (isNightSpec) TREND_GOLD else colors.ink
+                            if (trendOverlay.lowerBand.size == samples.size && trendOverlay.upperBand.size == samples.size) {
+                                val bandRun = ArrayList<Int>()
+                                fun flushBand() {
+                                    if (bandRun.size >= 2) {
+                                        val bp = Path().apply {
+                                            moveTo(xForTime(samples[bandRun.first()].t), yFor(trendOverlay.upperBand[bandRun.first()]!!))
+                                            for (k in 1 until bandRun.size) {
+                                                val idx = bandRun[k]
+                                                lineTo(xForTime(samples[idx].t), yFor(trendOverlay.upperBand[idx]!!))
+                                            }
+                                            for (k in bandRun.lastIndex downTo 0) {
+                                                val idx = bandRun[k]
+                                                lineTo(xForTime(samples[idx].t), yFor(trendOverlay.lowerBand[idx]!!))
+                                            }
+                                            close()
+                                        }
+                                        drawPath(bp, color = overlayColor.copy(alpha = if (isNightSpec) 0.20f else 0.14f))
+                                    }
+                                    bandRun.clear()
+                                }
+                                for (i in firstVis..lastVis) {
+                                    val lo = trendOverlay.lowerBand[i]
+                                    val hi = trendOverlay.upperBand[i]
+                                    if (lo != null && hi != null && (bandRun.isEmpty() || samples[i].t - samples[i - 1].t <= gapThreshold)) {
+                                        bandRun.add(i)
+                                    } else {
+                                        flushBand()
+                                        if (lo != null && hi != null) bandRun.add(i)
+                                    }
+                                }
+                                flushBand()
+                            }
+                            if (trendOverlay.line.size == samples.size) {
+                                val tPath = Path()
+                                var started = false
+                                for (i in firstVis..lastVis) {
+                                    val tv = trendOverlay.line[i]
+                                    if (tv == null || !tv.isFinite()) {
+                                        started = false
+                                        continue
+                                    }
+                                    if (started && i > firstVis && samples[i].t - samples[i - 1].t > gapThreshold) {
+                                        started = false
+                                    }
+                                    val pt = Offset(xForTime(samples[i].t), yFor(tv))
+                                    if (!started) {
+                                        tPath.moveTo(pt.x, pt.y)
+                                        started = true
+                                    } else {
+                                        tPath.lineTo(pt.x, pt.y)
+                                    }
+                                }
+                                drawPath(tPath, color = overlayColor, style = Stroke(width = 2.1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                            }
+                        }
+
+                        // Inspection crosshair + clamped callout bubble.
+                        val hi = scrubIndex?.coerceIn(0, samples.lastIndex)
+                        if (hi != null) {
+                            val s = samples[hi]
+                            val px = xForTime(s.t)
+                            val py = yFor(s.median)
+                            drawLine(colors.ink.copy(alpha = 0.65f), Offset(px, topPad), Offset(px, topPad + plotH), 1.dp.toPx())
+                            drawCircle(accent.copy(alpha = 0.30f), radius = 10.dp.toPx(), center = Offset(px, py))
+                            drawCircle(accent, radius = 4.2.dp.toPx(), center = Offset(px, py))
+                            drawCircle(colors.paper, radius = 1.8.dp.toPx(), center = Offset(px, py))
+
+                            val labelText = formatValueWithUnit(s.median, series.unit, decimals)
+                            val measured = textMeasurer.measure(labelText, TextStyle(color = colors.ink, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, fontFamily = Obs.mono))
+                            val bw = measured.size.width + 12.dp.toPx()
+                            val bh = measured.size.height + 6.dp.toPx()
+                            val bx = (px - bw / 2f).coerceIn(scrollX.coerceAtLeast(0f), (scrollX + viewportPx - bw).coerceAtLeast(scrollX.coerceAtLeast(0f)))
+                            val by = (topPad - bh - 2.dp.toPx()).coerceAtLeast(0f)
+                            drawRoundRect(
+                                color = if (isNightSpec) colors.surfaceElevated else colors.paper,
+                                topLeft = Offset(bx, by),
+                                size = Size(bw, bh),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+                            )
+                            drawText(measured, topLeft = Offset(bx + 6.dp.toPx(), by + 3.dp.toPx()))
+                        }
                     }
-                    drawPath(
-                        path = areaPath,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(accent.copy(alpha = 0.26f), Color.Transparent),
-                            startY = topPad,
-                            endY = topPad + plotH,
-                        ),
+                }
+            }
+
+            // Footer showing currently visible date/time span as user scrolls.
+            val visStartT = minT + ((scrollState.value.toFloat() / canvasWidthPx).coerceIn(0f, 1f) * tSpan).toLong()
+            val visEndT = minT + (((scrollState.value.toFloat() + viewportPx) / canvasWidthPx).coerceIn(0f, 1f) * tSpan).toLong()
+            val centerT = (visStartT + visEndT) / 2L
+            val activeJumpDate = Instant.ofEpochSecond(centerT).atZone(zone).toLocalDate()
+            val fmtShort = remember { DateTimeFormatter.ofPattern("MMM d HH:mm", Locale.US) }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = chartHeight + 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${Instant.ofEpochSecond(visStartT).atZone(zone).format(fmtShort)} → ${Instant.ofEpochSecond(visEndT).atZone(zone).format(fmtShort)}",
+                        fontFamily = Obs.mono,
+                        fontSize = 10.sp,
+                        color = colors.muted,
+                        style = tabularStyleOrDefault(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "Swipe dates ↔ · Tap or hold",
+                        fontFamily = Obs.mono,
+                        fontSize = 9.sp,
+                        color = colors.muted,
+                        maxLines = 1,
                     )
                 }
-                drawPath(linePath, color = accent, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+                // Interactive Date-Jump Strip.
+                if (dayAnchors.size > 1) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        for ((ld, ts) in dayAnchors) {
+                            ExplorerPill(
+                                label = ld.format(DATE_JUMP_FMT),
+                                active = ld == activeJumpDate,
+                                onClick = {
+                                    val targetPx = (xForTime(ts) - viewportPx * 0.15f)
+                                        .roundToInt()
+                                        .coerceIn(0, scrollState.maxValue)
+                                    scope.launch { scrollState.animateScrollTo(targetPx) }
+                                },
+                            )
+                        }
+                    }
+                }
             }
-        }
-
-        // Crosshair + clamped floating callout bubble
-        val hi = scrubIndex?.coerceIn(0, medOffsets.lastIndex)
-        if (hi != null) {
-            val pt = medOffsets[hi]
-            val s = samples[hi]
-            drawLine(colors.ink.copy(alpha = 0.65f), Offset(pt.x, topPad), Offset(pt.x, topPad + plotH), 1.dp.toPx())
-            drawCircle(accent.copy(alpha = 0.30f), radius = 10.dp.toPx(), center = pt)
-            drawCircle(accent, radius = 4.2.dp.toPx(), center = pt)
-            drawCircle(colors.paper, radius = 1.8.dp.toPx(), center = pt)
-
-            val labelText = "${formatNumber(s.median, decimals)} ${series.unit}".trim()
-            val measured = textMeasurer.measure(labelText, TextStyle(color = colors.ink, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, fontFamily = Obs.mono))
-            val bw = measured.size.width + 12.dp.toPx()
-            val bh = measured.size.height + 6.dp.toPx()
-            val bx = (pt.x - bw / 2f).coerceIn(leftPad, (size.width - rightPad - bw).coerceAtLeast(leftPad))
-            val by = (topPad - bh - 2.dp.toPx()).coerceAtLeast(0f)
-            drawRoundRect(
-                color = if (isNightSpec) colors.surfaceElevated else colors.paper,
-                topLeft = Offset(bx, by),
-                size = Size(bw, bh),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx(), 6.dp.toPx()),
-            )
-            drawText(measured, topLeft = Offset(bx + 6.dp.toPx(), by + 3.dp.toPx()))
         }
     }
 }
 
+private fun tabularStyleOrDefault(): TextStyle = TextStyle(fontFeatureSettings = "tnum")
+
 @Composable
-private fun AllTimeInteractiveCanvas(
+private fun ScrollableDailyChart(
     points: List<AllTimePoint>,
     stats: AllTimeWindowStats,
     unit: String,
@@ -1637,231 +2138,234 @@ private fun AllTimeInteractiveCanvas(
     smoothCurve: Boolean,
     showAverageLine: Boolean,
     drawProgress: Float,
+    zoomScale: Float,
+    trendOverlay: TrendOverlayResult,
     scrubIndex: Int?,
     onScrubIndexChange: (Int?) -> Unit,
-    onPinchZoom: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    if (points.isEmpty()) return
     val colors = Obs.colors
     val isNightSpec = Obs.isNightSpec
     val textMeasurer = rememberTextMeasurer()
-    val latestScrubIndex by rememberUpdatedState(scrubIndex)
-    val latestOnScrubChange by rememberUpdatedState(onScrubIndexChange)
-    val latestOnPinch by rememberUpdatedState(onPinchZoom)
-    var pinchAccum by remember { mutableFloatStateOf(1f) }
+    val density = LocalDensity.current
+    val scrollState = rememberScrollState()
+    val latestScrub by rememberUpdatedState(scrubIndex)
+    val latestOnScrub by rememberUpdatedState(onScrubIndexChange)
 
-    Canvas(
-        modifier = modifier
-            .pointerInput(points) {
-                if (points.isEmpty()) return@pointerInput
-                fun indexForX(x: Float): Int {
-                    if (points.size == 1) return 0
-                    val leftPad = 42.dp.toPx()
-                    val rightPad = 10.dp.toPx()
-                    val plotW = max(1f, size.width - leftPad - rightPad)
-                    val frac = ((x - leftPad) / plotW).coerceIn(0f, 1f)
-                    return (frac * (points.size - 1)).roundToInt().coerceIn(0, points.lastIndex)
-                }
-                detectTapGestures { offset ->
-                    val tapped = indexForX(offset.x)
-                    latestOnScrubChange(if (latestScrubIndex == tapped) null else tapped)
-                }
+    val rawSpan = stats.max - stats.min
+    val isConstant = !rawSpan.isFinite() || rawSpan <= 1e-9
+    val domainPad = if (isConstant) max(abs(stats.min) * 0.1, 1.0) else rawSpan * 0.14
+    val domainMin = stats.min - domainPad
+    val domainMax = stats.max + domainPad
+    val rawDomainSpan = domainMax - domainMin
+    val domainSpan = if (rawDomainSpan.isFinite()) max(rawDomainSpan, 1e-6) else 1.0
+
+    val chartHeight = 252.dp
+    val yAxisWidth = 44.dp
+    val topPadDp = 18.dp
+    val botPadDp = 18.dp
+
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val viewportPlotDp = (maxWidth - yAxisWidth).coerceAtLeast(160.dp)
+        val shouldScroll = points.size > 21 || zoomScale > 1f
+        val canvasWidthDp = if (shouldScroll) {
+            (points.size * 26f * zoomScale).dp.coerceIn(viewportPlotDp, 24_000.dp)
+        } else {
+            viewportPlotDp
+        }
+        val canvasWidthPx = with(density) { canvasWidthDp.toPx() }.coerceAtLeast(1f)
+        val viewportPx = with(density) { viewportPlotDp.toPx() }.coerceAtLeast(1f)
+
+        LaunchedEffect(points.size, zoomScale) {
+            if (scrollState.maxValue > 0) {
+                scrollState.scrollTo(scrollState.maxValue)
             }
-            .pointerInput(points) {
-                if (points.isEmpty()) return@pointerInput
-                fun indexForX(x: Float): Int {
-                    if (points.size == 1) return 0
-                    val leftPad = 42.dp.toPx()
-                    val rightPad = 10.dp.toPx()
-                    val plotW = max(1f, size.width - leftPad - rightPad)
-                    val frac = ((x - leftPad) / plotW).coerceIn(0f, 1f)
-                    return (frac * (points.size - 1)).roundToInt().coerceIn(0, points.lastIndex)
-                }
-                detectHorizontalDragGestures(
-                    onDragStart = { offset -> latestOnScrubChange(indexForX(offset.x)) },
-                    onHorizontalDrag = { change, _ ->
-                        change.consume()
-                        latestOnScrubChange(indexForX(change.position.x))
-                    },
-                )
-            }
-            .pointerInput(points) {
-                detectTransformGestures { _, _, zoom, _ ->
-                    if (abs(zoom - 1f) > 0.02f) {
-                        pinchAccum *= zoom
-                        if (pinchAccum > 1.38f || pinchAccum < 0.70f) {
-                            latestOnPinch(pinchAccum)
-                            pinchAccum = 1f
-                        }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth()) {
+            // Pinned left Y-axis.
+            Box(modifier = Modifier.width(yAxisWidth).height(chartHeight)) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val topPad = topPadDp.toPx()
+                    val botPad = botPadDp.toPx()
+                    val plotH = max(1f, size.height - topPad - botPad)
+                    val tickStyle = TextStyle(color = colors.muted, fontSize = 9.sp, fontFamily = Obs.mono, fontFeatureSettings = "tnum")
+                    for (frac in listOf(0f, 0.5f, 1f)) {
+                        val y = topPad + plotH * frac
+                        val v = domainMax - domainSpan * frac
+                        val m = textMeasurer.measure(formatNumber(v, decimals), style = tickStyle)
+                        drawText(m, topLeft = Offset((size.width - m.size.width - 5.dp.toPx()).coerceAtLeast(0f), y - m.size.height / 2f))
                     }
                 }
-            },
-    ) {
-        if (points.isEmpty()) return@Canvas
-
-        val leftPad = 42.dp.toPx()
-        val rightPad = 10.dp.toPx()
-        val padY = 18.dp.toPx()
-        val plotW = max(1f, size.width - leftPad - rightPad)
-        val plotH = max(1f, size.height - padY * 2f)
-
-        val rawSpan = stats.max - stats.min
-        val isConstant = !rawSpan.isFinite() || rawSpan <= 1e-9
-        val domainPad = if (isConstant) max(abs(stats.min) * 0.1, 1.0) else rawSpan * 0.14
-        val domainMin = stats.min - domainPad
-        val domainMax = stats.max + domainPad
-        val rawDomainSpan = domainMax - domainMin
-        val domainSpan = if (rawDomainSpan.isFinite()) max(rawDomainSpan, 1e-6) else 1.0
-
-        fun yFor(v: Double): Float {
-            val norm = if (isConstant || !rawDomainSpan.isFinite()) {
-                0.5
-            } else {
-                ((v - domainMin) / domainSpan).let { if (it.isFinite()) it.coerceIn(0.0, 1.0) else 0.5 }
             }
-            return padY + plotH * (1f - norm.toFloat())
-        }
 
-        fun xFor(index: Int): Float {
-            if (points.size == 1) return leftPad + plotW * 0.5f
-            return leftPad + plotW * (index.toFloat() / (points.size - 1).toFloat())
-        }
-
-        // Horizontal gridlines + Y-axis labels.
-        val tickStyle = TextStyle(color = colors.muted, fontSize = 9.sp, fontFamily = Obs.mono, fontFeatureSettings = "tnum")
-        for (frac in listOf(0f, 0.25f, 0.5f, 0.75f, 1f)) {
-            val y = padY + plotH * frac
-            val valAtY = domainMax - domainSpan * frac
-            drawLine(
-                color = colors.rule.copy(alpha = if (isNightSpec) 0.40f else 0.55f),
-                start = Offset(leftPad, y),
-                end = Offset(size.width - rightPad, y),
-                strokeWidth = 0.75.dp.toPx(),
-            )
-            if (frac == 0f || frac == 0.5f || frac == 1f) {
-                val measured = textMeasurer.measure(formatNumber(valAtY, decimals), style = tickStyle)
-                drawText(
-                    textLayoutResult = measured,
-                    topLeft = Offset((leftPad - measured.size.width - 5.dp.toPx()).coerceAtLeast(0f), y - measured.size.height / 2f),
-                )
-            }
-        }
-
-        // P25 to P75 typical-range band.
-        val yP75 = yFor(stats.p75)
-        val yP25 = yFor(stats.p25)
-        val bandTop = minOf(yP75, yP25)
-        val bandHeight = max(2.dp.toPx(), abs(yP25 - yP75))
-        drawRect(
-            color = accent.copy(alpha = if (isNightSpec) 0.15f else 0.10f),
-            topLeft = Offset(leftPad, bandTop),
-            size = Size(plotW, bandHeight),
-        )
-
-        // Prominent dashed Average line (#727778 in Night Spec, semantic rule/ink in Classic).
-        if (showAverageLine && stats.mean.isFinite()) {
-            val meanY = yFor(stats.mean)
-            val avgLineColor = if (isNightSpec) NIGHT_SPEC_AVERAGE_LINE else colors.ink2.copy(alpha = 0.65f)
-            drawLine(
-                color = avgLineColor,
-                start = Offset(leftPad, meanY),
-                end = Offset(size.width - rightPad, meanY),
-                strokeWidth = 1.4.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f)),
-            )
-        }
-
-        val offsets = points.mapIndexed { idx, pt -> Offset(xFor(idx), yFor(pt.value)) }
-        val clipRight = leftPad + plotW * drawProgress.coerceIn(0f, 1f) + 6.dp.toPx()
-
-        clipRect(left = 0f, top = 0f, right = clipRight.coerceAtMost(size.width), bottom = size.height) {
-            if (offsets.size == 1) {
-                val pt = offsets[0]
-                drawCircle(accent.copy(alpha = 0.24f), radius = 12.dp.toPx(), center = pt)
-                drawCircle(accent, radius = 5.dp.toPx(), center = pt)
-                drawCircle(colors.paper, radius = 2.dp.toPx(), center = pt)
-            } else {
-                val linePath = if (smoothCurve) {
-                    monotonePath(offsets)
-                } else {
-                    Path().apply {
-                        moveTo(offsets[0].x, offsets[0].y)
-                        for (i in 1 until offsets.size) {
-                            lineTo(offsets[i].x, offsets[i].y)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(chartHeight)
+                    .horizontalScroll(scrollState),
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .width(canvasWidthDp)
+                        .height(chartHeight)
+                        .pointerInput(points, canvasWidthPx) {
+                            fun idxForX(x: Float): Int {
+                                if (points.size == 1) return 0
+                                val frac = (x / canvasWidthPx).coerceIn(0f, 1f)
+                                return (frac * (points.size - 1)).roundToInt().coerceIn(0, points.lastIndex)
+                            }
+                            detectTapGestures { offset ->
+                                val tapped = idxForX(offset.x)
+                                latestOnScrub(if (latestScrub == tapped) null else tapped)
+                            }
                         }
+                        .pointerInput(points, canvasWidthPx) {
+                            fun idxForX(x: Float): Int {
+                                if (points.size == 1) return 0
+                                val frac = (x / canvasWidthPx).coerceIn(0f, 1f)
+                                return (frac * (points.size - 1)).roundToInt().coerceIn(0, points.lastIndex)
+                            }
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { offset -> latestOnScrub(idxForX(offset.x)) },
+                                onDrag = { change, _ ->
+                                    change.consume()
+                                    latestOnScrub(idxForX(change.position.x))
+                                },
+                            )
+                        },
+                ) {
+                    val topPad = topPadDp.toPx()
+                    val botPad = botPadDp.toPx()
+                    val plotW = max(1f, size.width)
+                    val plotH = max(1f, size.height - topPad - botPad)
+                    val scrollX = scrollState.value.toFloat()
+
+                    fun yFor(v: Double): Float {
+                        val norm = if (isConstant || !rawDomainSpan.isFinite()) 0.5
+                        else ((v - domainMin) / domainSpan).let { if (it.isFinite()) it.coerceIn(0.0, 1.0) else 0.5 }
+                        return topPad + plotH * (1f - norm.toFloat())
                     }
-                }
+                    fun xFor(i: Int): Float = if (points.size == 1) plotW * 0.5f else plotW * (i.toFloat() / (points.size - 1).toFloat())
 
-                val baselineY = padY + plotH
-                val areaPath = Path().apply {
-                    addPath(linePath)
-                    lineTo(offsets.last().x, baselineY)
-                    lineTo(offsets.first().x, baselineY)
-                    close()
-                }
+                    for (frac in listOf(0f, 0.25f, 0.5f, 0.75f, 1f)) {
+                        val y = topPad + plotH * frac
+                        drawLine(
+                            color = colors.rule.copy(alpha = if (isNightSpec) 0.40f else 0.55f),
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = 0.75.dp.toPx(),
+                        )
+                    }
 
-                drawPath(
-                    path = areaPath,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            accent.copy(alpha = if (isNightSpec) 0.28f else 0.16f),
-                            Color.Transparent,
-                        ),
-                        startY = padY,
-                        endY = baselineY,
-                    ),
-                )
-
-                if (isNightSpec) {
-                    drawPath(
-                        path = linePath,
-                        color = accent.copy(alpha = 0.22f),
-                        style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    val yP75 = yFor(stats.p75)
+                    val yP25 = yFor(stats.p25)
+                    drawRect(
+                        color = accent.copy(alpha = if (isNightSpec) 0.15f else 0.10f),
+                        topLeft = Offset(0f, minOf(yP75, yP25)),
+                        size = Size(plotW, max(2.dp.toPx(), abs(yP25 - yP75))),
                     )
-                }
 
-                drawPath(
-                    path = linePath,
-                    color = accent,
-                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
+                    if (showAverageLine && stats.mean.isFinite()) {
+                        val my = yFor(stats.mean)
+                        drawLine(
+                            color = if (isNightSpec) NIGHT_SPEC_AVERAGE_LINE else colors.ink2.copy(alpha = 0.65f),
+                            start = Offset(0f, my),
+                            end = Offset(size.width, my),
+                            strokeWidth = 1.4.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f)),
+                        )
+                    }
 
-                if (offsets.size <= 35) {
-                    for (pt in offsets) {
-                        drawCircle(accent.copy(alpha = 0.88f), radius = 2.3.dp.toPx(), center = pt)
+                    val offsets = points.mapIndexed { idx, pt -> Offset(xFor(idx), yFor(pt.value)) }
+                    val clipRight = plotW * drawProgress.coerceIn(0f, 1f) + 6.dp.toPx()
+                    clipRect(left = 0f, top = 0f, right = clipRight.coerceAtMost(size.width), bottom = size.height) {
+                        if (offsets.size == 1) {
+                            drawCircle(accent, radius = 5.dp.toPx(), center = offsets[0])
+                        } else {
+                            val linePath = if (smoothCurve) monotonePath(offsets) else Path().apply {
+                                moveTo(offsets[0].x, offsets[0].y)
+                                for (i in 1 until offsets.size) lineTo(offsets[i].x, offsets[i].y)
+                            }
+                            val areaPath = Path().apply {
+                                addPath(linePath)
+                                lineTo(offsets.last().x, topPad + plotH)
+                                lineTo(offsets.first().x, topPad + plotH)
+                                close()
+                            }
+                            drawPath(
+                                path = areaPath,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(accent.copy(alpha = if (isNightSpec) 0.28f else 0.16f), Color.Transparent),
+                                    startY = topPad,
+                                    endY = topPad + plotH,
+                                ),
+                            )
+                            drawPath(linePath, color = accent, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                            if (offsets.size <= 60) {
+                                for (pt in offsets) drawCircle(accent.copy(alpha = 0.88f), radius = 2.2.dp.toPx(), center = pt)
+                            }
+                        }
+
+                        // Trend aggregation overlay.
+                        val overlayColor = if (isNightSpec) TREND_GOLD else colors.ink
+                        if (trendOverlay.lowerBand.size == points.size && trendOverlay.upperBand.size == points.size) {
+                            val bandRun = ArrayList<Int>()
+                            fun flush() {
+                                if (bandRun.size >= 2) {
+                                    val bp = Path().apply {
+                                        moveTo(xFor(bandRun.first()), yFor(trendOverlay.upperBand[bandRun.first()]!!))
+                                        for (k in 1 until bandRun.size) lineTo(xFor(bandRun[k]), yFor(trendOverlay.upperBand[bandRun[k]]!!))
+                                        for (k in bandRun.lastIndex downTo 0) lineTo(xFor(bandRun[k]), yFor(trendOverlay.lowerBand[bandRun[k]]!!))
+                                        close()
+                                    }
+                                    drawPath(bp, color = overlayColor.copy(alpha = if (isNightSpec) 0.20f else 0.14f))
+                                }
+                                bandRun.clear()
+                            }
+                            for (i in points.indices) {
+                                if (trendOverlay.lowerBand[i] != null && trendOverlay.upperBand[i] != null) bandRun.add(i) else flush()
+                            }
+                            flush()
+                        }
+                        if (trendOverlay.line.size == points.size) {
+                            val tp = Path()
+                            var started = false
+                            for (i in points.indices) {
+                                val tv = trendOverlay.line[i]
+                                if (tv == null || !tv.isFinite()) { started = false; continue }
+                                val pt = Offset(xFor(i), yFor(tv))
+                                if (!started) { tp.moveTo(pt.x, pt.y); started = true } else tp.lineTo(pt.x, pt.y)
+                            }
+                            drawPath(tp, color = overlayColor, style = Stroke(width = 2.1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        }
+                    }
+
+                    val hi = scrubIndex?.coerceIn(0, offsets.lastIndex)
+                    if (hi != null) {
+                        val pt = offsets[hi]
+                        val p = points[hi]
+                        drawLine(colors.ink.copy(alpha = 0.72f), Offset(pt.x, topPad), Offset(pt.x, topPad + plotH), 1.1.dp.toPx())
+                        drawCircle(accent.copy(alpha = 0.30f), radius = 10.dp.toPx(), center = pt)
+                        drawCircle(accent, radius = 4.4.dp.toPx(), center = pt)
+                        drawCircle(colors.paper, radius = 1.8.dp.toPx(), center = pt)
+
+                        val lbl = textMeasurer.measure(formatValueWithUnit(p.value, unit, decimals), TextStyle(color = colors.ink, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, fontFamily = Obs.mono))
+                        val bw = lbl.size.width + 12.dp.toPx()
+                        val bh = lbl.size.height + 6.dp.toPx()
+                        val bx = (pt.x - bw / 2f).coerceIn(scrollX.coerceAtLeast(0f), (scrollX + viewportPx - bw).coerceAtLeast(scrollX.coerceAtLeast(0f)))
+                        val by = (topPad - bh - 2.dp.toPx()).coerceAtLeast(0f)
+                        drawRoundRect(
+                            color = if (isNightSpec) colors.surfaceElevated else colors.paper,
+                            topLeft = Offset(bx, by),
+                            size = Size(bw, bh),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+                        )
+                        drawText(lbl, topLeft = Offset(bx + 6.dp.toPx(), by + 3.dp.toPx()))
                     }
                 }
             }
-        }
-
-        // Scrubber vertical crosshair + glowing selection dot + clamped callout bubble.
-        val highlightIndex = scrubIndex?.coerceIn(0, offsets.lastIndex)
-        if (highlightIndex != null) {
-            val pt = offsets[highlightIndex]
-            val p = points[highlightIndex]
-            drawLine(
-                color = colors.ink.copy(alpha = if (isNightSpec) 0.72f else 0.55f),
-                start = Offset(pt.x, padY),
-                end = Offset(pt.x, padY + plotH),
-                strokeWidth = 1.1.dp.toPx(),
-            )
-            drawCircle(accent.copy(alpha = 0.30f), radius = 11.dp.toPx(), center = pt)
-            drawCircle(accent, radius = 4.5.dp.toPx(), center = pt)
-            drawCircle(colors.paper, radius = 2.dp.toPx(), center = pt)
-
-            val labelText = formatValueWithUnit(p.value, unit, decimals)
-            val measured = textMeasurer.measure(labelText, TextStyle(color = colors.ink, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, fontFamily = Obs.mono))
-            val bw = measured.size.width + 12.dp.toPx()
-            val bh = measured.size.height + 6.dp.toPx()
-            val bx = (pt.x - bw / 2f).coerceIn(leftPad, (size.width - rightPad - bw).coerceAtLeast(leftPad))
-            val by = (padY - bh - 2.dp.toPx()).coerceAtLeast(0f)
-            drawRoundRect(
-                color = if (isNightSpec) colors.surfaceElevated else colors.paper,
-                topLeft = Offset(bx, by),
-                size = Size(bw, bh),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx(), 6.dp.toPx()),
-            )
-            drawText(measured, topLeft = Offset(bx + 6.dp.toPx(), by + 3.dp.toPx()))
         }
     }
 }
@@ -1990,9 +2494,13 @@ internal fun parseNativeBiometricSeries(rawJson: String, metricKey: String): Nat
         val displayUnit = if (isCelsiusTemp) "°F" else rawUnit
         val conv: (Double) -> Double = if (isCelsiusTemp) { x -> Units.cToF(x) } else { x -> x }
         val label = (seriesObj["label"] as? JsonPrimitive)?.content ?: metricKey
-        val total = (seriesObj["total_samples"] as? JsonPrimitive)?.longOrNull ?: 0L
+        val total = (seriesObj["native_count"] as? JsonPrimitive)?.longOrNull
+            ?: (seriesObj["total_samples"] as? JsonPrimitive)?.longOrNull
+            ?: 0L
         val decimated = (seriesObj["decimated"] as? JsonPrimitive)?.content == "true"
-        val resolution = (root["resolution"] as? JsonPrimitive)?.content ?: "raw"
+        val resolution = (seriesObj["resolution"] as? JsonPrimitive)?.content
+            ?: (root["resolution"] as? JsonPrimitive)?.content
+            ?: "raw"
         val arr = seriesObj["points"] as? JsonArray ?: return null
         val samples = ArrayList<NativeBiometricSample>(arr.size)
         for (el in arr) {

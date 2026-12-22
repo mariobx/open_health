@@ -91,6 +91,28 @@
           <label for="bio-to">To</label>
           <input id="bio-to" type="date" />
         </div>
+        <div class="bio-field">
+          <label for="bio-trend">Trend Overlay</label>
+          <select id="bio-trend">
+            <option value="none" selected>Off</option>
+            <option value="sma">SMA</option>
+            <option value="ema">EMA</option>
+            <option value="median">Rolling Median</option>
+            <option value="iqr">Rolling IQR</option>
+            <option value="ols">Linear Trend</option>
+            <option value="minmax">Min/Max Band</option>
+          </select>
+        </div>
+        <div class="bio-field">
+          <label for="bio-zoom">Zoom</label>
+          <select id="bio-zoom">
+            <option value="fit" selected>Fit</option>
+            <option value="1">1×</option>
+            <option value="2">2×</option>
+            <option value="4">4×</option>
+            <option value="8">8×</option>
+          </select>
+        </div>
         <button type="button" id="bio-reset" class="btn-text" hidden>Reset zoom</button>
       </div>
       <div class="bio-stats" id="bio-stats"></div>

@@ -310,4 +310,60 @@ class AllTimeGraphEngineTest {
         assertEquals("bpm", rawHr.unit)
         assertEquals(60.0, rawHr.samples.single().median, 1e-6)
     }
+
+    @Test
+    fun `TrendOverlayEngine computes SMA EMA median IQR OLS and MinMax overlays accurately`() {
+        val ts = (0 until 10).map { it.toLong() * 86_400L }
+        val ramp = (0 until 10).map { 50.0 + it.toDouble() } // exact +1.0/day = +7.0/week
+
+        val sma = TrendOverlayEngine.compute(ts, ramp, TrendAggregationMode.SMA, windowCount = 3)
+        assertEquals(51.0, sma.line[2]!!, 1e-6)
+        assertEquals(58.0, sma.line[9]!!, 1e-6)
+
+        val ema = TrendOverlayEngine.compute(ts, ramp, TrendAggregationMode.EMA, windowCount = 3)
+        assertEquals(50.0, ema.line[0]!!, 1e-6)
+        assertTrue(ema.line[9]!! > ema.line[0]!! && ema.line[9]!! < 59.0)
+
+        val med = TrendOverlayEngine.compute(ts, ramp, TrendAggregationMode.ROLLING_MEDIAN, windowCount = 3)
+        assertEquals(51.0, med.line[2]!!, 1e-6)
+        assertEquals(58.0, med.line[9]!!, 1e-6)
+
+        val iqr = TrendOverlayEngine.compute(ts, ramp, TrendAggregationMode.ROLLING_IQR, windowCount = 5)
+        for (i in 4 until 10) {
+            assertTrue(iqr.lowerBand[i]!! <= iqr.line[i]!!)
+            assertTrue(iqr.line[i]!! <= iqr.upperBand[i]!!)
+        }
+
+        val mm = TrendOverlayEngine.compute(ts, ramp, TrendAggregationMode.MIN_MAX_ENVELOPE, windowCount = 3)
+        assertEquals(57.0, mm.lowerBand[9]!!, 1e-6)
+        assertEquals(59.0, mm.upperBand[9]!!, 1e-6)
+
+        val ols = TrendOverlayEngine.compute(ts, ramp, TrendAggregationMode.LINEAR_OLS, windowCount = 5)
+        assertEquals(7.0, ols.slopePerWeek!!, 1e-6)
+        assertEquals(50.0, ols.line[0]!!, 1e-6)
+        assertEquals(59.0, ols.line[9]!!, 1e-6)
+    }
+
+    @Test
+    fun `parseNativeBiometricSeries reads native_count and per-series resolution`() {
+        val json = """
+            {
+              "resolution": "auto",
+              "series": {
+                "hr": {
+                  "mode": "bucketed",
+                  "resolution": "5m",
+                  "unit": "bpm",
+                  "label": "Heart Rate",
+                  "native_count": 4321,
+                  "decimated": false,
+                  "points": [{"t": 1700000000, "local": "2026-12-22 06:00", "min": 55, "p25": 58, "median": 60, "p75": 64, "max": 72, "mean": 61, "count": 12}]
+                }
+              }
+            }
+        """.trimIndent()
+        val parsed = parseNativeBiometricSeries(json, "hr")!!
+        assertEquals(4321L, parsed.totalSamples)
+        assertEquals("5m", parsed.resolution)
+    }
 }
