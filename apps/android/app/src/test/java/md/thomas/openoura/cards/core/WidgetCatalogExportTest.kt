@@ -34,6 +34,11 @@ class WidgetCatalogExportTest {
 
         // Optional papers index lookup if staged index.json exists on disk.
         val papersByKey = loadPapersByCitationKey()
+        val repoDocsDir = locateRepoDocsDir()
+        val existingPapersByWidgetId = loadExistingOpencloudPapers(
+            repoDocsDir?.let { File(it, "widgets_catalog.json") },
+        )
+        var widgetsWithPapers = 0
 
         val widgetsJson = buildJsonArray {
             for (spec in specs) {
@@ -66,9 +71,16 @@ class WidgetCatalogExportTest {
                     )
                 }
 
-                val opencloudPapers = meta.citationKeys.mapNotNull { ck ->
-                    papersByKey[ck.lowercase(Locale.US)]
-                }.distinct()
+                val opencloudPapers = if (papersByKey.isNotEmpty()) {
+                    meta.citationKeys.mapNotNull { ck ->
+                        papersByKey[ck.lowercase(Locale.US)]
+                    }.distinct()
+                } else {
+                    existingPapersByWidgetId[spec.id].orEmpty()
+                }
+                if (opencloudPapers.isNotEmpty()) {
+                    widgetsWithPapers += 1
+                }
 
                 val domainLabel = spec.domain?.name?.lowercase(Locale.US)
                     ?: spec.group.name.lowercase(Locale.US)
@@ -118,12 +130,38 @@ class WidgetCatalogExportTest {
             put("widgets", widgetsJson)
         }
 
-        val repoDocsDir = locateRepoDocsDir()
+        if (papersByKey.isNotEmpty() || existingPapersByWidgetId.values.any { it.isNotEmpty() }) {
+            assertTrue(
+                "Expected exported catalog to preserve opencloudPapers links when available",
+                widgetsWithPapers > 0,
+            )
+        }
+
         if (repoDocsDir != null) {
             val outFile = File(repoDocsDir, "widgets_catalog.json")
             outFile.writeText(prettyJson.encodeToString(JsonObject.serializer(), rootObj) + "\n", Charsets.UTF_8)
             assertTrue("Expected widgets_catalog.json to be written", outFile.isFile && outFile.length() > 10_000L)
         }
+    }
+
+    private fun loadExistingOpencloudPapers(catalogFile: File?): Map<String, List<String>> {
+        if (catalogFile == null || !catalogFile.isFile) return emptyMap()
+        return runCatching {
+            val parsed = Json.parseToJsonElement(catalogFile.readText(Charsets.UTF_8)).jsonObject
+            val arr = parsed["widgets"]?.jsonArray ?: return emptyMap()
+            buildMap {
+                for (el in arr) {
+                    val obj = el.jsonObject
+                    val id = obj["id"]?.jsonPrimitive?.content ?: continue
+                    val papers = obj["opencloudPapers"]?.jsonArray
+                        ?.mapNotNull { it.jsonPrimitive.content.takeIf(String::isNotBlank) }
+                        .orEmpty()
+                    if (papers.isNotEmpty()) {
+                        put(id, papers)
+                    }
+                }
+            }
+        }.getOrElse { emptyMap() }
     }
 
     private fun locateRepoDocsDir(): File? {

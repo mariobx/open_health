@@ -2476,13 +2476,6 @@ pub(crate) fn paper_entry_filename(entry: &Value) -> Option<String> {
     None
 }
 
-pub(crate) fn is_filename_in_papers_index(index: &Value, filename: &str) -> bool {
-    extract_papers_from_index(index)
-        .iter()
-        .filter_map(paper_entry_filename)
-        .any(|f| f == filename)
-}
-
 pub(crate) fn read_papers_index_response(papers_dir: &Path) -> Value {
     let index_path = papers_dir.join("index.json");
     let Ok(bytes) = std::fs::read(&index_path) else {

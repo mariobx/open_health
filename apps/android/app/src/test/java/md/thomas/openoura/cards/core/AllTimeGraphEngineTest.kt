@@ -224,4 +224,90 @@ class AllTimeGraphEngineTest {
         assertEquals("At avg", nanCase.summaryText)
         assertTrue(nanCase.deltaAbs.isFinite())
     }
+
+    @Test
+    fun `inferBiometricMetricKey maps absolute skin temp to temp but keeps delta and derived cards null`() {
+        assertEquals("temp", inferBiometricMetricKey("Current Skin Temperature", "°F"))
+        assertEquals("temp", inferBiometricMetricKey("Skin temp", "°C"))
+        assertNull(inferBiometricMetricKey("Skin temp delta", "°F"))
+        assertNull(inferBiometricMetricKey("Temp Volatility & Drift", "°F"))
+        assertNull(inferBiometricMetricKey("Temperature Deviation", "±°F"))
+        assertNull(inferBiometricMetricKey("Heart Rate vs Temp (Q10)", "bpm/°F"))
+    }
+
+    @Test
+    fun `parseNativeBiometricSeries converts temp raw and bucketed Celsius points to Fahrenheit`() {
+        val rawTempJson = """
+            {
+              "resolution": "raw",
+              "series": {
+                "temp": {
+                  "mode": "raw",
+                  "unit": "°C",
+                  "label": "Skin Temperature",
+                  "total_samples": 1,
+                  "decimated": false,
+                  "points": [{"t": 1700000000, "local": "2026-12-22 06:00", "v": 37.0}]
+                }
+              }
+            }
+        """.trimIndent()
+        val rawTemp = parseNativeBiometricSeries(rawTempJson, "temp")!!
+        assertEquals("°F", rawTemp.unit)
+        assertEquals(98.6, rawTemp.samples.single().median, 1e-6)
+
+        val bucketTempJson = """
+            {
+              "resolution": "15m",
+              "series": {
+                "temp": {
+                  "mode": "bucketed",
+                  "unit": "°C",
+                  "label": "Skin Temperature",
+                  "total_samples": 5,
+                  "decimated": false,
+                  "points": [{
+                    "t": 1700000000,
+                    "local": "2026-12-22 06:00",
+                    "min": 36.0,
+                    "p25": 36.5,
+                    "median": 37.0,
+                    "p75": 37.5,
+                    "max": 38.0,
+                    "mean": 37.0,
+                    "count": 5
+                  }]
+                }
+              }
+            }
+        """.trimIndent()
+        val bucketTemp = parseNativeBiometricSeries(bucketTempJson, "temp")!!
+        assertEquals("°F", bucketTemp.unit)
+        val s = bucketTemp.samples.single()
+        assertEquals(96.8, s.min, 1e-6)
+        assertEquals(97.7, s.p25, 1e-6)
+        assertEquals(98.6, s.median, 1e-6)
+        assertEquals(99.5, s.p75, 1e-6)
+        assertEquals(100.4, s.max, 1e-6)
+        assertEquals(98.6, s.mean, 1e-6)
+
+        val rawHrJson = """
+            {
+              "resolution": "raw",
+              "series": {
+                "hr": {
+                  "mode": "raw",
+                  "unit": "bpm",
+                  "label": "Heart Rate",
+                  "total_samples": 1,
+                  "decimated": false,
+                  "points": [{"t": 1700000000, "local": "2026-12-22 06:00", "v": 60.0}]
+                }
+              }
+            }
+        """.trimIndent()
+        val rawHr = parseNativeBiometricSeries(rawHrJson, "hr")!!
+        assertEquals("bpm", rawHr.unit)
+        assertEquals(60.0, rawHr.samples.single().median, 1e-6)
+    }
 }

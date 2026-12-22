@@ -75,6 +75,7 @@ import kotlinx.serialization.json.longOrNull
 import md.thomas.openoura.core.Core
 import md.thomas.openoura.data.Summary
 import md.thomas.openoura.data.SummaryJson
+import md.thomas.openoura.data.Units
 import md.thomas.openoura.trends.IncreaseEffect
 import md.thomas.openoura.trends.SummaryTrendAdapter
 import md.thomas.openoura.trends.TrendMetric
@@ -546,7 +547,8 @@ fun AllTimeGraphDialog(
         )
 
     LaunchedEffect(metricKey, wantsNative, viewRange, drillDay, resChoice, fullStats?.endDay) {
-        if (!wantsNative || metricKey == null) {
+        val resolvedKey = if (wantsNative) metricKey else null
+        if (resolvedKey == null) {
             nativeSeries = null
             nativeLoading = false
             return@LaunchedEffect
@@ -585,11 +587,11 @@ fun AllTimeGraphDialog(
                 context = context,
                 startUnix = startUnix,
                 endUnix = endUnix,
-                metricsCsv = metricKey,
+                metricsCsv = resolvedKey,
                 resolution = effectiveRes,
                 maxPoints = 900u,
             )
-            parseNativeBiometricSeries(raw, metricKey)
+            parseNativeBiometricSeries(raw, resolvedKey)
         }
         nativeSeries = loaded?.takeIf { it.samples.isNotEmpty() }
         nativeLoading = false
@@ -1951,13 +1953,21 @@ private fun SummaryStatTile(
     }
 }
 
-private fun inferBiometricMetricKey(title: String, unit: String): String? {
+internal fun inferBiometricMetricKey(title: String, unit: String): String? {
     val t = title.lowercase(Locale.US)
     val u = unit.lowercase(Locale.US)
+    val isTempDeltaOrDerived =
+        "delta" in t || "offset" in t || "deviation" in t || "volatility" in t ||
+            "drift" in t || "slope" in t || "spread" in t || "amplitude" in t ||
+            "variability" in t || "q10" in t || "vs" in t || "change" in t ||
+            "shift" in t || "±" in u || "/°" in u || "°f/" in u || "°c/" in u
+    if (isTempDeltaOrDerived && ("temp" in t || "°c" in u || "°f" in u)) {
+        return null
+    }
     return when {
         "battery" in t -> "battery"
         "spo2" in t || "oxygen" in t || "blood oxygen" in t -> "spo2"
-        "temp" in t || "°c" in u -> "temp"
+        "temp" in t || "°c" in u || "°f" in u -> "temp"
         "hrv" in t || "rmssd" in t -> "hrv"
         "ibi" in t || "inter-beat" in t -> "ibi"
         "workout" in t && ("hr" in t || "bpm" in u) -> "ehr"
@@ -1969,12 +1979,16 @@ private fun inferBiometricMetricKey(title: String, unit: String): String? {
     }
 }
 
-private fun parseNativeBiometricSeries(rawJson: String, metricKey: String): NativeBiometricSeries? {
+internal fun parseNativeBiometricSeries(rawJson: String, metricKey: String): NativeBiometricSeries? {
     return try {
         val root = SummaryJson.parseToJsonElement(rawJson) as? JsonObject ?: return null
         val seriesObj = (root["series"] as? JsonObject)?.get(metricKey) as? JsonObject ?: return null
         val mode = (seriesObj["mode"] as? JsonPrimitive)?.content ?: return null
-        val unit = (seriesObj["unit"] as? JsonPrimitive)?.content ?: ""
+        val rawUnit = (seriesObj["unit"] as? JsonPrimitive)?.content ?: ""
+        val isCelsiusTemp =
+            metricKey == "temp" || rawUnit.equals("°C", ignoreCase = true) || rawUnit.equals("C", ignoreCase = true)
+        val displayUnit = if (isCelsiusTemp) "°F" else rawUnit
+        val conv: (Double) -> Double = if (isCelsiusTemp) { x -> Units.cToF(x) } else { x -> x }
         val label = (seriesObj["label"] as? JsonPrimitive)?.content ?: metricKey
         val total = (seriesObj["total_samples"] as? JsonPrimitive)?.longOrNull ?: 0L
         val decimated = (seriesObj["decimated"] as? JsonPrimitive)?.content == "true"
@@ -1986,20 +2000,20 @@ private fun parseNativeBiometricSeries(rawJson: String, metricKey: String): Nati
             val t = (o["t"] as? JsonPrimitive)?.doubleOrNull?.toLong() ?: continue
             val local = (o["local"] as? JsonPrimitive)?.content ?: ""
             if (mode == "raw") {
-                val v = (o["v"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() } ?: continue
+                val v = (o["v"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }?.let(conv) ?: continue
                 samples.add(NativeBiometricSample(t, local, v, v, v, v, v, v, 1))
             } else {
-                val med = (o["median"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() } ?: continue
-                val min = (o["min"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() } ?: med
-                val p25 = (o["p25"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() } ?: min
-                val p75 = (o["p75"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() } ?: med
-                val max = (o["max"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() } ?: p75
-                val mean = (o["mean"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() } ?: med
+                val med = (o["median"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }?.let(conv) ?: continue
+                val min = (o["min"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }?.let(conv) ?: med
+                val p25 = (o["p25"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }?.let(conv) ?: min
+                val p75 = (o["p75"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }?.let(conv) ?: med
+                val max = (o["max"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }?.let(conv) ?: p75
+                val mean = (o["mean"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }?.let(conv) ?: med
                 val count = (o["count"] as? JsonPrimitive)?.longOrNull?.toInt() ?: 1
                 samples.add(NativeBiometricSample(t, local, med, min, p25, p75, max, mean, count))
             }
         }
-        NativeBiometricSeries(metricKey, label, unit, mode, resolution, total, decimated, samples)
+        NativeBiometricSeries(metricKey, label, displayUnit, mode, resolution, total, decimated, samples)
     } catch (_: Throwable) {
         null
     }

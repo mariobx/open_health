@@ -60,18 +60,6 @@ pub struct McpConfig {
 }
 
 impl McpConfig {
-    pub fn resolve(
-        db: PathBuf,
-        tz_offset: f64,
-        widgets_catalog: Option<PathBuf>,
-        papers_dir: Option<PathBuf>,
-        dna_files: Option<PathBuf>,
-        dna_catalog: Option<PathBuf>,
-    ) -> Self {
-        let tz = TimeZoneSpec::from_offset_hours(tz_offset).unwrap_or_else(|_| TimeZoneSpec::utc());
-        Self::resolve_with_tz(db, tz, widgets_catalog, papers_dir, dna_files, dna_catalog, false)
-    }
-
     pub fn resolve_with_tz(
         db: PathBuf,
         tz: TimeZoneSpec,
@@ -2985,6 +2973,24 @@ fn http_header<'a>(req: &'a str, name: &str) -> Option<&'a str> {
     })
 }
 
+fn is_allowed_mcp_origin(origin: &str) -> bool {
+    let o = origin.trim().to_ascii_lowercase();
+    if o.is_empty() || o == "https://oura.pakbania.nyc" || o == "https://oura.pakbania.nyc:443" {
+        return true;
+    }
+    for base in ["http://127.0.0.1", "http://localhost"] {
+        if o == base {
+            return true;
+        }
+        if let Some(port) = o.strip_prefix(base).and_then(|rest| rest.strip_prefix(':')) {
+            if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn validate_mcp_host_origin(head: &str, bound_addr: std::net::SocketAddr) -> bool {
     let Some(host_raw) = http_header(head, "host") else {
         return false;
@@ -3006,12 +3012,7 @@ fn validate_mcp_host_origin(head: &str, bound_addr: std::net::SocketAddr) -> boo
         return false;
     }
     if let Some(origin) = http_header(head, "origin") {
-        let o = origin.trim().to_ascii_lowercase();
-        if !o.is_empty()
-            && !o.starts_with("https://oura.pakbania.nyc")
-            && !o.starts_with("http://127.0.0.1")
-            && !o.starts_with("http://localhost")
-        {
+        if !is_allowed_mcp_origin(origin) {
             return false;
         }
     }
@@ -3736,5 +3737,25 @@ mod tests {
         server_task.abort();
         let _ = std::fs::remove_dir_all(&dir);
         res.unwrap();
+    }
+
+    #[test]
+    fn validate_mcp_host_origin_blocks_prefix_spoofs() {
+        let bound: std::net::SocketAddr = "127.0.0.1:8091".parse().unwrap();
+        let req = |origin: Option<&str>| match origin {
+            Some(o) => format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:8091\r\nOrigin: {o}\r\n\r\n"),
+            None => "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:8091\r\n\r\n".to_string(),
+        };
+
+        assert!(validate_mcp_host_origin(&req(None), bound));
+        assert!(validate_mcp_host_origin(&req(Some("https://oura.pakbania.nyc")), bound));
+        assert!(validate_mcp_host_origin(&req(Some("http://127.0.0.1:8090")), bound));
+        assert!(validate_mcp_host_origin(&req(Some("http://localhost:3000")), bound));
+
+        assert!(!validate_mcp_host_origin(&req(Some("https://oura.pakbania.nyc.evil.com")), bound));
+        assert!(!validate_mcp_host_origin(&req(Some("https://oura.pakbania.nyc@evil.com")), bound));
+        assert!(!validate_mcp_host_origin(&req(Some("http://localhost.evil.com")), bound));
+        assert!(!validate_mcp_host_origin(&req(Some("http://127.0.0.1.evil.com")), bound));
+        assert!(!validate_mcp_host_origin(&req(Some("http://127.0.0.1:8090/evil")), bound));
     }
 }

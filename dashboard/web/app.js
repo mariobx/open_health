@@ -2435,6 +2435,28 @@ document.addEventListener("visibilitychange", () => {
         draw();
         return;
       }
+      if (m === "temp" && (s.unit === "°C" || s.unit === "C")) {
+        const cToF = (c) => Math.round(((c * 9) / 5 + 32) * 100) / 100;
+        s.unit = "°F";
+        if (s.stats) {
+          for (const k of ["min", "p25", "median", "p75", "max", "mean"]) {
+            if (typeof s.stats[k] === "number" && Number.isFinite(s.stats[k])) {
+              s.stats[k] = cToF(s.stats[k]);
+            }
+          }
+        }
+        for (const p of s.points) {
+          if (s.mode === "bucketed") {
+            for (const k of ["min", "p25", "median", "p75", "max", "mean"]) {
+              if (typeof p[k] === "number" && Number.isFinite(p[k])) {
+                p[k] = cToF(p[k]);
+              }
+            }
+          } else if (typeof p.v === "number" && Number.isFinite(p.v)) {
+            p.v = cToF(p.v);
+          }
+        }
+      }
       const x = s.stats;
       statsEl.replaceChildren();
       const addStat = (k, v) => {
